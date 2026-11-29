@@ -332,7 +332,7 @@
             home-manager.backupFileExtension = "backup";
             home-manager.useGlobalPkgs = true;
             home-manager.useUserPackages = true;
-            home-manager.users.matteo = import ./hosts/NightSprings/users/matteo-stub.nix;
+            home-manager.users.matteo = import ./hosts/NightSprings/users/matteo;
             home-manager.extraSpecialArgs = {
               inherit inputs;
             };

@@ -16,7 +16,7 @@
             email = "matteo.pacini@transreport.co.uk";
           };
         };
-        condition = "gitdir:/Users/matteo/Work/";
+        condition = "gitdir:/home/matteo/Work/";
       }
     ];
   };
