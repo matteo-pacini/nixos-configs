@@ -214,7 +214,7 @@ jobs:
           BASE: ${{ needs.package-base.outputs.branch }}
         run: |
           read -r number base <<< "$(gh pr list --head automated/package-updates --state open \
-            --json number,baseRefName --jq '.[0] | "\(.number) \(.baseRefName)"')"
+            --json number,baseRefName --jq '.[0] // empty | "\(.number) \(.baseRefName)"')"
           if [ -n "$number" ] && [ "$base" != "$BASE" ]; then
             gh pr edit "$number" --base "$BASE"
           fi
