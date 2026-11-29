@@ -25,6 +25,9 @@ on:
   workflow_run:
     workflows: ["Build & Diff PR System"]
     types: [completed]
+    # The triggering run's branch; a fork PR can share the name, so the jobs
+    # check the head repository too.
+    branches: [automated/flake-update]
   pull_request:
     types: [closed]
     branches: [master]
