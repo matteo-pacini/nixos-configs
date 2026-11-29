@@ -1,18 +1,29 @@
 {
-  pkgs,
-  inputs,
-  flake,
   config,
+  inputs,
+  lib,
+  pkgs,
   ...
 }:
 {
   imports = [
-    ./system.nix
+    ./hardware.nix
+    ./users.nix
+    ./desktop.nix
   ];
+
+  aurora.desktop = "minimal";
+
+  custom.bluetooth.enable = true;
+  custom.fonts.enable = true;
+  custom.nix-index.enable = true;
 
   custom.nix-core = {
     enable = true;
-    nexusBuilder.enable = true;
+    nexusBuilder = {
+      enable = true;
+      sshKey = "/home/matteo/.ssh/mesh";
+    };
     trustedUsers = [
       "root"
       "matteo"
@@ -23,35 +34,61 @@
     };
   };
 
-  custom.fonts.enable = true;
-  custom.nix-index.enable = true;
+  # custom.nix-core points these at this flake's nixpkgs; this host's
+  # packages come from Aurora's.
+  nix.registry.nixpkgs.flake = lib.mkForce inputs.aurora.inputs.nixpkgs;
+  nix.settings.nix-path = lib.mkForce [ "nixpkgs=${inputs.aurora.inputs.nixpkgs}" ];
 
-  custom.autoDeploy = {
+  custom.locale.enable = true;
+
+  networking.hostName = "NightSprings";
+
+  networking.firewall = {
     enable = true;
-    confirm = true;
+    trustedInterfaces = [ "tailscale0" ];
   };
-  # networking.hostName is unset here; comin needs the darwinConfigurations name.
-  services.comin.hostname = "NightSprings";
 
-  ids.gids.nixbld = 30000;
+  # wpa_supplicant cannot do WPA3-SAE on the Broadcom Wi-Fi in Apple silicon Macs.
+  networking.networkmanager.wifi.backend = "iwd";
+
+  services.tailscale.enable = true;
+
+  custom.sshMesh = {
+    enable = true;
+    host = "NightSprings";
+  };
+
+  # Aurora keeps sshd off at boot unless this is set.
+  aurora.openssh.startAtBoot = true;
+
+  services.openssh = {
+    enable = true;
+    openFirewall = true;
+    settings = {
+      PermitRootLogin = "no";
+      PasswordAuthentication = false;
+      # NixOS defaults this to true, which lets PAM prompt for a password.
+      KbdInteractiveAuthentication = false;
+    };
+    ports = [ 1788 ];
+  };
+
+  # The lid stays closed at the desk, driving two external displays. With the
+  # lid closed, nothing but the lid or the power button wakes this Mac from
+  # sleep, and the external displays often fail to come back.
+  services.logind.settings.Login = {
+    HandleLidSwitch = "ignore";
+    HandleLidSwitchExternalPower = "ignore";
+    HandleLidSwitchDocked = "ignore";
+  };
+  systemd.sleep.settings.Sleep = {
+    AllowSuspend = "no";
+    AllowHibernation = "no";
+    AllowHybridSleep = "no";
+    AllowSuspendThenHibernate = "no";
+  };
 
   environment.systemPackages = [ pkgs.nix-output-monitor ];
 
-  users.users."matteo" = {
-    home = "/Users/matteo";
-    # Required after home-manager commit a521eab added home.uid option.
-    # The nix-darwin integration unconditionally accesses users.users.<name>.uid
-    # which fails if not set. See: https://github.com/nix-community/home-manager/commit/a521eab
-    uid = 501;
-  };
-
-  system.primaryUser = "matteo";
-
-  programs.zsh.enable = true;
-
-  system.stateVersion = 6;
-
-  nixpkgs.hostPlatform = "aarch64-darwin";
-
-  system.configurationRevision = flake.rev or flake.dirtyRev or null;
+  system.stateVersion = "26.05";
 }

@@ -48,8 +48,7 @@
       user = "matteo";
       lan = "nightsprings.home.internal";
       tailscale = "nightsprings-ts.walrus-draconis.ts.net";
-      # macOS sshd is socket-activated by launchd on 22; sshd_config Port is ignored.
-      port = 22;
+      port = 1788;
       hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPN4uiOzzFtelR6mzxIqRKG8PArHchOqL0U844UZSet4";
     };
     # Source only, no sshd: the work MDM (Kandji) turns Remote Login back off

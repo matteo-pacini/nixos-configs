@@ -16,7 +16,7 @@
   };
   NightSprings = {
     device = "laptop";
-    darwin = true;
+    darwin = false;
   };
   WorkLaptop = {
     device = "laptop";

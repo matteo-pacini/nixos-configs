@@ -63,6 +63,9 @@
     # process, and an older glibc leaves it with no GPU adapter.
     hex.inputs.nixpkgs.follows = "nixpkgs";
     hex.inputs.home-manager.follows = "home-manager";
+    # NightSprings (Aurora NixOS). No nixpkgs follows: the host is built on
+    # Aurora's own pin, which its binary cache matches.
+    aurora.url = "github:aurora-silicon/nixos-aurora/channel-testing";
   };
 
   outputs =
@@ -302,6 +305,53 @@
           }
         ];
       };
+      # Built on Aurora's own nixpkgs, not this flake's: Aurora's binary cache
+      # holds the kernel, Mesa and the other packages its overlay replaces.
+      nixosConfigurations."NightSprings" = inputs.aurora.inputs.nixpkgs.lib.nixosSystem {
+        system = "aarch64-linux";
+        specialArgs = {
+          inherit inputs;
+        };
+        modules = [
+          # The module set of the flake the Aurora Installer writes to /etc/nixos.
+          inputs.aurora.inputs.apple-silicon.nixosModules.default
+          inputs.aurora.nixosModules.default
+          inputs.aurora.nixosModules.image
+          inputs.aurora.nixosModules.installed
+          {
+            nixpkgs.overlays = [
+              inputs.aurora.inputs.apple-silicon.overlays.default
+              inputs.aurora.overlays.default
+            ]
+            ++ baseOverlays;
+          }
+          self.nixosModules.default
+          ./hosts/NightSprings
+          inputs.home-manager.nixosModules.home-manager
+          {
+            home-manager.backupFileExtension = "backup";
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.users.matteo = import ./hosts/NightSprings/users/matteo-stub.nix;
+            home-manager.extraSpecialArgs = {
+              inherit inputs;
+            };
+            home-manager.sharedModules = [
+              inputs.nvf.homeModules.default
+              self.homeManagerModules.default
+            ];
+          }
+          inputs.agenix.nixosModules.default
+          {
+            age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
+            age.secrets."nightsprings/attic-netrc".file = ./secrets/nightsprings/attic-netrc.age;
+            age.secrets."openrouter.env" = {
+              file = ./secrets/shared/openrouter.env.age;
+              owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
+            };
+          }
+        ];
+      };
       #################
       # Installer ISO #
       #################
@@ -316,59 +366,6 @@
           "${inputs.nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
           self.nixosModules.default
           ./hosts/InstallerISO
-        ];
-      };
-      darwinConfigurations."NightSprings" = inputs.nix-darwin.lib.darwinSystem {
-        system = "aarch64-darwin";
-        specialArgs = {
-          inherit inputs;
-          flake = self;
-        };
-        modules = [
-          {
-            nixpkgs.overlays = baseOverlays ++ [ (import ./overlays/nightsprings.nix) ];
-          }
-          self.darwinModules.default
-          ./hosts/NightSprings
-          inputs.mac-app-util.darwinModules.default
-          inputs.home-manager.darwinModules.home-manager
-          {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.users.matteo = import ./hosts/NightSprings/users/matteo;
-            home-manager.extraSpecialArgs = {
-              inherit inputs;
-            };
-            home-manager.backupFileExtension = "backup";
-            home-manager.sharedModules = [
-              inputs.mac-app-util.homeManagerModules.default
-              inputs.nvf.homeModules.default
-              self.homeManagerModules.default
-              self.homeManagerModules.sleepmode
-              self.homeManagerModules.deskWallpaper
-            ];
-          }
-          inputs.nix-homebrew.darwinModules.nix-homebrew
-          {
-            nix-homebrew = {
-              enable = true;
-              user = "matteo";
-              taps = {
-                "homebrew/homebrew-core" = inputs.homebrew-core;
-                "homebrew/homebrew-cask" = inputs.homebrew-cask;
-              };
-              mutableTaps = false;
-            };
-          }
-          inputs.agenix.darwinModules.default
-          {
-            age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-            age.secrets."nightsprings/attic-netrc".file = ./secrets/nightsprings/attic-netrc.age;
-            age.secrets."openrouter.env" = {
-              file = ./secrets/shared/openrouter.env.age;
-              owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
-            };
-          }
         ];
       };
       darwinConfigurations."WorkLaptop" = inputs.nix-darwin.lib.darwinSystem {
