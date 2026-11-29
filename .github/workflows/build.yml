@@ -39,11 +39,6 @@ jobs:
             os: macos-latest
             system_attr: darwinConfigurations
             build_attr: config.system.build.toplevel
-          - host: NightSprings
-            platform: aarch64-darwin
-            os: macos-latest
-            system_attr: darwinConfigurations
-            build_attr: config.system.build.toplevel
 
     steps:
       - name: Checkout

@@ -35,9 +35,11 @@ jobs:
           - host: WorkLaptop
             os: macos-latest
             system_attr: darwinConfigurations
+          # aarch64-linux, evaluated here without an aarch64 builder; not in
+          # pr-build below, as nothing in CI builds it.
           - host: NightSprings
-            os: macos-latest
-            system_attr: darwinConfigurations
+            os: ubuntu-latest
+            system_attr: nixosConfigurations
 
     steps:
       - name: Checkout
@@ -122,11 +124,6 @@ jobs:
             system_attr: nixosConfigurations
             build_attr: config.system.build.toplevel
           - host: WorkLaptop
-            platform: aarch64-darwin
-            os: macos-latest
-            system_attr: darwinConfigurations
-            build_attr: config.system.build.toplevel
-          - host: NightSprings
             platform: aarch64-darwin
             os: macos-latest
             system_attr: darwinConfigurations
@@ -274,10 +271,10 @@ jobs:
 
       - name: Assemble comment
         env:
-          HOSTS: BrightFalls Nexus CauldronLake WorkLaptop NightSprings
+          HOSTS: BrightFalls Nexus CauldronLake WorkLaptop
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # GitHub caps a comment at 65536 characters. Five hosts at this
+          # GitHub caps a comment at 65536 characters. Four hosts at this
           # many bytes each, plus markup, stay under it.
           budget=12000
           missing=()
