@@ -51,7 +51,7 @@
       path-of-building-poe2
       # Wine/Proton preload runtime
       linuwux-runtime
-      discord
+      maicord
     ];
 
   custom.nvf.enable = true;

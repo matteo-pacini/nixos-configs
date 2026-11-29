@@ -15,6 +15,7 @@ in
   path-of-building-poe2 = super.callPackage ../packages/path-of-building-poe2.nix { };
   linuwux-runtime = super.callPackage ../packages/linuwux-runtime.nix { };
   plymouth-brightfalls = super.callPackage ../packages/plymouth-brightfalls { };
+  maicord = super.callPackage ../packages/maicord/package.nix { };
 
   qemu = optimizedForBrightFalls (
     super.qemu.override ({
