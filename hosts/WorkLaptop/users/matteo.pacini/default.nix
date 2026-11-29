@@ -1,7 +1,5 @@
 {
   pkgs,
-  lib,
-  config,
   ...
 }:
 {
@@ -23,14 +21,9 @@
   ];
 
   custom.nvf.enable = true;
-  custom.vscode.enable = true;
   custom.nushell = {
     enable = true;
     darwinAliases = true;
-    extraAliases = {
-      c = "${lib.getExe config.programs.vscode.package}";
-      cr = "${lib.getExe config.programs.vscode.package} -r";
-    };
   };
   custom.starship.enable = true;
   custom.ghostty.enable = true;
@@ -50,14 +43,8 @@
 
   programs.home-manager.enable = true;
 
-  programs.zsh.shellAliases = {
-    c = "${lib.getExe config.programs.vscode.package}";
-    cr = "${lib.getExe config.programs.vscode.package} -r";
-  };
-
   dracula = {
     eza.enable = true;
-    vscode.enable = true;
     xcode.enable = true;
     fzf.enable = true;
     bat.enable = true;
