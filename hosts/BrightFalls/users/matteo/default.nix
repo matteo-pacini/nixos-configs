@@ -49,8 +49,6 @@
       heroic
       exiled-exchange-2
       path-of-building-poe2
-      # Wine/Proton preload runtime
-      linuwux-runtime
       maicord
     ];
 
