@@ -2,11 +2,15 @@ name: Build & Diff PR System
 
 on:
   pull_request:
-    branches: [master]
+    # automated/flake-update: the package-updates PR is stacked on the lock PR.
+    branches: [master, automated/flake-update]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   ATTIC_CACHE_URL: ${{ secrets.ATTIC_CACHE_URL }}
@@ -206,9 +210,13 @@ jobs:
               || { echo "::error::$path is not in attic, run xcode-fetch"; exit 1; }
           done
 
-      - name: Build latest configuration
+      # The PR's own base, so a PR stacked on another diffs against that one.
+      - name: Build base configuration
+        env:
+          BASE_REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          nix build "github:matteo-pacini/nixos-configs#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --out-link ./old-result --fallback
+          nix build "github:$BASE_REPO/$BASE_SHA#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --out-link ./old-result --fallback
 
       - name: Build new configuration
         run: |
@@ -216,13 +224,22 @@ jobs:
 
       - name: Compare configurations
         run: |
+          nix run --inputs-from . nixpkgs#dix -- --color=never diff ./old-result ./result > diff.txt
+          {
+            echo "## Diff"
+            echo '```'
+            cat diff.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          echo "## Diff" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          # diff-closures always emits ANSI color codes, even when piped
-          nix store diff-closures ./old-result ./result \
-            | sed -e 's/\x1b\[[0-9;]*m//g' >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload diff
+        uses: actions/upload-artifact@v7
+        with:
+          name: diff-${{ matrix.host }}
+          path: diff.txt
+          retention-days: 7
+          # A re-run of this job uploads under the same name.
+          overwrite: true
 
       # Cache the PR's candidate toplevel so the post-merge master build in
       # build.yml is a cache hit. Chunks dedup globally with what build.yml
@@ -235,3 +252,77 @@ jobs:
           max_attempts: 5
           retry_on: error
           command: nix run nixpkgs#attic-client -- push main result -j 3
+
+  # One comment for all hosts, written once the matrix is done so the
+  # parallel host jobs never race on it.
+  pr-diff-comment:
+    needs: [pr-build]
+    # Dependabot PRs get a read-only token, so the comment would fail.
+    if: ${{ !cancelled() && needs.pr-build.result != 'skipped' && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+    steps:
+      # A run where every host failed has no diff artifacts; the next step
+      # reports those hosts instead.
+      - name: Download diffs
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: diff-*
+          path: diffs
+
+      - name: Assemble comment
+        env:
+          HOSTS: BrightFalls Nexus CauldronLake WorkLaptop NightSprings
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # GitHub caps a comment at 65536 characters. Five hosts at this
+          # many bytes each, plus markup, stay under it.
+          budget=12000
+          missing=()
+          {
+            echo '<!-- pr-build-diff -->'
+            echo '## Closure diff'
+            echo
+            for host in $HOSTS; do
+              f="diffs/diff-$host/diff.txt"
+              if [ ! -f "$f" ]; then
+                missing+=("$host")
+                continue
+              fi
+              echo "<details><summary><b>$host</b> $(grep -m1 '^SIZE:' "$f" || true)</summary>"
+              echo
+              echo '```'
+              if [ "$(wc -c < "$f")" -gt "$budget" ]; then
+                awk -v max="$budget" '{ n += length($0) + 1; if (n > max) exit; print }' "$f"
+                echo '```'
+                echo
+                echo "Truncated: the full diff is in the $host job's step summary of [this run]($RUN_URL)."
+              else
+                cat "$f"
+                echo '```'
+              fi
+              echo
+              echo '</details>'
+              echo
+            done
+            if [ "${#missing[@]}" -gt 0 ]; then
+              echo "No diff for ${missing[*]}: the build or diff failed, see [this run]($RUN_URL)."
+            fi
+          } > body.md
+
+      - name: Post or update comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-build-diff -->"))) | .id' \
+            | head -n1)
+          jq -n --rawfile body body.md '{body: $body}' > payload.json
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" --input payload.json > /dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --input payload.json > /dev/null
+          fi

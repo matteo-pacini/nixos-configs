@@ -184,61 +184,14 @@ in
       }))
       octopus_energy
       localtuya
-      (pkgs.buildHomeAssistantComponent rec {
-        owner = "eulemitkeule";
-        domain = "webhook_conversation";
-        version = "1.12.1";
-
-        src = pkgs.fetchFromGitHub {
-          inherit owner;
-          repo = "webhook-conversation";
-          tag = "${version}";
-          hash = "sha256-gTrid3Wa2s9jIYkdHzRYz4tHd4WrbZ63vhlb6kqTJCk=";
-        };
-
-        # No upstream issue covers recoverable error chunks; see the patch header.
-        # WAIT-FOR manual: none (checked 2026-11-03)
-        patches = [ ./patches/webhook-conversation-stream-errors.patch ];
-
-        dependencies = with pkgs.home-assistant.python3Packages; [
-          voluptuous-openapi
-        ];
-
-      })
-      (pkgs.buildHomeAssistantComponent rec {
-        owner = "jjjonesjr33";
-        domain = "petlibro";
-        version = "1.4";
-
-        src = pkgs.fetchFromGitHub {
-          inherit owner;
-          repo = "petlibro";
-          tag = "v${version}";
-          hash = "sha256-5lN53VaaMdk2/Iu9+myq3jskfEXlj8RAJvHnezdiCaY=";
-        };
-
-        # Imported at runtime but missing from the manifest's requirements.
-        dependencies = with pkgs.home-assistant.python3Packages; [
-          python-dateutil
-        ];
-      })
+      (pkgs.callPackage ../../../../packages/home-assistant/webhook-conversation.nix { })
+      (pkgs.callPackage ../../../../packages/home-assistant/petlibro.nix { })
       # Metron: food diary and weight tracking, with its own cards, which it
       # loads itself. Set up in the UI on Postgres:
       # postgresql://@/zp_my_fitness, the database made in ../postgresql.nix.
       # The database keeps its name from when the integration was called
       # ZPMyFitnessCards; a new name would start from an empty database.
-      (pkgs.buildHomeAssistantComponent rec {
-        owner = "matteo-pacini";
-        domain = "metron";
-        version = "0.7.5";
-
-        src = pkgs.fetchFromGitHub {
-          inherit owner;
-          repo = "metron";
-          tag = "v${version}";
-          hash = "sha256-yvzFO79U69dPa3RbCfy9VKHU09Eb549OVId31WaGk3o=";
-        };
-      })
+      (pkgs.callPackage ../../../../packages/home-assistant/metron.nix { })
       scheduler
       uix
     ];
@@ -257,56 +210,13 @@ in
       universal-remote-card
       nocturneMotion
       nocturneFloorplan
-      # Not in nixpkgs at all. Ships two chunks: the card lazily imports
-      # ./editor.js, so both must land in the merged lovelace module dir.
-      # No other module here ships an editor.js, so the buildEnv merge is safe.
-      (pkgs.buildNpmPackage rec {
-        pname = "calendar-card-pro";
-        version = "4.0.0";
-
-        src = pkgs.fetchFromGitHub {
-          owner = "alexpfau";
-          repo = "calendar-card-pro";
-          tag = "v${version}";
-          hash = "sha256-ZwCJZHRoyie/WkwsNATD5iDlDqJOIPg35C/gwCOap0I=";
-        };
-
-        npmDepsHash = "sha256-+HILd9NxNmMoW6VkDdUW4CGQ4xAUjQ0+V5qMHyafmow=";
-
-        installPhase = ''
-          runHook preInstall
-
-          mkdir $out
-          cp dist/calendar-card-pro.js dist/editor.js $out/
-
-          runHook postInstall
-        '';
-      })
+      # Not in nixpkgs at all.
+      (pkgs.callPackage ../../../../packages/home-assistant/calendar-card-pro.nix { })
       # Not in nixpkgs. One file with the budget sankey, the food, water and
       # cat food stockpile and the meds streak cards. Their data stays out of
       # this public repository: the budget figures are configured on the card in
       # .storage, and the stock lives in the Local To-do lists above.
-      (pkgs.stdenvNoCC.mkDerivation rec {
-        pname = "zp-cards";
-        version = "1.1.0";
-
-        src = pkgs.fetchFromGitHub {
-          owner = "matteo-pacini";
-          repo = "ZPCards";
-          tag = "v${version}";
-          hash = "sha256-dXpwQWLP5cHtfdHie/TViMSehU8WBU2yhsnkNk5qXS0=";
-        };
-
-        installPhase = ''
-          runHook preInstall
-
-          install -Dm444 zp-cards.js $out/zp-cards.js
-
-          runHook postInstall
-        '';
-
-        passthru.entrypoint = "zp-cards.js";
-      })
+      (pkgs.callPackage ../../../../packages/home-assistant/zp-cards.nix { })
     ];
     extraPackages =
       python3Packages: with python3Packages; [
