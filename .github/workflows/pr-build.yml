@@ -2,7 +2,8 @@ name: Build & Diff PR System
 
 on:
   pull_request:
-    branches: [master]
+    # automated/flake-update: the package-updates PR is stacked on the lock PR.
+    branches: [master, automated/flake-update]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -209,9 +210,13 @@ jobs:
               || { echo "::error::$path is not in attic, run xcode-fetch"; exit 1; }
           done
 
-      - name: Build latest configuration
+      # The PR's own base, so a PR stacked on another diffs against that one.
+      - name: Build base configuration
+        env:
+          BASE_REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          nix build "github:matteo-pacini/nixos-configs#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --out-link ./old-result --fallback
+          nix build "github:$BASE_REPO/$BASE_SHA#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --out-link ./old-result --fallback
 
       - name: Build new configuration
         run: |
