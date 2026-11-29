@@ -64,8 +64,10 @@
     hex.inputs.nixpkgs.follows = "nixpkgs";
     hex.inputs.home-manager.follows = "home-manager";
     # NightSprings (Aurora NixOS). No nixpkgs follows: the host is built on
-    # Aurora's own pin, which its binary cache matches.
-    aurora.url = "github:aurora-silicon/nixos-aurora/channel-testing";
+    # Aurora's own pin, which its binary cache matches. Pinned to a
+    # channel-testing commit so `nix flake update` leaves it alone: it carries
+    # the boot chain, so bump it by hand after reading what changed.
+    aurora.url = "github:aurora-silicon/nixos-aurora/fd6219cd121d77ac0e23dbfe52299d712df90dc1";
   };
 
   outputs =

@@ -80,6 +80,9 @@
     HandleLidSwitch = "ignore";
     HandleLidSwitchExternalPower = "ignore";
     HandleLidSwitchDocked = "ignore";
+    # Aurora maps it to suspend, which is refused below. With the lid closed,
+    # the power button is the only shutdown that needs no SSH.
+    HandlePowerKey = lib.mkForce "poweroff";
   };
   systemd.sleep.settings.Sleep = {
     AllowSuspend = "no";

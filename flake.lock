@@ -59,8 +59,8 @@
       },
       "original": {
         "owner": "aurora-silicon",
-        "ref": "channel-testing",
         "repo": "nixos-aurora",
+        "rev": "fd6219cd121d77ac0e23dbfe52299d712df90dc1",
         "type": "github"
       }
     },
