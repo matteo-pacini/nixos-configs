@@ -16,14 +16,14 @@
 
 ## Overview
 
-Six build configurations (five hosts plus an installer ISO) across five physical machines. Linux hosts run NixOS on `linuxPackages_7_1`; Darwin hosts use nix-darwin with Homebrew taps pinned through `nix-homebrew`. Home Manager is shared across both. Secrets are managed with [agenix](https://github.com/ryantm/agenix) across all hosts.
+Six build configurations (five hosts plus an installer ISO) across five physical machines. The x86_64 Linux hosts run NixOS on `linuxPackages_7_1`; NightSprings runs [Aurora NixOS](https://github.com/aurora-silicon/nixos-aurora) on Apple silicon. WorkLaptop uses nix-darwin with Homebrew taps pinned through `nix-homebrew`. Home Manager is shared across both. Secrets are managed with [agenix](https://github.com/ryantm/agenix) across all hosts.
 
 | Host | Platform | Role | User |
 |------|----------|------|------|
 | **BrightFalls** | `x86_64-linux` | Gaming desktop | `matteo` |
 | **Nexus** | `x86_64-linux` | Headless home server | `matteo` |
 | **CauldronLake** | `x86_64-linux` | Razer travel laptop | `debora` |
-| **NightSprings** | `aarch64-darwin` | MacBook Pro M1 Max | `matteo` |
+| **NightSprings** | `aarch64-linux` | MacBook Pro M1 Max | `matteo` |
 | **WorkLaptop** | `aarch64-darwin` | MacBook Pro M4 | `matteo.pacini` |
 
 ## Quick Start
@@ -174,13 +174,15 @@ See the [Diskpool Handbook](docs/nexus/diskpool-handbook.md) for the full storag
 
 ### NightSprings — MacBook Pro M1 Max
 
-Personal laptop. nix-darwin + nix-homebrew, declaratively managed Xcode versions (see [`docs/xcode-handbook.md`](docs/xcode-handbook.md)), Tailscale.
+Personal laptop, running Aurora NixOS (`aarch64-linux`). It is built on Aurora's own nixpkgs pin, whose binary cache holds the kernel and Mesa, with Aurora's kernel, boot chain and GRUB. A small Hyprland session (UWSM, greetd with tuigreet). The user config carries the shared Home Manager modules, a small host-local Hyprland config (`hosts/NightSprings/users/matteo/hyprland.lua`), fuzzel as the launcher and hyprpolkitagent. The lid stays closed with two external displays, and suspend is off. Tailscale, SSH mesh on port 1788. Not in the CI builds and not enrolled in auto-deploy.
+
+Not installed yet: `hosts/NightSprings/hardware.nix` is a placeholder until the Aurora Installer has run, and its host key in `lib/ssh-mesh.nix` is still the one from macOS.
 
 ### WorkLaptop — MacBook Pro M4
 
 Work machine. nix-darwin + nix-homebrew, Docker via Colima, Tailscale.
 
-Both Macs share the desk with BrightFalls through a KVM and show the same picture on each monitor, set by the `desk-wallpaper` launchd agent (see [`modules/home-manager/darwin/desk-wallpaper/README.md`](modules/home-manager/darwin/desk-wallpaper/README.md)). The pictures live in `assets/wallpapers/`.
+WorkLaptop shares the desk with BrightFalls through a KVM and shows the same picture on each monitor, set by the `desk-wallpaper` launchd agent (see [`modules/home-manager/darwin/desk-wallpaper/README.md`](modules/home-manager/darwin/desk-wallpaper/README.md)). The pictures live in `assets/wallpapers/`.
 
 ### InstallerISO — Custom Install Media
 

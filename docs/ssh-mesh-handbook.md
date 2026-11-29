@@ -18,7 +18,7 @@ Host-to-host SSH is authorized by an OpenSSH **user certificate authority**, not
 | CauldronLake | Nexus, BrightFalls, NightSprings |
 | WorkLaptop | Nexus, BrightFalls, NightSprings, CauldronLake |
 
-Aliases: `nexus`, `brightfalls`, `nightsprings` and `cauldronlake`. They try Tailscale first: a `Match ... exec` block probes the Tailscale name on the sshd port (`nc -z`, 2 s timeout), and if that fails the alias falls back to the LAN name. Hosts marked `lanOnly` in `lib/ssh-mesh.nix` (WorkLaptop, which has no Tailscale) skip the probe and always use the LAN. A destination with no `tailscale` name gets no probe either: its alias is LAN only, so it is reachable only from home. The remote builders use Tailscale only. Each source host gets only the aliases it may use.
+Aliases: `nexus`, `brightfalls`, `nightsprings` and `cauldronlake`. They try Tailscale first: a `Match ... exec` block probes the Tailscale name on the sshd port (`nc -z`, 2 s timeout), and if that fails the alias falls back to the LAN name. Hosts marked `lanOnly` in `lib/ssh-mesh.nix` (WorkLaptop, which has no Tailscale) skip the probe and always use the LAN. A destination with no `tailscale` name gets no probe either: its alias is LAN only, so it is reachable only from home. The Nexus remote builder gets no probe: it uses the Tailscale name, or the LAN name from a `lanOnly` host. Each source host gets only the aliases it may use.
 
 WorkLaptop is a source only. Its work MDM (Kandji) runs a "Disable Remote Login" check every ~15 minutes that disables `com.openssh.sshd`, so nothing in the mesh logs into it.
 

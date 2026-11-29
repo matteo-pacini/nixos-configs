@@ -1381,7 +1381,7 @@ the `hyprpaper` user service (Hyprland session only, `default.nix`). The
 pictures are `assets/wallpapers/left.png` at the repo root (DP-1, the left
 monitor) and `assets/wallpapers/right.png` (DP-2, the right one), 2560×1440
 like the monitors, so `fit_mode = cover` shows them 1:1: ASCII renders of
-two paintings in the Dracula palette. The two Macs show the same two
+two paintings in the Dracula palette. WorkLaptop shows the same two
 pictures on the same monitors (`modules/home-manager/darwin/desk-wallpaper/README.md`).
 
 - **Matching** is by monitor description, not connector name, because the
@@ -1396,7 +1396,7 @@ pictures on the same monitors (`modules/home-manager/darwin/desk-wallpaper/READM
   linked `user/hypr`. Splash text and hyprpaper's IPC are off.
 - **To change a picture**, replace the PNG in `assets/wallpapers/` (same
   size, or the crop changes), rebuild and switch: the new store path changes
-  the unit, and the switch restarts it. The Macs pick up the same file. A new monitor needs its description copied into
+  the unit, and the switch restarts it. WorkLaptop picks up the same file. A new monitor needs its description copied into
   `default.nix`.
 - **At login** the first frames show `misc.background_color` (Dracula
   background, `looknfeel.lua`) until hyprpaper starts with the graphical

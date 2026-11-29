@@ -5,14 +5,14 @@ Merges to `master` reach the machines without anyone running `nixos-rebuild` or 
 ## How it works
 
 ```
-PR merged ─► master ─► build.yml builds all 5 configs, pushes closures to attic
+PR merged ─► master ─► build.yml builds 4 configs, pushes closures to attic
                                  │ all green
                                  ▼
                         deploy job: git push $GITHUB_SHA → refs/heads/deploy
                                  │
-       ┌───────────────┬─────────┴─────┬───────────────┬───────────────┐
-       ▼               ▼               ▼               ▼               ▼
-     Nexus      BrightFalls    NightSprings   CauldronLake     WorkLaptop   (each runs comin)
+         ┌───────────────┬───────┴───────┬───────────────┐
+         ▼               ▼               ▼               ▼
+       Nexus        BrightFalls    CauldronLake     WorkLaptop   (each runs comin)
    poll every 60 s, evaluate own config, substitute from attic, activate
 ```
 
@@ -26,9 +26,10 @@ PR merged ─► master ─► build.yml builds all 5 configs, pushes closures t
 |---|---|---|---|---|
 | Nexus | `boot` | yes | As the mode says (below); a staged one at the next reboot, which is always manual | None |
 | BrightFalls | `boot` | yes | As the mode says (below) | Desktop: reboot required |
-| NightSprings | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
 | CauldronLake | `boot` | no | Next reboot. A merge made while it is off or asleep is staged once it is back online. | Desktop: reboot required |
 | WorkLaptop | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
+
+NightSprings is not enrolled: it has no `custom.autoDeploy` and is not in `build.yml`.
 
 Deploys send no messages: the herdr Deploy panel shows each host's state (held, staged, reboot pending, failed). Elsewhere, `comin status` on the host.
 

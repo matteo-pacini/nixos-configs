@@ -37,8 +37,9 @@ nix run nix-darwin -- switch --flake .#<Host>
 - **Don't use `nix flake check` as a blanket validation.** It tries to build every output and fails on cross-platform configs from your current host. Use the targeted `nix build` (local platform) + `nix eval` (foreign platform) commands above instead.
 - **`InstallerISO` fails pure eval by design.** It bakes the attic netrc token at build time and needs `--impure` + `ATTIC_NETRC_FILE=<decrypted netrc>`. Never add it to CI. See `hosts/InstallerISO/default.nix`.
 - Commit style: semantic with host scope, e.g. `feat(nexus):`, `fix(brightfalls):`, `chore:`.
-- CI builds all 5 configs on push to `master`. PRs into `master` or `automated/flake-update` run eval + a closure diff against the PR's base commit, plus the flake checks: `herdr-tests` (herdr module) and `brightfalls-tests` (the BrightFalls desktop checks, a required check for merging into `master`). See `.github/workflows/`.
+- CI builds every host but NightSprings on push to `master`. PRs into `master` or `automated/flake-update` run eval of all 5 hosts + a closure diff against the PR's base commit for the 4 it builds (NightSprings is eval only), plus the flake checks: `herdr-tests` (herdr module) and `brightfalls-tests` (the BrightFalls desktop checks, a required check for merging into `master`). See `.github/workflows/`.
 - **Weekly updates** (`flake-update.yml`) open two stacked PRs on fixed branches: `automated/flake-update` (`nix flake update` + the Caddy plugin hash, into `master`) and `automated/package-updates` (one commit per bumped package, into the lock PR's branch while it is open, pushed only after its pr-build succeeded; rebuilt on `master` once the lock PR merges). Merge the lock PR first. Both bodies carry a report from `.github/scripts/update/report.sh`: `WAIT-FOR` tags checked against upstream, and hand pins (comin, n8n and kokoro-wyoming images, kernel series, mpv vendored files) next to upstream's newest.
+- The weekly `nix flake update` also moves the `aurora` input (`channel-testing`, NightSprings' nixpkgs and kernel), and CI only evaluates NightSprings, so nothing builds it before merge.
 - **Hand-pinned packages** are listed in `packages/default.nix`, a non-flake entry file on the locked nixpkgs. Update one locally from the repo root: `.github/scripts/update/nix-update.sh <attr>` (or `reshade.sh`, `hex.sh`); `packages.sh <outdir>` runs them all on a clean tree, one commit each. To add a package nix-update can handle, add it to `packages/default.nix` and to the list in `packages.sh` with its commit scope.
 - **Nexus disk layout changes require doc updates.** If you add, remove, or renumber data disks in the Nexus pool, update `docs/nexus/diskpool-handbook.md` (inventory, diagram, totals, and append a row to the Changelog at the bottom) and `docs/nexus/disk-failure-handbook.md` (worked-example commands reference specific disk numbers).
 - **Workarounds waiting on upstream carry a tag** in their comment, one per line: `WAIT-FOR <condition>: <ref>`. Conditions: `unstable` (PR or commit is in nixos-unstable), `merged` (PR/MR merged), `closed` (issue closed), `green` (Hydra job passing), `version` (`<attr> >= <ver>` in nixos-unstable), `manual` (`<url or none> (checked <date>)`). `WATCH: <url>` marks an upstream issue with no workaround here. Tag the code that has to change, not patch headers (editing a patch rebuilds its package). List them with `git grep -nE 'WAIT-FOR|WATCH:'`.
@@ -51,16 +52,17 @@ nix run nix-darwin -- switch --flake .#<Host>
 | BrightFalls | x86_64-linux | matteo | Gaming PC |
 | Nexus | x86_64-linux | matteo | Headless server |
 | CauldronLake | x86_64-linux | **debora** | Razer laptop |
-| NightSprings | aarch64-darwin | matteo | MacBook Pro M1 Max |
+| NightSprings | aarch64-linux | matteo | MacBook Pro M1 Max, Aurora NixOS |
 | WorkLaptop | aarch64-darwin | **matteo.pacini** | Work MacBook M4 |
 
 ## Architecture
 
 - **Custom modules** use the `custom.X = { enable = true; }` convention: `mkEnableOption` + `mkIf` + `mkMerge`.
 - **Per-host CPU overlays** in `overlays/<host>.nix` (e.g. `znver4`, `apple-m4`). Shared overlays live in `overlays/shared.nix`.
-- **Darwin hosts** get extra modules NixOS hosts do not: `mac-app-util`, `custom.xcode` (Xcode from attic-cached `.xip` archives), and `nix-homebrew`.
+- **Darwin hosts** (only WorkLaptop) get extra modules NixOS hosts do not: `mac-app-util`, `custom.xcode` (Xcode from attic-cached `.xip` archives), and `nix-homebrew`.
 - **Shared Home Manager modules** are loaded on all hosts via `homeManagerModules.default` in `flake.nix`.
-- **Kernel:** `modules/nixos/kernel.nix` sets `linuxPackages_7_3`.
+- **Kernel:** `modules/nixos/kernel.nix` (`custom.kernel`) sets `linuxPackages_7_3` on the x86_64 hosts.
+- **NightSprings** runs Aurora NixOS on Apple silicon. It is built on Aurora's own nixpkgs pin (`inputs.aurora.inputs.nixpkgs.lib.nixosSystem`, no `follows`), with Aurora's kernel and boot chain, so `custom.kernel` stays off there. See `flake.nix`.
 
 ## Secrets
 
@@ -118,5 +120,5 @@ The short version:
 | BrightFalls Hyprland session and Quickshell shell: how to work on it (process, testing, safety rules, code map, open work) | `hosts/BrightFalls/users/matteo/hyprland/AGENTS.md` |
 | BrightFalls Hyprland session and Quickshell shell: what each piece is (layers, activation, `desk-nest`, every panel, lock screen, calendar sync) | `hosts/BrightFalls/users/matteo/hyprland/README.md` |
 | mpv module (where each vendored file comes from, how to check for updates) | `modules/home-manager/mpv/README.md` |
-| Wallpapers: the shared PNGs (`assets/wallpapers/`), the Macs' per-display agent (`custom.deskWallpaper`, `desk-wallpaper`) | `modules/home-manager/darwin/desk-wallpaper/README.md`; BrightFalls' hyprpaper: `hosts/BrightFalls/users/matteo/hyprland/README.md`, "Wallpaper" |
+| Wallpapers: the shared PNGs (`assets/wallpapers/`), WorkLaptop's per-display agent (`custom.deskWallpaper`, `desk-wallpaper`) | `modules/home-manager/darwin/desk-wallpaper/README.md`; BrightFalls' hyprpaper: `hosts/BrightFalls/users/matteo/hyprland/README.md`, "Wallpaper" |
 | Herdr module (mods, workbench layout, agent labels, tests) | `modules/home-manager/herdr/README.md`; how to change it: `modules/home-manager/herdr/AGENTS.md` |

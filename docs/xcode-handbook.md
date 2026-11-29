@@ -1,6 +1,6 @@
 # Xcode handbook
 
-NightSprings installs Xcode from `.xip` archives kept in the attic `main` cache, so activation (including comin on NightSprings) never needs an Apple ID. Only `xcode-fetch`, run by hand once per Xcode version, talks to Apple. This is the same approach GitHub's macOS runner images use: download once, mirror privately, install from the mirror.
+`custom.xcode` (Darwin) installs Xcode from `.xip` archives kept in the attic `main` cache, so activation (including comin) never needs an Apple ID. No host enables it at the moment: its only user was NightSprings, which is now a NixOS host. Only `xcode-fetch`, run by hand once per Xcode version, talks to Apple. This is the same approach GitHub's macOS runner images use: download once, mirror privately, install from the mirror.
 
 ## How it works
 
@@ -19,12 +19,12 @@ xcode-fetch 27.0 (by hand, once)              darwin activation (root)
 - That path is used only as a string, so the multi-GB `.xip` is **not** part of the system closure. CI doesn't download it, and hosts don't keep it in their store. Activation fetches it from attic only when that version isn't installed yet, and deletes it after extracting.
 - Installs are named `/Applications/Xcode-<version>.app`. Any other `Xcode-*.app` in `/Applications` is deleted. Xcodes outside `/Applications`, or named differently (e.g. `Xcode.app`), are left alone.
 - Before installing or removing anything, activation shuts down booted simulators and asks Xcode and Simulator to quit (AppleScript, as the primary user). If either is still running 60 s later, e.g. waiting on a save dialog, activation **fails** rather than force-quitting. Activations that change nothing never touch running apps, and the step is skipped when `xcode-select` points at no Xcode (Command Line Tools or a deleted app).
-- If the `.xip` can't be fetched, activation **fails**. On NightSprings that is a comin deploy failure, reported on Telegram (see [auto-deploy](auto-deploy-handbook.md)), and every later deploy fails the same way until the `.xip` is back in attic.
+- If the `.xip` can't be fetched, activation **fails**. On a host enrolled in [auto-deploy](auto-deploy-handbook.md) that is a comin deploy failure, and every later deploy fails the same way until the `.xip` is back in attic.
 - CI (`build.yml`, `pr-build.yml`) checks that each listed `.xip` is in attic, without downloading it. A missing one fails the darwin build, so `deploy` doesn't move.
 
 ## Adding or bumping a version
 
-On a Mac with the attic token (NightSprings or WorkLaptop), from a checkout of this repo:
+On a Mac with the attic token (WorkLaptop), from a checkout of this repo:
 
 ```bash
 nix run .#xcode-fetch -- 27.1
