@@ -1,6 +1,6 @@
 # Claude Code SessionStart/UserPromptSubmit hook: gives the session the name
 # its herdr-core terminal was renamed to in the workbench (the agent.name
-# label, set by agent-list's Rename), so the sidebar, the pane header and
+# label, set by space-tree's Rename), so the sidebar, the pane header and
 # Claude Code's own session name agree.
 #
 # The label is a rename Claude Code hasn't taken yet. This hook hands it over

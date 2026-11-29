@@ -17,9 +17,11 @@ The **Herdr** design canvas is the visual reference:
 
 - Its **Design system** page draws what the mods render, from their code:
   - Foundations: theme tokens with their Dracula values, type, shape, icons;
-  - Spaces sidebar (`space-cards`);
-  - Agents and pane headers (`agent-list`, `pane-header`);
+  - Sidebar tree (`space-tree`);
+  - Pane headers (`pane-header`);
   - Menus and dialogs.
+- Its **Sidebar tree** page holds every row of `space-tree` in every state,
+  what each row does, and the tree as built.
 - Its **Side panels** page holds `nixpkgs-prs`.
 - Its **Back to master** page holds the space menu's item and the
   `back-to-master` dialog in every state.
@@ -58,8 +60,8 @@ Rules the mods follow, and new ones should too:
 
 - **Theme tokens, never hexes.** Use `t.chrome`, `t.popover`, `t.dim`,
   `t.ansi5` and so on, so every theme works. The only fixed hexes are the
-  space-avatar palette (`MARK` in `space-cards` and `agent-list`) and the
-  avatar letter `#ffffff`.
+  space-avatar palette (`MARK` in `space-tree`) and the avatar letter
+  `#ffffff`.
 - **Fixed meanings:**
   - `ansi2` is ahead, connected or OK;
   - `ansi3` is behind or a caution;
@@ -67,11 +69,15 @@ Rules the mods follow, and new ones should too:
   - `blocked` is an error or "needs you";
   - `working`, `done` and `idle` are agent states only;
   - branch names are mono in `accent`.
-- **Quiet by default.** A row shows a status marker only while something is
-  going on (working spinner) or needs you (blocked or done dot). Idle shows
-  nothing.
+- **Quiet by default.** A space, folder or machine row shows a status marker
+  only while something is going on (working spinner) or needs you (blocked
+  or done dot), and only when folded: open, its agents say it. An idle agent
+  is a hollow ring.
+- **Attention in place.** An agent that needs you or has finished is boxed
+  on its own row, in that state's color (fill `+14`, border `+40`). Nothing
+  is pinned or listed twice.
 - **Sizes.**
-  - Space row: 28 high, radius 6; 40 high with a branch line.
+  - Folder row: 28 high, radius 6. Checkout and agent rows: 26 high.
   - Menu item: 31 high (44 with a sub line), px 8, gap 9, radius 7, in a
     popup with p 5.
   - Dialog: p 18, title 15/600, buttons 32 high with radius 8. The primary
@@ -111,7 +117,7 @@ each new test break the code once and watch the test fail before trusting it.
    - `herdr`, `gpui-kit`, `gpui-base` and `lib/hosts.js` resolve to stubs.
    - The gpui stub records the element tree, so a test can `render()` a view,
      `find(tree, id)` an element and call its `on.on_click`
-     (`space-cards.test.mjs`).
+     (`space-tree.test.mjs`).
    - `mock({ exec, hc, … })` installs handlers, and `calls` records every call.
      A herdr function with no handler throws.
    - Test command sequences and their order.

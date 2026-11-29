@@ -2,7 +2,7 @@
 // `workspace-status` mod (machine, agents, palette hint) with that terminal's
 // branch and ahead/behind, and its GitHub pull request's state and checks.
 // It follows the focused terminal's live folder, so a cd in any pane moves
-// it; the sidebar (space-cards) shows each space's own branch.
+// it; the sidebar (space-tree) shows each space's own branch.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -20,7 +20,7 @@ const WIDE = 1000;
 const where = (loc) => JSON.stringify([loc.on ?? null, loc.cwd]);
 
 // A space's anchor: its first terminal's live folder, else where it was made
-// (as space-cards and the shipped mods take a space's repo).
+// (as space-tree and the shipped mods take a space's repo).
 function anchorOf(space, ps) {
   if (!space) return null;
   const tabs = new Set((space.tabs ?? []).map((c) => c.id));

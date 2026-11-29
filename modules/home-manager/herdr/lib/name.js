@@ -1,5 +1,5 @@
-// What an agent is called, and renaming it. agent-list's rows, pane-header and
-// the Rename dialog (agent-list's, opened from its menu and from pane-menu)
+// What an agent is called, and renaming it. space-tree's agent rows, pane-header and
+// the Rename dialog (space-tree's, opened from its agent menu and from pane-menu)
 // share this, so the sidebar and the pane header always show the same name.
 //
 // The name is the terminal's `agent.name` label, else its title. Not for
@@ -61,10 +61,10 @@ export function renameLabels(value, a, term) {
     `${FOR}=${(claude && term?.labels?.[SESSION]) || ""}`];
 }
 
-/** Opens agent-list's Rename dialog for the agent at `address`, starting from
+/** Opens space-tree's Rename dialog for the agent at `address`, starting from
  *  `value`; `claude`: it is a Claude Code agent. */
 export function openRename(address, value, claude) {
   // The Claude Code hint is two lines.
-  openOverlay({ mod: "agent-list", kind: "dialog", width: 380, height: claude ? 236 : 220,
+  openOverlay({ mod: "space-tree", kind: "dialog", width: 380, height: claude ? 236 : 220,
     props: { rename: address, value, claude } });
 }

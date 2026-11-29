@@ -10,10 +10,9 @@ let
   mesh = import ../../../lib/ssh-mesh.nix;
   modsHome = "${config.xdg.configHome}/herdr-app/mods";
 
-  # The device space-cards draws, and whether it runs nix-darwin.
+  # The device space-tree draws, and whether it runs nix-darwin.
   hostKinds = import ../../../lib/host-kinds.nix;
   meshHost = config.custom.ssh.mesh.host;
-  usesHosts = cfg.workbench.spaceCards.enable;
 
   # lib/hosts.js, for the mods that draw the mesh's hosts. Generated per machine, so
   # it isn't in lib/ in the repo.
@@ -52,32 +51,26 @@ let
       }
     }/mods $out
     chmod -R u+w $out
-    ${lib.optionalString usesHosts ''
-      for dir in $out/*/lib; do
-        cp ${hostsJs} "$dir/hosts.js"
-      done
-    ''}
+    for dir in $out/*/lib; do
+      cp ${hostsJs} "$dir/hosts.js"
+    done
   '';
 
   # Installed with the layout; the optional ones only when enabled.
   enabledMods = [
-    "agent-list"
+    "back-to-master"
     "pane-header"
     "pane-menu"
+    "space-menu"
+    "space-tree"
     "status-bar"
   ]
-  ++ lib.optional cfg.workbench.nixpkgsPrs.enable "nixpkgs-prs"
-  ++ lib.optionals cfg.workbench.spaceCards.enable [
-    "back-to-master"
-    "space-cards"
-    "space-menu"
-  ];
+  ++ lib.optional cfg.workbench.nixpkgsPrs.enable "nixpkgs-prs";
 
   workbenchLayout = pkgs.writeText "workbench.json" (
     builtins.toJSON (
       import ./layout.nix { inherit lib; } {
         nixpkgsPrs = cfg.workbench.nixpkgsPrs.enable;
-        spaceCards = cfg.workbench.spaceCards.enable;
       }
     )
   );
@@ -90,23 +83,20 @@ in
 {
   options.custom.herdr.workbench = {
     enable = lib.mkEnableOption ''
-      the desktop app's `workbench` layout: the `agent-list` Agents sidebar (agents
-      by machine and space, those that need you pinned on top, each named by its
-      `agent.name` terminal label, with Claude's model, effort, context fill and
-      prompt-cache time left) and the `pane-header` pane header (outdated agents
-      restart on the installed version). The first activation with the app open shows it
+      the desktop app's `workbench` layout: the `space-tree` sidebar (each machine
+      with its device icon, OS and connection state, its repos, the spaces in each
+      by branch, and the agents in each space, boxed where they stand when they
+      need you or have finished, each named by its `agent.name` terminal label;
+      a space's right-click menu is `space-menu`, whose "Back to <default branch>"
+      opens the `back-to-master` dialog) and the `pane-header` pane header
+      (outdated agents restart on the installed version). Draws the SSH mesh's
+      hosts, so it needs `custom.ssh.mesh`. The first activation with the app
+      open shows it
     '';
     nixpkgsPrs.enable = lib.mkEnableOption ''
       the nixpkgs panel in the workbench layout: open NixOS/nixpkgs PRs that
       involve you, with nixpkgs-review or a Claude Code review a right-click away.
       Shown only while the focused terminal is in a nixpkgs checkout. Needs `gh` signed in
-    '';
-    spaceCards.enable = lib.mkEnableOption ''
-      the `space-cards` Spaces list in the workbench layout, in place of the shipped one:
-      each machine a card with its device icon, OS and connection state, each space
-      with its branch badge, ahead/behind the default branch, and a worktree badge,
-      and its right-click menu (`space-menu`), whose "Back to <default branch>" opens
-      the `back-to-master` dialog
     '';
   };
 
@@ -119,11 +109,10 @@ in
             message = "custom.herdr.workbench needs custom.herdr.desktop.";
           }
           ++ lib.optional cfg.workbench.nixpkgsPrs.enable (needsWorkbench "nixpkgsPrs")
-          ++ lib.optional cfg.workbench.spaceCards.enable (needsWorkbench "spaceCards")
-          ++ lib.optionals usesHosts [
+          ++ lib.optionals cfg.workbench.enable [
             {
               assertion = config.custom.ssh.mesh.enable;
-              message = "custom.herdr.workbench.spaceCards draws the SSH mesh's hosts; enable custom.ssh.mesh.";
+              message = "custom.herdr.workbench draws the SSH mesh's hosts; enable custom.ssh.mesh.";
             }
             {
               assertion = lib.all (name: hostKinds ? ${name}) (lib.attrNames mesh.hosts);
@@ -148,8 +137,8 @@ in
             run mkdir -p "${modsHome}"
             run cp -r --no-preserve=mode "${mods}/$mod" "${modsHome}/$mod"
           done
-          # Their earlier names.
-          for old in claude-pane agent-tree agent-pane deploy fleet; do
+          # Their earlier names, and the mods space-tree replaced.
+          for old in claude-pane agent-tree agent-pane deploy fleet agent-list space-cards; do
             run rm -rf "${modsHome}/$old"
           done
         '';

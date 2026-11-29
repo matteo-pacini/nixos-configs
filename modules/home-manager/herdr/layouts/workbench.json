@@ -61,7 +61,7 @@
               },
               "min": 90,
               "content": {
-                "mod": "agent-list"
+                "mod": "agents"
               }
             }
           ]

@@ -1,5 +1,5 @@
 // Coding agents that can be restarted on the version installed on their
-// machine, resuming the same session: agent-list's "Restart on" menu item and
+// machine, resuming the same session: space-tree's "Restart on" menu item and
 // pane-header's OUTDATED button. The running version and session id are
 // terminal labels the agents set themselves (scripts/claude-statusline.sh,
 // scripts/codex-labels.sh, scripts/opencode-labels.js).

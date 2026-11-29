@@ -12,7 +12,7 @@
 let
   cfg = config.custom.herdr;
 
-  # Sets the context, cache, model and effort labels the agent-list mod draws, then renders
+  # Sets the context, cache, model and effort labels the space-tree mod draws, then renders
   # ccstatusline as the plain statusLine does.
   claudeStatusLine = pkgs.writeShellApplication {
     name = "claude-statusline";

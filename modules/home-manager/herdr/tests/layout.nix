@@ -3,13 +3,12 @@
 { lib }:
 let
   layout = import ../layout.nix { inherit lib; };
+  snapshot = lib.importJSON ../layouts/workbench.json;
   off = layout {
     nixpkgsPrs = false;
-    spaceCards = false;
   };
   on = layout {
     nixpkgsPrs = true;
-    spaceCards = true;
   };
 
   # The node with `id`, or { } when there is none, so a missing node fails the
@@ -25,20 +24,16 @@ lib.runTests {
   # otherwise drop its adjustment without an error. `sidebar` is read by the
   # mods (lib/ui.js narrow()).
   testSnapshotHasAnchors = {
-    expr = lib.all (id: lib.elem id (ids off)) [
+    expr = lib.all (id: lib.elem id (ids snapshot)) [
       "main"
       "work-body"
+      "sidebar-lists"
       "spaces"
       "agents"
       "sidebar"
       "status"
     ];
     expected = true;
-  };
-  # Carried in the snapshot itself, not added by layout.nix.
-  testAgentsIsAgentList = {
-    expr = (find "agents" off).content.mod or null;
-    expected = "agent-list";
   };
   testPaneHeader = {
     expr = (find "main" off).content.pane.header.content.mod or null;
@@ -60,15 +55,26 @@ lib.runTests {
     expected = "pane-menu";
   };
 
+  testSpacesIsTheTree = {
+    expr = (find "spaces" off).content.mod or null;
+    expected = "space-tree";
+  };
+  # Only the mod changes: the block keeps its size and the rest of its content.
+  testTreeKeepsTheBlock = {
+    expr =
+      removeAttrs (find "spaces" off) [ "content" ] == removeAttrs (find "spaces" snapshot) [ "content" ];
+    expected = true;
+  };
+  # The tree is the sidebar's only list.
+  testNoAgentsBlock = {
+    expr = map (n: n.id) ((find "sidebar-lists" off).children or [ ]);
+    expected = [ "spaces" ];
+  };
+
   testOffAddsNoBlocks = {
     expr = lib.filter (id: lib.elem id (ids off)) [ "nixpkgs-prs" ];
     expected = [ ];
   };
-  testOffKeepsShippedSpaces = {
-    expr = (find "spaces" off).content.mod or null;
-    expected = "spaces";
-  };
-
   testOnAppendsSideBlocksInOrder = {
     expr = lib.drop (lib.length ((find "work-body" off).children or [ ])) (
       map (n: n.id) ((find "work-body" on).children or [ ])
@@ -78,15 +84,5 @@ lib.runTests {
   testSideBlockDrawsItsMod = {
     expr = (find "nixpkgs-prs" on).content.mod or null;
     expected = "nixpkgs-prs";
-  };
-  testOnSwapsSpaces = {
-    expr = (find "spaces" on).content.mod or null;
-    expected = "space-cards";
-  };
-  # Only the mod changes: the block keeps its size and the rest of its content.
-  testSpaceCardsKeepsTheBlock = {
-    expr =
-      removeAttrs (find "spaces" on) [ "content" ] == removeAttrs (find "spaces" off) [ "content" ];
-    expected = true;
   };
 }

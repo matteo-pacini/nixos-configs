@@ -1,7 +1,7 @@
 // Keep cache warm: a switch on a Claude Code terminal. While it's on, the
 // herdr-keep-warm mod inside that Claude Code session (claude-mods/keep-warm)
 // refreshes the agent's prompt cache every 25 idle minutes.
-// pane-header draws the switch and agent-list marks the agents that have it on.
+// pane-header draws the switch and space-tree marks the agents that have it on.
 // Everything goes through terminal labels: the person's switch (KEEP), the
 // cache's expiry and lifetime from scripts/claude-statusline.sh, and what the
 // mod reports back.

@@ -2,15 +2,15 @@
 # shipped `main` layout) adjusted for the mods that live in it. Pure: takes
 # which optional mods are on, returns the layout as an attrset.
 #
-#   import ./layout.nix { inherit lib; } { nixpkgsPrs = false; spaceCards = true; }
+#   import ./layout.nix { inherit lib; } { nixpkgsPrs = false; }
 #
-# The adjustments find nodes by id (`main`, `work-body`, `spaces`, `status`); if a
-# re-snapshot renames one, the matching adjustment silently stops applying;
-# tests/layout.nix (the herdr-layout check) fails on that.
+# The adjustments find nodes by id (`main`, `work-body`, `sidebar-lists`,
+# `spaces`, `agents`, `status`); if a re-snapshot renames one, the matching
+# adjustment silently stops applying; tests/layout.nix (the herdr-layout check)
+# fails on that.
 { lib }:
 {
   nixpkgsPrs,
-  spaceCards,
 }:
 let
   sideBlock = mod: {
@@ -30,11 +30,14 @@ let
       lib.recursiveUpdate node { content.mod = "status-bar"; }
     else if node.id or null == "work-body" then
       node // { children = map adjust node.children ++ sideBlocks; }
-    else if node.id or null == "spaces" && spaceCards then
+    else if node.id or null == "sidebar-lists" then
+      # space-tree draws the agents under their spaces, so their own block goes.
+      node // { children = map adjust (lib.filter (n: n.id or null != "agents") node.children); }
+    else if node.id or null == "spaces" then
       node
       // {
         content = node.content // {
-          mod = "space-cards";
+          mod = "space-tree";
         };
       }
     else if node ? children then

@@ -1,4 +1,4 @@
-// The space right-click menu `space-cards` opens: the shipped `menu` mod's
+// The space right-click menu `space-tree` opens: the shipped `menu` mod's
 // space items, and "Back to <default branch>" (the back-to-master dialog).
 // Props: { tab: "space", target: { id }, overlay }.
 

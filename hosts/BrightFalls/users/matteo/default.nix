@@ -67,7 +67,6 @@
   custom.herdr.desktop = true;
   custom.herdr.workbench.enable = true;
   custom.herdr.workbench.nixpkgsPrs.enable = true;
-  custom.herdr.workbench.spaceCards.enable = true;
   custom.hex.enable = true;
   custom.phone.scrcpy.enable = true;
   custom.mpv.enable = true;

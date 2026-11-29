@@ -40,7 +40,6 @@
   custom.herdr.enable = true;
   custom.herdr.desktop = true;
   custom.herdr.workbench.enable = true;
-  custom.herdr.workbench.spaceCards.enable = true;
   custom.hex.enable = true;
   custom.sleepmode.enable = true;
   custom.deskWallpaper.enable = true;

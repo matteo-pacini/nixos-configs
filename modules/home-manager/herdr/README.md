@@ -33,14 +33,14 @@ decide what this machine's app draws, not which labels its agents set.
 
 | Label | Set by | Read by |
 |-------|--------|---------|
-| `agent.model`, `agent.effort`, `agent.ctx`, `agent.ctxk`, `agent.version` | `claude-statusline.sh` (Claude's statusLine), `codex-labels.sh` (Codex hooks), `opencode-labels.js` | `agent-list` |
-| `agent.cache_until`, `agent.cache_ttl`, `agent.cache_session` (the session they describe: a resumed one keeps them until its first request) | `claude-statusline.sh` only | `agent-list` (cache-expiring flag); `lib/warm.js` and the `herdr-keep-warm` mod (see below) |
-| `agent.keep_warm` | the person, from `pane-header`'s switch; cleared by `claude-session.sh` when the session is quit, set again by `lib/agents.js` after a restart | `lib/warm.js` (`pane-header`, `agent-list`); the `herdr-keep-warm` mod |
-| `agent.warm_state`, `agent.warm_failed` | the `herdr-keep-warm` mod; cleared by `claude-session.sh` when the session is quit | `lib/warm.js`: `pane-header` ("Refreshing", "Cache cold"), `agent-list` (the failure notification) |
-| `agent.ask` | `agent-ask.sh` (Claude and Codex hooks), `opencode-labels.js` | `agent-list` |
+| `agent.model`, `agent.effort`, `agent.ctx`, `agent.ctxk`, `agent.version` | `claude-statusline.sh` (Claude's statusLine), `codex-labels.sh` (Codex hooks), `opencode-labels.js` | `space-tree` |
+| `agent.cache_until`, `agent.cache_ttl`, `agent.cache_session` (the session they describe: a resumed one keeps them until its first request) | `claude-statusline.sh` only | `space-tree` (cache-expiring flag); `lib/warm.js` and the `herdr-keep-warm` mod (see below) |
+| `agent.keep_warm` | the person, from `pane-header`'s switch; cleared by `claude-session.sh` when the session is quit, set again by `lib/agents.js` after a restart | `lib/warm.js` (`pane-header`, `space-tree`); the `herdr-keep-warm` mod |
+| `agent.warm_state`, `agent.warm_failed` | the `herdr-keep-warm` mod; cleared by `claude-session.sh` when the session is quit | `lib/warm.js`: `pane-header` ("Refreshing", "Cache cold"), `space-tree` (the failure notification) |
+| `agent.ask` | `agent-ask.sh` (Claude and Codex hooks), `opencode-labels.js` | `space-tree` (the second line of an agent that needs you) |
 | `agent.ask_detail` | `agent-ask.sh` | no mod reads it yet |
 | `claude.session`, `codex.session`, `opencode.session` | `claude-session.sh`, `codex-labels.sh`, `opencode-labels.js` | `lib/agents.js` (restart on a newer version); `claude-resume.sh` (resume after reboot) |
-| `agent.name`, `agent.name_base`, `agent.name_session` | the person, from `agent-list`'s or `pane-menu`'s Rename (`lib/name.js`); removed by `claude-title.sh` once Claude Code has the name, or when another session runs there | `lib/name.js` (`agent-list`, `pane-header`, `pane-menu`); `claude-title.sh` |
+| `agent.name`, `agent.name_base`, `agent.name_session` | the person, from `space-tree`'s or `pane-menu`'s Rename (`lib/name.js`); removed by `claude-title.sh` once Claude Code has the name, or when another session runs there | `lib/name.js` (`space-tree`, `pane-header`, `pane-menu`); `claude-title.sh` |
 | `claude.name` (the session's name; absent until it has one) | `claude-statusline.sh` | `lib/name.js` |
 | `claude.title` | `claude-title.sh` (Claude hooks) | `claude-title.sh` |
 
@@ -58,7 +58,7 @@ of ours under any directory or none, and marks them trusted
 
 ### Names and renaming
 
-An agent has one name, drawn by `agent-list`'s rows and by `pane-header`
+An agent has one name, drawn by `space-tree`'s agent rows and by `pane-header`
 beside the terminal's address (`lib/name.js`): the `agent.name` label, else
 the terminal's hc name, else its title, else its program.
 
@@ -67,7 +67,7 @@ session nobody named, and the mods never show that one: after the label and
 the hc name comes the session's own name (`claude.name`, which Claude Code's
 status line reports once the session has one), else "Claude Code".
 
-Rename (in `agent-list`'s and `pane-menu`'s menus) sets `agent.name`. For
+Rename (in `space-tree`'s agent menu and `pane-menu`'s) sets `agent.name`. For
 Codex and opencode that is all, and the label stays. For Claude Code the
 label is only a rename the session hasn't taken yet:
 
@@ -138,7 +138,7 @@ the person turns it off, by the switch or by quitting the session.
 - **It checks what each refresh did.** A fork reports how much of the
   conversation the cache served. One that wrote the conversation again found
   the cache gone: the mod sets `agent.warm_failed`, which shows the switch
-  as "Cache cold" and `agent-list` shows once as a notification, and stops
+  as "Cache cold" and `space-tree` shows once as a notification, and stops
   until the agent's next turn. Two refreshes with no answer do the same.
   It doesn't refresh a cache whose expiry has passed either.
 - **Every refresh is logged** to `~/.local/state/herdr-keep-warm/pings.jsonl`,
@@ -220,7 +220,7 @@ symlinks, and activation copies each enabled mod into
 - **`lib/hosts.js` isn't in the repo.** It is generated per machine from
   `lib/ssh-mesh.nix` (repo root) and added to each installed `lib/`. It
   exports `SELF` (this machine's mesh principal), `HOSTS` (every mesh host
-  by principal: label, device, OS). `space-cards` draws `HOSTS`. A new mesh host needs an entry in
+  by principal: label, device, OS). `space-tree` draws `HOSTS`. A new mesh host needs an entry in
   `hostKinds` in `workbench.nix`, which an assertion enforces.
 - **Back to the default branch** (`lib/back.js`, `mods/back-to-master`):
   `space-menu`'s item opens the dialog. Its probes and the run are each one
@@ -239,16 +239,41 @@ symlinks, and activation copies each enabled mod into
   `enabledMods` in `workbench.nix`, and to `layout.nix` if it takes a place in
   the layout. New files must be `git add`ed before a build sees them.
 
+## The sidebar tree
+
+`space-tree` is the sidebar's one list. `lib/tree.js` decides its shape and
+`mods/space-tree/main.js` draws it:
+
+- **Machine**: every mesh host, this computer first.
+- **Folder**: one git repo on that machine (its checkouts share a git common
+  dir). A space outside git, or a repo with one space open, is a single row
+  that is the space itself.
+- **Checkout**: a space, called by its branch. The main checkout leads and is
+  dim on master/main; a linked worktree has the compare icon. A name somebody
+  gave the space shows before the branch, unless the branch or the repo
+  already says it.
+- **Agent**: under its space, in tab and pane order, its sub-agents under it.
+  One that needs you or has finished is boxed where it stands; the header
+  counts both, and a click on a count goes to the next one, opening whatever
+  it was folded into.
+
+Machines and folders fold; folded, they show the most urgent state inside.
+A folder drags within its machine (all its spaces move together) and a
+worktree within its folder; `lib/tree.js` turns a drop into `space.move`
+calls. A machine that is away keeps the rows it had, dimmed, without agents.
+The mod also draws its own overlays, told apart by their props: the agent
+menu, the folder menu and the Rename agent dialog.
+
 ## The layout
 
 `layouts/workbench.json` is a snapshot of herdr-app's shipped `main` layout.
-Shipped layouts live in the app binary, so they can't be referenced. One
-edit is made in the snapshot itself: the `agents` block draws `agent-list`.
-`layout.nix` makes the rest at build time:
+Shipped layouts live in the app binary, so they can't be referenced. The
+snapshot is kept as shipped; `layout.nix` makes every change at build time:
 
 - `pane-header` as `main`'s pane header and `pane-menu` as `terminal_menu`;
 - `nixpkgs-prs` appended to `work-body`, when enabled;
-- `space-cards` in place of the `spaces` block's mod, when enabled;
+- `space-tree` in place of the `spaces` block's mod, and the `agents` block
+  removed from `sidebar-lists`: the tree draws the agents under their spaces;
 - `status-bar` in place of the `status` block's `workspace-status`.
 
 Activation installs the result as `layouts/workbench.json`, first saving a
@@ -260,11 +285,10 @@ switches to the layout (`herdrWorkbenchLayout`).
 1. `herdr-app do layout.clone --name main --as main-snapshot` writes
    `~/.config/herdr-app/layouts/main-snapshot.json`. It also switches the
    window to the copy; switch back afterwards.
-2. Copy it over `layouts/workbench.json`, set the `agents` block's
-   `content.mod` back to `agent-list`, and delete the clone.
+2. Copy it over `layouts/workbench.json` and delete the clone.
 3. `nix build .#checks.x86_64-linux.herdr-layout` fails by name if a node
-   `layout.nix` or the mods rely on (`main`, `work-body`, `spaces`, `agents`,
-   `sidebar`, `status`) was renamed.
+   `layout.nix` or the mods rely on (`main`, `work-body`, `sidebar-lists`,
+   `spaces`, `agents`, `sidebar`, `status`) was renamed.
 
 ## Tests
 
@@ -293,8 +317,8 @@ there, the workbench's mods are not.
   The gpui stub builds a tree of the elements a view draws, with their ids and
   `on_*` handlers, and `find(root, id)` from `gpui-kit` looks one up, so a test
   can render a view and click it. `lib/hosts.js` resolves to
-  `stubs/hosts.mjs`. `space-cards.test.mjs` does this for every "+" that makes
-  a space.
+  `stubs/hosts.mjs`. `space-tree.test.mjs` does this for every "+" that makes
+  a space, and `space-tree-rows.test.mjs` for the tree's rows, chips and drags.
 - **Scripts** (`tests/scripts/run.sh <scripts dir>`) run each hook with a fake
   `hc` that logs its arguments. `claude-limits.sh` runs with a fake `date` (the
   clock), a fake `npx` (the renderer) and a temporary `XDG_RUNTIME_DIR`.

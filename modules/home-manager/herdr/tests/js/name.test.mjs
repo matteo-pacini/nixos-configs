@@ -84,13 +84,13 @@ test("renameLabels: empty removes all three", () => {
   assert.deepEqual(renameLabels("   ", claude(), term({ "claude.session": "s-1" })), ["agent.name=", "agent.name_base=", "agent.name_session="]);
 });
 
-test("openRename: agent-list's dialog, taller for Claude Code's two-line hint", () => {
+test("openRename: space-tree's dialog, taller for Claude Code's two-line hint", () => {
   mock({ openOverlay: () => {} });
   openRename("nexus/t3", "paperless-agent", true);
   openRename("t9", "", false);
   assert.deepEqual(calls, [
-    ["openOverlay", { mod: "agent-list", kind: "dialog", width: 380, height: 236, props: { rename: "nexus/t3", value: "paperless-agent", claude: true } }],
-    ["openOverlay", { mod: "agent-list", kind: "dialog", width: 380, height: 220, props: { rename: "t9", value: "", claude: false } }],
+    ["openOverlay", { mod: "space-tree", kind: "dialog", width: 380, height: 236, props: { rename: "nexus/t3", value: "paperless-agent", claude: true } }],
+    ["openOverlay", { mod: "space-tree", kind: "dialog", width: 380, height: 220, props: { rename: "t9", value: "", claude: false } }],
   ]);
 });
 

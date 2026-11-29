@@ -4,7 +4,9 @@
 //   id(x)            -> el.key
 //   child / children -> el.kids
 //   when(cond, fn)   -> fn(el) when cond is truthy
-//   on_*(…, fn)      -> el.on[name] = fn (its last argument), e.g. el.on.on_click
+//   on_*(…, fn)      -> el.on[name] = fn (its last argument), e.g. el.on.on_click;
+//                       one given a button first is also el.on[`${name}_${button}`],
+//                       e.g. el.on.on_mouse_down_right
 
 const RECORDED = {
   id(el, id) {
@@ -27,7 +29,10 @@ function element(kind, arg) {
       if (name === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
       return (...args) => {
         if (RECORDED[name]) RECORDED[name](target, ...args);
-        else if (name.startsWith("on_")) target.on[name] = args.at(-1);
+        else if (name.startsWith("on_")) {
+          target.on[name] = args.at(-1);
+          if (typeof args[0] === "string") target.on[`${name}_${args[0]}`] = args.at(-1);
+        }
         return proxy;
       };
     },
@@ -41,6 +46,9 @@ export const v_flex = () => element("v_flex");
 export const h_flex = () => element("h_flex");
 export const svg = (path) => element("svg", path);
 export const image = (path) => element("image", path);
+export const InputState = { new: () => element("input-state") };
+export const Input = { new: () => element("input") };
+export const ScrollHandle = { new: () => ({ scroll_to_item() {} }) };
 
 /** The element with `id` under `root` (depth first), or null. */
 export function find(root, id) {

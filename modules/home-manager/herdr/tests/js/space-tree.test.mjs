@@ -2,7 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { mock, calls } from "herdr";
 import { find } from "gpui-kit";
-import Spaces from "../../mods/space-cards/main.js";
+import Spaces from "../../mods/space-tree/main.js";
 
 // Every "+" that makes a space, in both sidebar widths, for this computer and
 // another machine, whichever machine's space has focus. A per-machine "+" must
@@ -38,6 +38,11 @@ function setup({ on, focus, width = 260, state = "connected", folded = [], remot
     settings: () => ({}),
     window: () => ({ active: false }),
     run: () => {},
+    props: () => ({}),
+    agents: () => [],
+    terminals: () => [],
+    focused: () => null,
+    setAgentOrder: () => {},
   });
 }
 
