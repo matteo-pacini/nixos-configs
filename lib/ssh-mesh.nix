@@ -49,7 +49,7 @@
       lan = "nightsprings.home.internal";
       tailscale = "nightsprings-ts.walrus-draconis.ts.net";
       port = 1788;
-      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPN4uiOzzFtelR6mzxIqRKG8PArHchOqL0U844UZSet4";
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBUAmaRpE2ircqjO1wpYqfJgb0iItS2ALa6UEsWhq6lA";
     };
     # Source only, no sshd: the work MDM (Kandji) turns Remote Login back off
     # every ~15 minutes.
