@@ -6,14 +6,14 @@ Read this before touching Home Assistant (https://home.matteopacini.me, `service
 
 **In this repo, in this directory.** These need a commit and a deploy:
 - `default.nix`:
-  - Integrations: `extraComponents`, and `customComponents` for anything packaged here.
+  - Integrations: `extraComponents`, and `customComponents` for anything packaged here (the derivations are in `packages/home-assistant/` at the repo root).
   - Frontend modules: `customLovelaceModules`.
   - YAML config under `config`: command_line sensors, template helpers, YAML automations, and the YAML-mode Overview dashboard.
   - Blueprints, and the `www` symlinks.
 - `themes/`: the Nocturne theme (`nocturne.yaml`) and its motion script. The header links the design system artifact.
 - `cards/`: custom cards written for this HA, including the house floorplan on Home > Home. See `cards/README.md` for where the floorplan's layout lives and how to add sensors to it.
 - `blueprints/automation/`: see [docs/blueprints.md](docs/blueprints.md).
-- `patches/`: patches to custom components. Each is tagged `WAIT-FOR` where `default.nix` applies it. Recheck them on every version bump of the component.
+- `patches/`: patches to custom components. Each is tagged `WAIT-FOR` where it is applied: `default.nix`, or the component's file in `packages/home-assistant/`. Recheck them on every version bump of the component.
 
 **In this repo, elsewhere:**
 - `hosts/Nexus/services/zigbee2mqtt.nix`, `mosquitto.nix`: Zigbee2MQTT and the broker.
@@ -21,7 +21,7 @@ Read this before touching Home Assistant (https://home.matteopacini.me, `service
 - `hosts/Nexus/services/fuel-price/`: jobs that write JSON files which `command_line` sensors in `default.nix` read. The pattern for getting computed or external data into HA.
 - `hosts/Nexus/services/ups.nix`: apcupsd, which HA's `apcupsd` integration reads.
 
-**In another repo.** The ZPCards card bundle (`zp-cards` in `default.nix`) is pinned by `version` and `hash`. A new or changed card there needs a release in that repo, a bump of both values here, a deploy and a hard refresh. Reusable cards belong there and must work under any theme; only cards specific to this HA go in `cards/`.
+**In another repo.** The ZPCards card bundle (`packages/home-assistant/zp-cards.nix` at the repo root) is pinned by `version` and `hash`. A new or changed card there needs a release in that repo, a bump of both values here, a deploy and a hard refresh. Reusable cards belong there and must work under any theme; only cards specific to this HA go in `cards/`.
 
 **Only in HA (`/var/lib/hass/.storage` and `/var/lib/hass/*.yaml`).** These are edited live in the UI or over the websocket API. They are not in git and need no deploy:
 - Every UI dashboard and its cards, including the floorplan card's YAML and the data a card shows (for example the budget figures).
