@@ -1,73 +1,256 @@
-name: Weekly Nix Flake Update
+name: Weekly Updates
+
+# Two stacked PRs: automated/flake-update (nixpkgs lock + Caddy hash, into
+# master) and automated/package-updates (one commit per bumped package, into
+# the lock PR's branch while that PR is open, else into master). The package
+# PR's "old" build is the lock PR's head, so it is pushed only once the lock
+# PR's pr-build has succeeded and pushed that head's toplevels to attic.
+#
+# | Event                          | Condition                       | Package PR base  |
+# |--------------------------------|---------------------------------|------------------|
+# | schedule / workflow_dispatch   | lock PR pushed something        | none this run    |
+# | schedule / workflow_dispatch   | lock PR open, pr-build green    | lock branch      |
+# | schedule / workflow_dispatch   | no open lock PR                 | master           |
+# | workflow_run (pr-build)        | success on the lock branch tip  | lock branch      |
+# | workflow_run (pr-build)        | failure or timed_out            | none, hold note  |
+# | pull_request closed            | lock PR merged                  | master           |
+#
+# workflow_run and pull_request runs use this file from master with full
+# secrets: event strings reach scripts through env only.
 
 on:
   schedule:
     - cron: "0 0 * * 5" # Midnight UTC on Fridays
-  workflow_dispatch: # Allow manual triggering
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Build & Diff PR System"]
+    types: [completed]
+  pull_request:
+    types: [closed]
+    branches: [master]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  update-flake:
-    runs-on: ubuntu-latest
+  nixpkgs:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    outputs:
+      pushed: ${{ contains(fromJSON('["created","updated"]'), steps.pr.outputs.pull-request-operation) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          ref: master
           fetch-depth: 0
+
+      # As in pr-build: the build sandbox needs unprivileged user namespaces.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install Nix
         uses: nixbuild/nix-quick-install-action@v36
         with:
           nix_conf: |
-            keep-outputs = true
+            sandbox = true
+            sandbox-fallback = false
 
-      - name: Update flake inputs
-        run: |
-          # nix flake update updates every input and prints the per-input
-          # lock changes to stderr; capture them for the PR body.
-          nix flake update 2>&1 | tee /tmp/flake-update.log
+      - name: Update lock and Caddy hash
+        run: .github/scripts/update/nixpkgs.sh "$RUNNER_TEMP/nixpkgs"
 
-      - name: Check for changes
-        id: check_changes
+      - name: Write PR body
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet flake.lock; then
-            echo "has_changes=false" >> $GITHUB_OUTPUT
-          else
-            echo "has_changes=true" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Generate update summary
-        if: steps.check_changes.outputs.has_changes == 'true'
-        id: summary
-        run: |
+          out="$RUNNER_TEMP/nixpkgs"
           {
-            echo "## Flake inputs updated"
-            echo ""
-            echo "Automated weekly \`nix flake update\` — refreshes all inputs."
-            echo ""
-            echo "### Changes:"
-            echo '```'
-            grep -v '^warning:' /tmp/flake-update.log
-            echo '```'
-          } > /tmp/pr_body.md
-          cat /tmp/pr_body.md >> $GITHUB_STEP_SUMMARY
+            cat "$out/body.md"
+            echo
+            echo "Merge this PR first: the package-updates PR (\`automated/package-updates\`) is stacked on it."
+            echo
+            .github/scripts/update/report.sh
+          } > "$out/pr-body.md"
+          {
+            if [ -z "$(git status --porcelain)" ]; then
+              echo "Nothing to do: no input or hash moved."
+            else
+              cat "$out/pr-body.md"
+            fi
+            cat "$out/summary.md"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create pull request
-        if: steps.check_changes.outputs.has_changes == 'true'
+      - name: Create or update pull request
+        id: pr
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.PAT_TOKEN }}
-          commit-message: "chore: weekly flake update - ${{ github.event.repository.updated_at }}"
-          title: "chore: weekly flake update - ${{ github.event.repository.updated_at }}"
-          body-path: /tmp/pr_body.md
-          branch: automated/flake-update-${{ github.run_number }}
+          commit-message: "chore: weekly flake update"
+          title: "chore: weekly flake update"
+          body-path: ${{ runner.temp }}/nixpkgs/pr-body.md
+          branch: automated/flake-update
           base: master
           delete-branch: true
 
-      - name: No changes
-        if: steps.check_changes.outputs.has_changes == 'false'
+  # Where the package PR goes this run; no output means it waits.
+  package-base:
+    needs: [nixpkgs]
+    if: >-
+      !cancelled() && (
+        ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && needs.nixpkgs.result == 'success' && needs.nixpkgs.outputs.pushed != 'true')
+        || (github.event_name == 'workflow_run'
+          && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'pull_request'
+          && github.event.workflow_run.head_branch == 'automated/flake-update'
+          && github.event.workflow_run.head_repository.full_name == github.repository)
+        || (github.event_name == 'pull_request'
+          && github.event.pull_request.merged
+          && github.event.pull_request.head.ref == 'automated/flake-update'
+          && github.event.pull_request.head.repo.full_name == github.repository)
+      )
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      branch: ${{ steps.base.outputs.branch }}
+      sha: ${{ steps.base.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: master
+
+      - name: Pick base
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          echo "No flake input updates available"
+          read -r branch sha <<< "$(.github/scripts/update/package-base.sh "$EVENT" "$HEAD_SHA")"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Package PR base: ${branch:-none, waiting} ${sha}" >> "$GITHUB_STEP_SUMMARY"
+
+  packages:
+    needs: [package-base]
+    if: ${{ !cancelled() && needs.package-base.result == 'success' && needs.package-base.outputs.branch != '' }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: package-updates
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.package-base.outputs.branch }}
+          fetch-depth: 0
+
+      - name: Check base did not move
+        env:
+          SHA: ${{ needs.package-base.outputs.sha }}
+        run: |
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$SHA" ]; then
+            echo "::error::base moved from $SHA to $head since it was picked; a newer run follows"
+            exit 1
+          fi
+
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install Nix
+        uses: nixbuild/nix-quick-install-action@v36
+        with:
+          nix_conf: |
+            sandbox = true
+            sandbox-fallback = false
+
+      - name: Update packages
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          .github/scripts/update/packages.sh "$RUNNER_TEMP/packages"
+
+      - name: Write PR body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.package-base.outputs.branch }}
+        run: |
+          out="$RUNNER_TEMP/packages"
+          {
+            cat "$out/body.md"
+            echo
+            if [ "$BASE" = master ]; then
+              echo "Base this week: \`master\` (no open lock PR)."
+            else
+              echo "Base this week: \`$BASE\`. Merge the lock PR first; this PR is then rebuilt on master."
+            fi
+            echo
+            .github/scripts/update/report.sh
+          } > "$out/pr-body.md"
+          {
+            if [ "$(git rev-list --count "origin/$BASE..HEAD")" = 0 ]; then
+              echo "Nothing to do: no package moved."
+            else
+              cat "$out/pr-body.md"
+            fi
+            cat "$out/summary.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # create-pull-request finds an existing PR by head and base and never
+      # changes its base.
+      - name: Retarget existing pull request
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
+          BASE: ${{ needs.package-base.outputs.branch }}
+        run: |
+          read -r number base <<< "$(gh pr list --head automated/package-updates --state open \
+            --json number,baseRefName --jq '.[0] | "\(.number) \(.baseRefName)"')"
+          if [ -n "$number" ] && [ "$base" != "$BASE" ]; then
+            gh pr edit "$number" --base "$BASE"
+          fi
+
+      - name: Clear hold note
+        if: needs.package-base.outputs.branch == 'automated/flake-update'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/update/hold-note.sh clear
+
+      - name: Create or update pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.PAT_TOKEN }}
+          title: "chore: package updates"
+          body-path: ${{ runner.temp }}/packages/pr-body.md
+          branch: automated/package-updates
+          base: ${{ needs.package-base.outputs.branch }}
+          delete-branch: true
+
+  # A cancelled or skipped pr-build (a newer push supersedes it) does nothing.
+  hold:
+    if: >-
+      github.event_name == 'workflow_run'
+      && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_branch == 'automated/flake-update'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: master
+
+      - name: Post hold note
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/update/hold-note.sh post
