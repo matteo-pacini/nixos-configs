@@ -79,14 +79,12 @@ function M.follow(internal)
     -- workspace no rule binds to another monitor, and the panel, coming on
     -- while FALLBACK still holds that one, the next. FALLBACK leaves last and
     -- hands the panel its workspaces and the focus; this then switches the
-    -- panel to `last` (or FIRST), created there if it is gone. Only on
-    -- FALLBACK's leaving, so not at a docked login (the panel on alone before
-    -- the externals arrive).
-    local function land(monitor)
-        if monitor.name ~= FALLBACK then
-            return
-        end
-        local monitors = hl.get_monitors({ all = true })
+    -- panel to `last` (or FIRST), created there if it is gone.
+    -- At login the panel, the first monitor, opens that same free workspace
+    -- and takes the focus before monitor.added; with no FALLBACK to wait for,
+    -- this switches it then. At a docked login the externals arrive after
+    -- that, and take FIRST back as on any return (sync()).
+    local function land(monitors)
         local panel = panelOn(monitors, internal)
         if not (panel and M.wanted(monitors, internal)) then
             return
@@ -101,7 +99,25 @@ function M.follow(internal)
     sync()
     hl.on("monitor.added", sync)
     hl.on("monitor.removed", sync)
-    hl.on("monitor.removed", land)
+    hl.on("monitor.removed", function(monitor)
+        if monitor.name == FALLBACK then
+            land(hl.get_monitors({ all = true }))
+        end
+    end)
+    -- FALLBACK is listed from its creation until it has left, so while it is
+    -- there the panel waits for its leaving above.
+    hl.on("monitor.added", function(monitor)
+        if monitor.name ~= internal then
+            return
+        end
+        local monitors = hl.get_monitors({ all = true })
+        for _, m in ipairs(monitors) do
+            if m.name == FALLBACK then
+                return
+            end
+        end
+        land(monitors)
+    end)
     -- workspace.active fires on a dispatcher's switch (and a gap Hyprland
     -- plugs), not on the workspaces it restores at a hotplug. Not
     -- monitor.focused: a monitor removed moves the focus to the next one
