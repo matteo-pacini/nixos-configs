@@ -7,7 +7,7 @@ return {
     powerKeyMenu = false,
     internal = "eDP-1",
     monitors = function()
-        hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1, cm = "srgb" })
+        hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2, cm = "srgb" })
         hl.monitor({ output = "desc:ASUSTek COMPUTER INC ROG PG278QR #ASO0f7HLJ+Pd", mode = "2560x1440@144", position = "0x0", scale = 1 })
         hl.monitor({ output = "desc:Dell Inc. DELL U2719D 7CGY223", mode = "2560x1440@60", position = "2560x0", scale = 1 })
         hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1, cm = "srgb" })

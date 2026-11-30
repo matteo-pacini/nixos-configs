@@ -2,7 +2,7 @@
 -- workspace handling, case by case: monitor sets, hotplug steps and the
 -- user's workspace switches in; the rule changes internal.lua makes
 -- (`hl.monitor` calls), the monitors left on and their workspaces out.
--- Run: lua internal.lua <user/hypr directory>
+-- Run: lua internal.lua <user/hypr directory> <NightSprings-NixOS' host.lua>
 --
 -- The model follows the source (src/output/Monitor.cpp, src/state/
 -- FallbackState.cpp, src/state/MonitorState.cpp, src/config/shared/monitor/
@@ -29,9 +29,12 @@
 --   with another workspace on that monitor or a new one;
 -- - workspace.active fires on a dispatcher's switch and a plugged gap, not
 --   on the workspaces Hyprland shows at a hotplug;
--- - a reload drops the handlers, runs the config again (its own rule for the
---   panel: on) and applies the rules at once.
+-- - a rule from hl.monitor for an output that has one keeps the keys it
+--   does not set (src/config/lua/bindings/LuaBindingsConfigRules.cpp);
+-- - a reload drops the handlers, runs the config again (host.lua's rule for
+--   the panel, then internal.lua) and applies the rules at once.
 local internalLua = arg[1] .. "/internal.lua"
+local hostLua = arg[2]
 local INTERNAL = "eDP-1"
 local FALLBACK = "FALLBACK"
 
@@ -58,6 +61,8 @@ local handlers -- event name -> list of functions
 local later -- deferred work (Hyprland's doLater)
 local fallbackOn, fallbackQueued
 local disabled -- the panel's rule: true or false
+local panelRule -- the panel's whole rule: host.lua's, `disabled` from internal.lua
+local loadingHost -- host.lua's monitors() is running
 local calls -- every hl.monitor call, as "eDP-1 off" / "eDP-1 on"
 local pending -- an hl.monitor call not yet applied
 
@@ -262,6 +267,12 @@ end
 function connect(m)
     later[#later + 1] = ensureAssigned
     m.enabled = true
+    if m.name == INTERNAL then
+        m.rule = {}
+        for k, v in pairs(panelRule) do
+            m.rule[k] = v
+        end
+    end
     lifecycleConnected(m)
     collect()
     if not focus or not isOn(focus) then
@@ -378,6 +389,12 @@ hl = {
         table.insert(handlers[event], f)
     end,
     monitor = function(rule)
+        if loadingHost then
+            if rule.output == INTERNAL then
+                panelRule = rule
+            end
+            return
+        end
         assert(rule.output == INTERNAL, "a rule for another output: " .. tostring(rule.output))
         assert(type(rule.disabled) == "boolean", "the rule must set disabled")
         local keys = 0
@@ -386,6 +403,7 @@ hl = {
         end
         assert(keys == 2, "the rule must set only output and disabled")
         disabled = rule.disabled
+        panelRule.disabled = rule.disabled
         calls[#calls + 1] = INTERNAL .. (rule.disabled and " off" or " on")
         pending = true
     end,
@@ -404,12 +422,19 @@ hl = {
     dispatch = function(dispatcher)
         dispatcher()
     end,
+    workspace_rule = function()
+        assert(loadingHost, "a workspace rule outside host.lua")
+    end,
 }
 
--- Runs the config: the host's rule for the panel (on), then internal.lua.
+-- Runs the config: host.lua's rules, then internal.lua.
 local function load()
     handlers = {}
-    disabled = false
+    loadingHost = true
+    dofile(hostLua).monitors()
+    loadingHost = false
+    assert(panelRule, "host.lua has no rule for " .. INTERNAL)
+    disabled = panelRule.disabled == true
     dofile(internalLua).follow(INTERNAL)
 end
 
@@ -685,6 +710,36 @@ for _, case in ipairs(cases) do
         print("ok   " .. name)
     else
         print("FAIL " .. name)
+        print("     want " .. want)
+        print("     got  " .. got)
+        failed = 1
+    end
+end
+
+-- The rule the panel comes on with when it takes over: host.lua's (scale 2,
+-- 1728x1080 logical on the 3456x2160 panel), with only `disabled` changed.
+do
+    local ok, err = pcall(function()
+        for _, step in ipairs(after(docked, { { "unplug", "ASUS", "Dell" }, { "frame" } })) do
+            steps[step[1]](table.unpack(step, 2))
+        end
+    end)
+    local rule = ok and find(INTERNAL).rule or {}
+    local got = ok
+            and string.format(
+                "%s %s %s scale %s cm %s",
+                tostring(rule.disabled),
+                rule.mode,
+                rule.position,
+                rule.scale,
+                rule.cm
+            )
+        or ("error: " .. tostring(err))
+    local want = "false preferred auto scale 2 cm srgb"
+    if got == want then
+        print("ok   the panel takes over with host.lua's rule: scale 2, preferred mode, sRGB")
+    else
+        print("FAIL the panel takes over with host.lua's rule: scale 2, preferred mode, sRGB")
         print("     want " .. want)
         print("     got  " .. got)
         failed = 1

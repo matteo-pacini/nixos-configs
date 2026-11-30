@@ -270,11 +270,12 @@ pkgs.lib.fix (self: {
   '';
 
   # The built-in panel's handler (hypr/internal.lua) under the Lua Hyprland
-  # embeds, against a model of Hyprland's monitor and workspace handling:
-  # hotplug and reload cases, the rule changes it makes, the monitors left on
-  # and the workspaces they show.
+  # embeds, against a model of Hyprland's monitor and workspace handling with
+  # NightSprings-NixOS' host.lua: hotplug and reload cases, the rule changes
+  # it makes, the monitors left on, the workspaces they show, and the
+  # panel's rule when it takes over.
   hypr-internal = pkgs.runCommand "hypr-internal-tests" { } ''
-    ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/internal.lua} ${../user/hypr}
+    ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/internal.lua} ${../user/hypr} ${nsHostLua}
     touch $out
   '';
 
