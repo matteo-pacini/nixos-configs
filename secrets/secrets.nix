@@ -50,14 +50,8 @@ in
   "worklaptop/attic-netrc.age".publicKeys = [ worklaptop ];
 
   "brightfalls/attic-netrc.age".publicKeys = [ brightfalls ];
-  # CalDAV base URL, user and app password for the read-only calendar sync.
-  "brightfalls/caldav-url.age".publicKeys = [ brightfalls ];
-  "brightfalls/caldav-user.age".publicKeys = [ brightfalls ];
-  "brightfalls/caldav-password.age".publicKeys = [ brightfalls ];
   # MQTT broker and Zigbee2MQTT device names for the office panel's desk-mqtt.
   "brightfalls/office-mqtt.age".publicKeys = [ brightfalls ];
-  # Location, warnings region and broker for the weather panel's desk-weather.
-  "brightfalls/weather.age".publicKeys = [ brightfalls ];
 
   "nightsprings/attic-netrc.age".publicKeys = [ nightsprings ];
 
@@ -66,5 +60,25 @@ in
     nexus
     nightsprings
     worklaptop
+  ];
+  # CalDAV base URL, user and app password for the read-only calendar sync
+  # (BrightFalls and NightSprings desktops).
+  "shared/caldav-url.age".publicKeys = [
+    brightfalls
+    nightsprings
+  ];
+  "shared/caldav-user.age".publicKeys = [
+    brightfalls
+    nightsprings
+  ];
+  "shared/caldav-password.age".publicKeys = [
+    brightfalls
+    nightsprings
+  ];
+  # Location, warnings region and broker for the weather panel's desk-weather
+  # (BrightFalls and NightSprings).
+  "shared/weather.age".publicKeys = [
+    brightfalls
+    nightsprings
   ];
 }

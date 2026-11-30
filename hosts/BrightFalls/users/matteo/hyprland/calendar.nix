@@ -9,7 +9,7 @@
   ...
 }:
 let
-  secret = name: osConfig.age.secrets."brightfalls/caldav-${name}".path;
+  secret = name: osConfig.age.secrets."shared/caldav-${name}".path;
   catSecret = name: "cmd ${lib.getExe' pkgs.coreutils "cat"} ${secret name}";
 
   vdir = "${config.xdg.dataHome}/calendars";

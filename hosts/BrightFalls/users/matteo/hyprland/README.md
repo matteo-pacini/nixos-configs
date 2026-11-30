@@ -1574,9 +1574,9 @@ CalDAV server ──pimsync, one way──▶ ~/.local/share/calendars/       (v
 
 ### Secrets
 
-Three agenix files, encrypted to the BrightFalls host key only
+Three agenix files, encrypted to the BrightFalls and NightSprings host keys
 (`secrets/secrets.nix`) and decrypted at activation to
-`/run/agenix/brightfalls/caldav-{url,user,password}`, owner `matteo`, mode
+`/run/agenix/shared/caldav-{url,user,password}`, owner `matteo`, mode
 0400 (`age.secrets` in `flake.nix`):
 
 | File | Holds |
@@ -1595,9 +1595,9 @@ To recreate one (a new file needs only the public key, so no identity):
 
 ```bash
 cd secrets
-rm brightfalls/caldav-password.age
+rm shared/caldav-password.age
 printf '%s' '<value>' > /tmp/v   # then:
-EDITOR="cp /tmp/v" nix run --inputs-from .. agenix -- -e brightfalls/caldav-password.age
+EDITOR="cp /tmp/v" nix run --inputs-from .. agenix -- -e shared/caldav-password.age
 rm /tmp/v
 ```
 
@@ -1931,7 +1931,7 @@ The full protocol is the docstring at the top of `desk-tokens.py`.
 `desk-weather` (`desk-weather.py`, `desk-weather.nix`) is the helper behind
 the [weather panel](#weather-panel): one long-running process the shell
 starts at its own start, since the bar needs it, as `desk-weather --config
-/run/agenix/brightfalls/weather`, speaking JSON lines on stdin and stdout.
+/run/agenix/shared/weather`, speaking JSON lines on stdin and stdout.
 The full protocol is the docstring at the top of `desk-weather.py`.
 
 - **Sources**: the forecast and the air quality from Open-Meteo (one call
@@ -1962,8 +1962,8 @@ The full protocol is the docstring at the top of `desk-weather.py`.
 ### Secret
 
 The location, the warnings region and the broker are in the
-`brightfalls/weather` agenix secret, read only by the helper, at
-`/run/agenix/brightfalls/weather` (owner `matteo`). Its shape, with invented
+`shared/weather` agenix secret, read only by the helper, at
+`/run/agenix/shared/weather` (owner `matteo`). Its shape, with invented
 values:
 
 ```json
@@ -1981,8 +1981,11 @@ To recreate it (needs only the public key), with the JSON on the clipboard,
 at the repository root:
 
 ```bash
-rm secrets/brightfalls/weather.age
-wl-paste --no-newline | nix run nixpkgs#age -- -r "$(nix eval --raw --file lib/ssh-mesh.nix hosts.BrightFalls.hostKey)" -o secrets/brightfalls/weather.age
+rm secrets/shared/weather.age
+wl-paste --no-newline | nix run nixpkgs#age -- \
+  -r "$(nix eval --raw --file lib/ssh-mesh.nix hosts.BrightFalls.hostKey)" \
+  -r "$(nix eval --raw --file lib/ssh-mesh.nix hosts.NightSprings.hostKey)" \
+  -o secrets/shared/weather.age
 wl-copy --clear
 ```
 

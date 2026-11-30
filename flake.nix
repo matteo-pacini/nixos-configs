@@ -165,16 +165,16 @@
               owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
             };
             # Read by the calendar-sync user service and the Quickshell panel.
-            age.secrets."brightfalls/caldav-url" = {
-              file = ./secrets/brightfalls/caldav-url.age;
+            age.secrets."shared/caldav-url" = {
+              file = ./secrets/shared/caldav-url.age;
               owner = "matteo";
             };
-            age.secrets."brightfalls/caldav-user" = {
-              file = ./secrets/brightfalls/caldav-user.age;
+            age.secrets."shared/caldav-user" = {
+              file = ./secrets/shared/caldav-user.age;
               owner = "matteo";
             };
-            age.secrets."brightfalls/caldav-password" = {
-              file = ./secrets/brightfalls/caldav-password.age;
+            age.secrets."shared/caldav-password" = {
+              file = ./secrets/shared/caldav-password.age;
               owner = "matteo";
             };
             # Read by desk-mqtt, which the Quickshell office panel runs.
@@ -183,8 +183,8 @@
               owner = "matteo";
             };
             # Read by desk-weather, which the Quickshell weather panel runs.
-            age.secrets."brightfalls/weather" = {
-              file = ./secrets/brightfalls/weather.age;
+            age.secrets."shared/weather" = {
+              file = ./secrets/shared/weather.age;
               owner = "matteo";
             };
           }

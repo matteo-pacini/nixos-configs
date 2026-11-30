@@ -30,7 +30,7 @@ Singleton {
     // The generated coast file's rings, [] until it loads.
     property var coast: []
 
-    readonly property string configPath: "/run/agenix/brightfalls/weather"
+    readonly property string configPath: "/run/agenix/shared/weather"
     readonly property string coastPath: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/desk/weather/coast.json"
 
     // The current helper process has started.

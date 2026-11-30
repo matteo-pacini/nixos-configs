@@ -6,7 +6,7 @@
 {
   writers,
   python3Packages,
-  configFile ? "/run/agenix/brightfalls/weather",
+  configFile ? "/run/agenix/shared/weather",
   testing ? false,
 }:
 writers.writePython3Bin "desk-weather"

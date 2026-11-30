@@ -142,7 +142,7 @@ in
     })
     (callPackage ./desk-tokens.nix { })
     (callPackage ./desk-weather.nix {
-      configFile = osConfig.age.secrets."brightfalls/weather".path;
+      configFile = osConfig.age.secrets."shared/weather".path;
     })
   ];
 
