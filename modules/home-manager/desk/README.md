@@ -128,6 +128,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | Option | What it sets | BrightFalls | NightSprings-NixOS |
 |--------|--------------|-------------|--------------------|
 | `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` | eDP-1 (preferred mode, scale 2, `cm = "srgb"`), the ASUS and the Dell by `desc:`, the catch-all with `cm = "srgb"`; 1–5 and 6–10; `left.png` (eDP-1 and the ASUS), `right.png` |
+| `kvm.hub`, `monitors.*.kvm` | The USB hub (vendor, product, port) of the KVM switch the monitors marked `kvm` come through: off in Hyprland while it is gone ([KVM switch](#kvm-switch)); the system side's udev rule. null: nothing of this runs | null | the Genesys `05e3:0610` at `5-1`; the ASUS and the Dell |
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
 | `power.{enable,low,critical,efficientRefresh}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz |
@@ -149,6 +150,7 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
+  `kvm` (the `kvm` monitors' outputs, only with `kvm.hub` set),
   `power = true` (only with `power.enable`),
   `monitors()` (the `hl.monitor` and
   `hl.workspace_rule` calls) and `rescue(rescue)`. `monitors.lua`,
@@ -227,6 +229,67 @@ it, and the lid is not read.
 - **The bar** shows all ten workspaces on the panel while it is on.
 - Checks: `hypr-internal` (the decisions against a model of Hyprland's
   events), `hypr-config` (Hyprland accepts NightSprings-NixOS' `host.lua`).
+
+### KVM switch
+
+With `kvm.hub` set (NightSprings-NixOS: the ASUS and the Dell, through a
+KVM switch whose USB hub is a Genesys `05e3:0610` at port `5-1`), the
+monitors marked `kvm` are turned off in Hyprland while that hub is gone.
+The switch does not always drop their hot-plug signal when it switches
+away: DRM then keeps them connected, Hyprland keeps them on, dark, and the
+[built-in panel](#built-in-panel) stays off. The hub always goes. Writing
+`off` to the connector's DRM `status` does not help (aquamarine scans again
+and keeps the output); turning the output off by its rule does. A
+workaround for the switch, not an upstream bug; `WAIT-FOR manual` in
+`hypr/kvm.lua` and the host's file.
+
+- **The trigger.** The system side (`modules/nixos/desk.nix`) adds a udev
+  rule for the hub by port, vendor and product (the hubs behind it are on
+  other ports): it tags it for systemd and sets
+  `SYSTEMD_USER_WANTS=desk-kvm@.service`. Every running user manager then
+  has the hub as a device unit and starts `desk-kvm@<its sysfs path>` when it
+  appears, also when the manager starts with the hub already there. A
+  device's wants act only when it appears; the unit's `BindsTo` its device
+  stops it when the hub goes, and the stop runs `desk-kvm away`. `Type=exec`
+  with `RemainAfterExit`, so a hub gone while `back` still waits runs the
+  stop too (systemd skips `ExecStop` for a unit still starting).
+- **`desk-kvm`** (`desk-kvm.sh`, not on PATH) calls `hypr/kvm.lua`'s global
+  `desk_kvm` over `hyprctl eval` and only waits and checks the hub
+  (`/sys/bus/usb/devices/<port>`):
+  - `away` (the unit's stop): with the hub gone, `away()`; with it there
+    (a stop at logout or a restart), nothing;
+  - `back` (the unit's start): 3 s, then with the hub still there `back()`,
+    3 s, `off()`, 1 s, `on()`;
+  - `start` (`desk-kvm-start.service`, with the graphical session): 7 s,
+    then as `back` without its first wait if the hub is there, else
+    `away()`. A hub there or gone at login has no event of its own.
+
+  It never fails; what it did is in `journalctl --user -u 'desk-kvm*'`.
+- **`hypr/kvm.lua`** (loaded by `monitors.lua` after the host's rules, with
+  host.lua's `kvm`): `away()` writes `$XDG_RUNTIME_DIR/desk-kvm-away` and
+  sets each monitor's rule `disabled`, `back()` removes the file and
+  enables them; `off()` turns off the monitors that are dark (Hyprland lists
+  one, DRM's `status` is `connected`, and Hyprland has it off or DRM's
+  `enabled` says it has no CRTC) and `on()` turns those on again, once; not
+  while away. Each change shows a two-second Hyprland notification, which
+  makes every monitor on render (`NotificationOverlay.cpp`), so the rule
+  applies at once. The rules go by the marked monitors' `output`
+  (`desc:` on NightSprings-NixOS), so the rest of each rule (mode,
+  position) stays, and the panel's and the workspace rules are
+  untouched: the [built-in panel](#built-in-panel) takes over and hands
+  back as on an unplug.
+- **A reload** drops the rules set by eval and runs the config again: while
+  the file exists, `kvm.lua` sets the monitors off again. `back()` removes
+  it; the runtime directory goes when the user's last session ends.
+- **At the session's start** with the hub gone, the monitors are turned off
+  as on its leaving: they are taken to come only through the switch, so a
+  monitor marked `kvm` cabled straight to the Mac stays off until the hub is
+  back.
+- **Not proven**: whether a toggle lights a monitor the display controller
+  left dark (the boot case: the ASUS asserting hot-plug with no
+  `dcp_poweron`), and whether DRM's `enabled` tells that case.
+- Checks: `hypr-internal` (kvm.lua with the model), `desk-kvm` (the script
+  against fakes).
 
 ## Activation
 
@@ -2575,6 +2638,12 @@ config on GitHub's runners, cause not known.
   (`tests/hypr/run.sh verify`). A misspelt key name in a bind
   fails it (`Unknown key`); a mouse button code out of range does not.
   About 1 s once Hyprland is in the store. Not in CI (see above).
+- `nix build .#checks.x86_64-linux.desk-kvm`: runs `tests/desk-kvm/run.sh`
+  against a fake `hyprctl`, `sleep` and sysfs: `away` with the hub gone,
+  there, or another device or product at its port; `back` in order (3 s,
+  `back()`, 3 s, `off()`, 1 s, `on()`, each once), the hub gone again in
+  each wait, no Hyprland; `start` with and without the hub; usage. Under
+  1 s.
 - `nix build .#checks.x86_64-linux.hypr-internal`: runs `hypr/internal.lua`
   under Lua 5.5 against a model of Hyprland 0.57's monitor and workspace
   handling (a removed monitor still listed but off, a rule applied at the
@@ -2587,7 +2656,14 @@ config on GitHub's runners, cause not known.
   dock unplugged, a reload docked and undocked, an unplug before a rule took
   effect; and the workspaces: the 2026-11-30 07:46 takeover (1 and 6 empty,
   which Hyprland left on a new 12), after switches, with windows on three
-  workspaces, both back again, a switch on the panel not remembered. Each
+  workspaces, both back again, a switch on the panel not remembered. With
+  `hypr/kvm.lua` and `hyprctl eval` as `desk-kvm` sends it (externals off by
+  their rules, still listed, a fake DRM view): the KVM away with hot-plug
+  held and with a clean drop, the externals back before the hub, the
+  return, with windows, one external left dark (turned off and on once),
+  `off()` while away, the hub gone between `off()` and `on()`, a reload
+  while away and after the return, the session's start with the ASUS dark
+  and with both lit; and `kvm.lua`'s `dark()` and sysfs reader alone. Each
   case checks the rule changes made and the monitors left on, and the
   workspace cases what each monitor shows and holds
   (`tests/hypr/internal.lua`). Under 1 s.

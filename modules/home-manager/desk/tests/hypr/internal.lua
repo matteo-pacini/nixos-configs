@@ -4,6 +4,10 @@
 -- (`hl.monitor` calls), the monitors left on and their workspaces out.
 -- Run: lua internal.lua <user/hypr directory> <NightSprings-NixOS' host.lua>
 --
+-- With host.lua's `kvm`, kvm.lua too: the externals' rules it sets (from
+-- `hyprctl eval`, as desk-kvm calls it), its state file and its reading of
+-- DRM's connectors, which the model fakes.
+--
 -- The model follows the source (src/output/Monitor.cpp, src/state/
 -- FallbackState.cpp, src/state/MonitorState.cpp, src/config/shared/monitor/
 -- MonitorRuleManager.cpp, src/state/workspace/{LifecyclePolicy,
@@ -31,9 +35,14 @@
 --   on the workspaces Hyprland shows at a hotplug;
 -- - a rule from hl.monitor for an output that has one keeps the keys it
 --   does not set (src/config/lua/bindings/LuaBindingsConfigRules.cpp);
--- - a reload drops the handlers, runs the config again (host.lua's rule for
---   the panel, then internal.lua) and applies the rules at once.
+-- - a reload drops the handlers and the rules set since (eval's too), runs
+--   the config again (host.lua's rules, kvm.lua, then internal.lua) and
+--   applies the rules at once;
+-- - an output whose rule is disabled stays listed, off; a rule applied at a
+--   frame turns a listed output off or on (MonitorRuleManager.cpp
+--   ensureMonitorStatus), whichever output it is.
 local internalLua = arg[1] .. "/internal.lua"
+local kvmLua = arg[1] .. "/kvm.lua"
 local hostLua = arg[2]
 local INTERNAL = "eDP-1"
 local FALLBACK = "FALLBACK"
@@ -50,8 +59,12 @@ local function boundTo(id)
     end
 end
 local DEFAULT = { ASUS = 1, Dell = 6 }
+-- The externals' descriptions, from host.lua's `kvm` selectors: the one
+-- starting with the model's name.
+local DESCRIPTION = {}
+local KVM_STATE = (os.getenv("TMPDIR") or "/tmp") .. "/hypr-internal-kvm-away"
 
-local monitors -- connected outputs, in connection order: { name, enabled, active }
+local monitors -- connected outputs, in connection order: { name, description, enabled, active }
 local enabled -- Hyprland's list of monitors on, in the order they came on
 local workspaces -- in creation order: { key (number, or "name:…"), monitor, windows }
 local focus -- the focused monitor's name
@@ -65,6 +78,8 @@ local panelRule -- the panel's whole rule: host.lua's, `disabled` from internal.
 local loadingHost -- host.lua's monitors() is running
 local calls -- every hl.monitor call, as "eDP-1 off" / "eDP-1 on"
 local pending -- an hl.monitor call not yet applied
+local externalOff -- an external's name -> true while its rule is disabled (kvm.lua)
+local dark -- an external's name -> true: on in Hyprland, but DRM gives it no CRTC
 
 local function find(name)
     for i, m in ipairs(monitors) do
@@ -101,6 +116,7 @@ end
 local function luaMonitor(m)
     return {
         name = m.name,
+        description = m.description,
         enabled = m.enabled,
         active_workspace = m.active and { id = type(m.active) == "number" and m.active or nil } or nil,
     }
@@ -333,15 +349,24 @@ function disconnect(m)
     fire("monitor.removed", luaMonitor(m))
 end
 
--- The next frame: deferred work, then the panel's rule takes effect.
+local function ruleDisabled(name)
+    if name == INTERNAL then
+        return disabled
+    end
+    return externalOff[name] == true
+end
+
+-- The next frame: deferred work, then the rules take effect, output by
+-- output in connection order.
 local function apply()
     pending = false
-    local m = find(INTERNAL)
-    if m and m.enabled == disabled then
-        if disabled then
-            disconnect(m)
-        else
-            connect(m)
+    for _, m in ipairs({ table.unpack(monitors) }) do
+        if m.name ~= FALLBACK and find(m.name) and m.enabled == ruleDisabled(m.name) then
+            if m.enabled then
+                disconnect(m)
+            else
+                connect(m)
+            end
         end
     end
 end
@@ -395,18 +420,37 @@ hl = {
             end
             return
         end
-        assert(rule.output == INTERNAL, "a rule for another output: " .. tostring(rule.output))
         assert(type(rule.disabled) == "boolean", "the rule must set disabled")
         local keys = 0
         for _ in pairs(rule) do
             keys = keys + 1
         end
         assert(keys == 2, "the rule must set only output and disabled")
-        disabled = rule.disabled
-        panelRule.disabled = rule.disabled
-        calls[#calls + 1] = INTERNAL .. (rule.disabled and " off" or " on")
+        local name
+        if rule.output == INTERNAL then
+            name = INTERNAL
+            disabled = rule.disabled
+            panelRule.disabled = rule.disabled
+        else
+            for n, description in pairs(DESCRIPTION) do
+                if rule.output == "desc:" .. description then
+                    name = n
+                end
+            end
+            assert(name, "a rule for another output: " .. tostring(rule.output))
+            externalOff[name] = rule.disabled
+        end
+        calls[#calls + 1] = name .. (rule.disabled and " off" or " on")
         pending = true
     end,
+    notification = {
+        create = function(args)
+            assert(
+                type(args.text) == "string" and type(args.duration) == "number",
+                "a notification needs text and duration"
+            )
+        end,
+    },
     dsp = {
         focus = function(args)
             assert(args.workspace ~= nil, "only hl.dsp.focus({ workspace }) is modelled")
@@ -427,14 +471,37 @@ hl = {
     end,
 }
 
--- Runs the config: host.lua's rules, then internal.lua.
+-- DRM's view of a connector, for kvm.lua: connected while plugged, a CRTC
+-- while Hyprland has it on unless it is dark.
+local function drm(name)
+    local m = find(name)
+    if not m or name == FALLBACK then
+        return nil
+    end
+    return "connected", (m.enabled and not dark[name]) and "enabled" or "disabled"
+end
+
+-- Runs the config as monitors.lua does: host.lua's rules, kvm.lua, then
+-- internal.lua.
 local function load()
     handlers = {}
+    externalOff = {}
     loadingHost = true
-    dofile(hostLua).monitors()
+    local host = dofile(hostLua)
+    host.monitors()
     loadingHost = false
     assert(panelRule, "host.lua has no rule for " .. INTERNAL)
     disabled = panelRule.disabled == true
+    if type(host.kvm) == "table" then
+        for _, selector in ipairs(host.kvm) do
+            for _, name in ipairs({ "ASUS", "Dell" }) do
+                if selector:sub(6, 5 + #name) == name then
+                    DESCRIPTION[name] = selector:sub(6)
+                end
+            end
+        end
+        dofile(kvmLua).setup(host.kvm, { state = KVM_STATE, drm = drm })
+    end
     dofile(internalLua).follow(INTERNAL)
 end
 
@@ -445,13 +512,15 @@ function steps.start()
     remembered, returns, later = {}, {}, {}
     fallbackOn, fallbackQueued = false, false
     calls, pending = {}, false
+    dark = {}
+    os.remove(KVM_STATE)
     load()
 end
 -- Outputs plugged in at the same moment (no frame between them).
 function steps.plug(...)
     for _, name in ipairs({ ... }) do
-        table.insert(monitors, { name = name, enabled = false })
-        if name ~= INTERNAL or not disabled then
+        table.insert(monitors, { name = name, description = DESCRIPTION[name], enabled = false })
+        if not ruleDisabled(name) then
             connect(find(name))
         end
     end
@@ -480,6 +549,16 @@ end
 -- The user presses SUPER + id.
 function steps.switch(id)
     hl.dispatch(hl.dsp.focus({ workspace = id }))
+end
+-- `hyprctl eval <code>`, as desk-kvm sends it.
+function steps.eval(code)
+    -- _G's: the model's own load() runs the config.
+    assert(_G.load(code))()
+end
+-- The DCP never lights an external: DRM gives it no CRTC while Hyprland has
+-- it on.
+function steps.dark(name)
+    dark[name] = true
 end
 -- A window opens on workspace id.
 function steps.window(id)
@@ -534,6 +613,27 @@ local function after(prefix, rest)
     end
     return script
 end
+local function seq(...)
+    local script = {}
+    for _, part in ipairs({ ... }) do
+        for _, step in ipairs(part) do
+            script[#script + 1] = step
+        end
+    end
+    return script
+end
+-- desk-kvm, as it calls kvm.lua: `away` when the hub goes; `back` (and
+-- `start` with the hub there) back(), then a few seconds later off() and,
+-- a second after that, on().
+local away = { { "eval", "desk_kvm.away()" }, { "frame" } }
+local back = {
+    { "eval", "desk_kvm.back()" },
+    { "frame" },
+    { "eval", "desk_kvm.off()" },
+    { "frame" },
+    { "eval", "desk_kvm.on()" },
+    { "frame" },
+}
 
 -- { name, steps, hl.monitor calls, monitors on, workspaces shown (optional) }
 local cases = {
@@ -736,6 +836,154 @@ local cases = {
         "eDP-1",
         "eDP-1=7 (7)",
     },
+    {
+        "KVM away with HPD held: the hub goes, the externals go off by rule, the panel takes over on 1",
+        seq(docked, away),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "KVM away with HPD held after switching to 7: the panel shows 7",
+        seq(docked, { { "switch", 7 } }, away),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=7 (7)",
+    },
+    {
+        "KVM away with a clean HPD drop, then the hub goes: the panel on 1, the rules off",
+        seq(docked, { { "unplug", "ASUS", "Dell" }, { "frame" } }, away),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on", "ASUS off", "Dell off" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "after a clean drop, the externals back before the hub: they stay off, the panel on",
+        seq(docked, { { "unplug", "ASUS", "Dell" }, { "frame" } }, away, { { "plug", "ASUS", "Dell" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on", "ASUS off", "Dell off" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "and then the hub: the externals on 1 and 6, the panel off",
+        seq(
+            docked,
+            { { "unplug", "ASUS", "Dell" }, { "frame" } },
+            away,
+            { { "plug", "ASUS", "Dell" }, { "frame" } },
+            back
+        ),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on", "ASUS off", "Dell off", "ASUS on", "Dell on", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "return with HPD held: back() turns the externals on, 1 and 6 go back, the panel hands back",
+        seq(docked, away, back),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "eDP-1 on", "ASUS on", "Dell on", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "return with windows on 1, 2 and 6, last on 2: each external shows what it showed",
+        seq(docked, { { "window", 1 }, { "window", 6 }, { "switch", 2 }, { "window", 2 } }, away, back),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "eDP-1 on", "ASUS on", "Dell on", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=2 (1 2), Dell=6 (6)",
+    },
+    {
+        "return with the Dell left dark: it is turned off and on once, and only once",
+        seq(docked, away, { { "dark", "Dell" } }, back, { { "eval", "desk_kvm.on()" }, { "frame" } }),
+        {
+            "eDP-1 on",
+            "eDP-1 off",
+            "ASUS off",
+            "Dell off",
+            "eDP-1 on",
+            "ASUS on",
+            "Dell on",
+            "eDP-1 off",
+            "Dell off",
+            "Dell on",
+        },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "off() while away turns nothing off",
+        seq(docked, away, { { "eval", "desk_kvm.off()" }, { "frame" }, { "eval", "desk_kvm.on()" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "the hub gone between off() and on(): on() turns nothing back on",
+        seq(docked, { { "dark", "Dell" }, { "eval", "desk_kvm.off()" }, { "frame" } }, away, {
+            { "eval", "desk_kvm.on()" },
+            { "frame" },
+        }),
+        { "eDP-1 on", "eDP-1 off", "Dell off", "ASUS off", "Dell off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "a reload while away: the state file keeps the externals off, the panel on",
+        seq(docked, away, { { "reload" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "eDP-1 on", "ASUS off", "Dell off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "a reload while away, then back, then a reload: nothing of the away state is left",
+        seq(docked, away, { { "reload" }, { "frame" } }, back, { { "reload" }, { "frame" } }),
+        {
+            "eDP-1 on",
+            "eDP-1 off",
+            "ASUS off",
+            "Dell off",
+            "eDP-1 on",
+            "ASUS off",
+            "Dell off",
+            "eDP-1 on",
+            "ASUS on",
+            "Dell on",
+            "eDP-1 off",
+            "eDP-1 off",
+        },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "a reload after a return: the externals stay on, no rule for them",
+        seq(docked, away, back, { { "reload" }, { "frame" } }),
+        {
+            "eDP-1 on",
+            "eDP-1 off",
+            "ASUS off",
+            "Dell off",
+            "eDP-1 on",
+            "ASUS on",
+            "Dell on",
+            "eDP-1 off",
+            "eDP-1 off",
+        },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "session start, the ASUS connected but never lit: it is turned off and on once",
+        seq({ { "start" }, { "dark", "ASUS" }, { "plug", "eDP-1", "ASUS", "Dell" }, { "frame" } }, back),
+        { "eDP-1 on", "eDP-1 off", "ASUS on", "Dell on", "ASUS off", "ASUS on" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "session start, both lit: nothing is turned off",
+        seq(docked, back),
+        { "eDP-1 on", "eDP-1 off", "ASUS on", "Dell on" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
 }
 
 local failed = 0
@@ -810,5 +1058,63 @@ check("wanted: FALLBACK is no external", true, M.wanted({ { name = "FALLBACK", e
 check("wanted: an external connected but off is no external", true,
     M.wanted({ { name = "DP-1", enabled = false } }, "eDP-1"))
 check("wanted: an external on", false, M.wanted({ { name = "DP-2", enabled = true } }, "eDP-1"))
+
+-- kvm.lua's dark() and its sysfs reader on their own.
+local K = dofile(kvmLua)
+local function drmOf(t)
+    return function(name)
+        local v = t[name]
+        if v then
+            return v[1], v[2]
+        end
+    end
+end
+local listed = {
+    { name = "DP-1", description = "Maker Model 1 SERIAL", enabled = true },
+    { name = "DP-2", description = "Maker Model 2 SERIAL", enabled = true },
+    { name = "DP-3", description = "Maker Model 3 SERIAL", enabled = false },
+}
+local selectors = { "desc:Maker Model 1", "desc: Maker Model 2 ", "desc:Maker Model 3", "desc:Not Listed", "DP-1" }
+check(
+    "dark: lit or not connected is not dark; no CRTC, or off in Hyprland, is",
+    "desc: Maker Model 2 ,desc:Maker Model 3",
+    table.concat(
+        K.dark(
+            listed,
+            selectors,
+            drmOf({
+                ["DP-1"] = { "connected", "enabled" },
+                ["DP-2"] = { "connected", "disabled" },
+                ["DP-3"] = { "connected", "disabled" },
+            })
+        ),
+        ","
+    )
+)
+check(
+    "dark: a connector DRM does not report connected is never dark",
+    "",
+    table.concat(K.dark(listed, selectors, drmOf({ ["DP-2"] = { "disconnected", "disabled" } })), ",")
+)
+check(
+    "dark: by connector name too",
+    "DP-1",
+    table.concat(K.dark(listed, { "DP-1" }, drmOf({ ["DP-1"] = { "connected", "disabled" } })), ",")
+)
+do
+    local root = (os.getenv("TMPDIR") or "/tmp") .. "/hypr-internal-drm"
+    os.execute("rm -rf '" .. root .. "' && mkdir -p '" .. root .. "/card1-DP-2'")
+    local function put(path, text)
+        local f = assert(io.open(root .. "/" .. path, "w"))
+        f:write(text)
+        f:close()
+    end
+    put("card1-DP-2/status", "connected\n")
+    put("card1-DP-2/enabled", "disabled\n")
+    local status, enabled = K.drm("DP-2", root)
+    check("drm: status and enabled from card1-DP-2", "connected disabled", tostring(status) .. " " .. tostring(enabled))
+    check("drm: no such connector", "nil", tostring((K.drm("DP-9", root))))
+    os.execute("rm -rf '" .. root .. "'")
+end
 
 os.exit(failed)

@@ -38,6 +38,7 @@
           5
         ];
         description = "ASUSTek COMPUTER INC ROG PG278QR #ASO0f7HLJ+Pd";
+        kvm = true;
         wallpaper = ../../../../assets/wallpapers/left.png;
       }
       {
@@ -53,6 +54,7 @@
           10
         ];
         description = "Dell Inc. DELL U2719D 7CGY223";
+        kvm = true;
         wallpaper = ../../../../assets/wallpapers/right.png;
       }
       {
@@ -63,6 +65,16 @@
         extra.cm = "srgb";
       }
     ];
+
+    # Both externals come through a KVM switch that does not always drop
+    # their hot-plug signal when it switches away; its USB hub always goes.
+    # The hubs behind it (other ports) are not it.
+    # WAIT-FOR manual: none (checked 2026-11-30)
+    kvm.hub = {
+      vendor = "05e3";
+      product = "0610";
+      port = "5-1";
+    };
 
     # The battery item and the power panel; the built-in panel runs at 60 Hz
     # in Efficient on battery.

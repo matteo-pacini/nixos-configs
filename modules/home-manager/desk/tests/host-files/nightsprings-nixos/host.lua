@@ -6,6 +6,7 @@ return {
     gaming = false,
     powerKeyMenu = false,
     internal = "eDP-1",
+    kvm = { "desc:ASUSTek COMPUTER INC ROG PG278QR #ASO0f7HLJ+Pd", "desc:Dell Inc. DELL U2719D 7CGY223" },
     power = true,
     monitors = function()
         hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2, cm = "srgb" })
