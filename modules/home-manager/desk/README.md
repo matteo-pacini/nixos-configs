@@ -38,6 +38,8 @@ work) is in [AGENTS.md](AGENTS.md).
   panel)
 - [Weather: desk-weather](#weather-desk-weather) (the helper behind the
   weather panel, and its secret)
+- [Power: desk-power](#power-desk-power) (the helper behind the power
+  panel)
 - [Tailscale: status and mesh hosts](#tailscale-status-and-mesh-hosts) (the
   decisions behind the Tailscale panel)
 - [Tests](#tests)
@@ -2254,6 +2256,29 @@ wl-paste --no-newline | nix run nixpkgs#age -- \
 wl-copy --clear
 ```
 
+## Power: desk-power
+
+`desk-power` (`desk-power.py`, built by `desk-power.nix`, on PATH only with
+`custom.desk.power.enable`) is the [power panel](#power-panel)'s helper,
+run by `power/PowerShared.qml` for as long as the shell runs. It watches
+UPower (the battery and `OnBattery`) and the power-profiles service
+(tuned-ppd, or power-profiles-daemon) on the system bus and prints a full
+JSON snapshot whenever something changes; on stdin it takes `profile
+<name>` (sets `ActiveProfile`) and `topup on`/`off`
+(`EnableChargeThreshold(false)`/`(true)`). A refused call prints one
+`{"event": "error", …}` line. Its docstring is the protocol.
+
+With `--efficient-refresh <Hz> --internal <connector>` (from
+`efficientRefresh` and `internalOutput`, both or neither) it also gives the
+built-in panel that rate while `power-saver` runs on battery and the panel
+is on, and the rate of its `monitors` rule otherwise, through `hyprctl`,
+looking again at Hyprland's config reload and monitor events.
+
+The `power-helper` check runs it against a private D-Bus daemon playing
+UPower and tuned-ppd and a fake `hyprctl`; desk-nest's fake replays
+`tests/power-panel/fixtures/` (`power 01-battery` … `11-call-refused` in
+`nest/fixtures/index`).
+
 ## Tailscale: status and mesh hosts
 
 `user/quickshell/tailscale/tailscale.js` holds every decision of the
@@ -2384,6 +2409,12 @@ config on GitHub's runners, cause not known.
   picker on battery and AC, the charge button's states, a refused command,
   keys and footer hints, and the helper missing, stopped or without a
   battery. Under 1 s.
+- `nix build .#checks.x86_64-linux.power-helper`: runs
+  `tests/power-helper/test-desk-power.py` against the built `desk-power`,
+  a private D-Bus daemon on which the test plays UPower and tuned-ppd, and
+  a fake `hyprctl` and Hyprland event socket for the refresh rate in
+  Efficient (its restore's Lua run under Lua 5.5). See
+  [Power: desk-power](#power-desk-power).
 - `nix build .#checks.x86_64-linux.office-panel`: runs
   `user/quickshell/office/office.js` under node
   (`tests/office-panel/test-office-panel.js`) against invented helper events,

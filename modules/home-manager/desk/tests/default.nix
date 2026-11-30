@@ -162,6 +162,22 @@ pkgs.lib.fix (self: {
         touch $out
       '';
 
+  # desk-power against a private D-Bus daemon, with the test playing UPower
+  # and tuned-ppd, then a fake hyprctl and Hyprland event socket for the
+  # refresh rate in Efficient (its restore's Lua run under Lua 5.5).
+  power-helper =
+    pkgs.runCommand "power-helper-tests"
+      {
+        nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.dbus-fast ])) ];
+      }
+      ''
+        mkdir work
+        python3 -I ${./power-helper/test-desk-power.py} \
+          ${pkgs.lib.getExe (pkgs.callPackage ../desk-power.nix { })} \
+          ${pkgs.lib.getExe' pkgs.dbus "dbus-daemon"} ${pkgs.lib.getExe pkgs.lua5_5} "$PWD/work"
+        touch $out
+      '';
+
   # The tray menu's library (quickshell/tray/menu.js): the header's name and
   # the entries' marks, by the installed Quickshell's button-type values.
   # The bar's workspaces per monitor (quickshell/common/workspaces.js): by

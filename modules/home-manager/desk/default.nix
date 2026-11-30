@@ -681,6 +681,7 @@ in
       ]
       ++ lib.optional cfg.panels.audio (callPackage ../../nixos/desk-audio/audio-output-cycle.nix { })
       ++ [ (callPackage ./bt-agent.nix { }) ]
+      ++ lib.optional cfg.power.enable (callPackage ./desk-power.nix { })
       ++ lib.optional cfg.panels.office (
         callPackage ./desk-mqtt.nix { configFile = secretPath cfg.secrets.officeMqtt; }
       )
