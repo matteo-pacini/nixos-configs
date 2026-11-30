@@ -29,7 +29,7 @@ PR merged ─► master ─► build.yml builds 4 configs, pushes closures to at
 | CauldronLake | `boot` | no | Next reboot. A merge made while it is off or asleep is staged once it is back online. | Desktop: reboot required |
 | WorkLaptop | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
 
-NightSprings is not enrolled: it has no `custom.autoDeploy` and is not in `build.yml`.
+NightSprings-NixOS is not enrolled: it has no `custom.autoDeploy` and is not in `build.yml`.
 
 Deploys send no messages: the herdr Deploy panel shows each host's state (held, staged, reboot pending, failed). Elsewhere, `comin status` on the host.
 

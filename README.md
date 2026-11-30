@@ -16,14 +16,14 @@
 
 ## Overview
 
-Six build configurations (five hosts plus an installer ISO) across five physical machines. The x86_64 Linux hosts run NixOS on `linuxPackages_7_1`; NightSprings runs [Aurora NixOS](https://github.com/aurora-silicon/nixos-aurora) on Apple silicon. WorkLaptop uses nix-darwin with Homebrew taps pinned through `nix-homebrew`. Home Manager is shared across both. Secrets are managed with [agenix](https://github.com/ryantm/agenix) across all hosts.
+Six build configurations (five hosts plus an installer ISO) across five physical machines. The x86_64 Linux hosts run NixOS on `linuxPackages_7_1`; NightSprings-NixOS runs [Aurora NixOS](https://github.com/aurora-silicon/nixos-aurora) on Apple silicon. WorkLaptop uses nix-darwin with Homebrew taps pinned through `nix-homebrew`. Home Manager is shared across both. Secrets are managed with [agenix](https://github.com/ryantm/agenix) across all hosts.
 
 | Host | Platform | Role | User |
 |------|----------|------|------|
 | **BrightFalls** | `x86_64-linux` | Gaming desktop | `matteo` |
 | **Nexus** | `x86_64-linux` | Headless home server | `matteo` |
 | **CauldronLake** | `x86_64-linux` | Razer travel laptop | `debora` |
-| **NightSprings** | `aarch64-linux` | MacBook Pro M1 Max | `matteo` |
+| **NightSprings-NixOS** | `aarch64-linux` | MacBook Pro M1 Max | `matteo` |
 | **WorkLaptop** | `aarch64-darwin` | MacBook Pro M4 | `matteo.pacini` |
 
 ## Quick Start
@@ -172,11 +172,9 @@ See the [Diskpool Handbook](docs/nexus/diskpool-handbook.md) for the full storag
 
 </details>
 
-### NightSprings — MacBook Pro M1 Max
+### NightSprings-NixOS — MacBook Pro M1 Max
 
-Personal laptop, running Aurora NixOS (`aarch64-linux`). It is built on Aurora's own nixpkgs pin, whose binary cache holds the kernel and Mesa, with Aurora's kernel, boot chain and GRUB. A small Hyprland session (UWSM, greetd with tuigreet). The user config carries the shared Home Manager modules, a small host-local Hyprland config (`hosts/NightSprings/users/matteo/hyprland.lua`), fuzzel as the launcher and hyprpolkitagent. The lid stays closed with two external displays, and suspend is off. Tailscale, SSH mesh on port 1788. Not in the CI builds and not enrolled in auto-deploy.
-
-Not installed yet: `hosts/NightSprings/hardware.nix` is a placeholder until the Aurora Installer has run, and its host key in `lib/ssh-mesh.nix` is still the one from macOS.
+Personal laptop, dual-booting macOS and Aurora NixOS (`aarch64-linux`); this configuration is the Aurora side. The macOS side stays in the SSH mesh as `NightSprings`, with its own host key; each OS has its own names (`nightsprings` and `nightsprings-nixos`, `-ts` on Tailscale). It is built on Aurora's own nixpkgs pin, whose binary cache holds the kernel and Mesa, with Aurora's kernel, boot chain and GRUB. A small Hyprland session (UWSM, greetd with tuigreet). The user config carries the shared Home Manager modules, a small host-local Hyprland config (`hosts/NightSprings/users/matteo/hyprland.lua`), fuzzel as the launcher and hyprpolkitagent. The lid stays closed with two external displays, and suspend is off. Tailscale, SSH mesh on port 1788. Not in the CI builds and not enrolled in auto-deploy.
 
 ### WorkLaptop — MacBook Pro M4
 

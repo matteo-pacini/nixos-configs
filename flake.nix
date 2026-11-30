@@ -309,7 +309,7 @@
       };
       # Built on Aurora's own nixpkgs, not this flake's: Aurora's binary cache
       # holds the kernel, Mesa and the other packages its overlay replaces.
-      nixosConfigurations."NightSprings" = inputs.aurora.inputs.nixpkgs.lib.nixosSystem {
+      nixosConfigurations."NightSprings-NixOS" = inputs.aurora.inputs.nixpkgs.lib.nixosSystem {
         system = "aarch64-linux";
         specialArgs = {
           inherit inputs;
@@ -346,7 +346,7 @@
           inputs.agenix.nixosModules.default
           {
             age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-            age.secrets."nightsprings/attic-netrc".file = ./secrets/nightsprings/attic-netrc.age;
+            age.secrets."nightsprings-nixos/attic-netrc".file = ./secrets/nightsprings-nixos/attic-netrc.age;
             age.secrets."openrouter.env" = {
               file = ./secrets/shared/openrouter.env.age;
               owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it

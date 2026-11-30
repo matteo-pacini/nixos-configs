@@ -12,6 +12,7 @@ let
   worklaptop = hosts.WorkLaptop.hostKey;
   brightfalls = hosts.BrightFalls.hostKey;
   nightsprings = hosts.NightSprings.hostKey;
+  nightspringsNixos = hosts."NightSprings-NixOS".hostKey;
   cauldronlake = hosts.CauldronLake.hostKey;
 in
 {
@@ -32,7 +33,7 @@ in
   "nexus/janitor.env.age".publicKeys = [
     nexus
     brightfalls
-    nightsprings
+    nightspringsNixos
     cauldronlake
   ];
   "nexus/restic-env.age".publicKeys = [ nexus ];
@@ -54,31 +55,32 @@ in
   "brightfalls/office-mqtt.age".publicKeys = [ brightfalls ];
 
   "nightsprings/attic-netrc.age".publicKeys = [ nightsprings ];
+  "nightsprings-nixos/attic-netrc.age".publicKeys = [ nightspringsNixos ];
 
   "shared/openrouter.env.age".publicKeys = [
     brightfalls
     nexus
-    nightsprings
+    nightspringsNixos
     worklaptop
   ];
   # CalDAV base URL, user and app password for the read-only calendar sync
   # (BrightFalls and NightSprings desktops).
   "shared/caldav-url.age".publicKeys = [
     brightfalls
-    nightsprings
+    nightspringsNixos
   ];
   "shared/caldav-user.age".publicKeys = [
     brightfalls
-    nightsprings
+    nightspringsNixos
   ];
   "shared/caldav-password.age".publicKeys = [
     brightfalls
-    nightsprings
+    nightspringsNixos
   ];
   # Location, warnings region and broker for the weather panel's desk-weather
   # (BrightFalls and NightSprings).
   "shared/weather.age".publicKeys = [
     brightfalls
-    nightsprings
+    nightspringsNixos
   ];
 }

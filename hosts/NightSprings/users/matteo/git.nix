@@ -25,7 +25,7 @@
     enable = true;
     addKeysToAgent = "yes";
     mesh.enable = true;
-    mesh.host = "NightSprings";
+    mesh.host = "NightSprings-NixOS";
     brightfalls.initrd = true;
     github.enable = true;
     extraSettings."fpnas" = {

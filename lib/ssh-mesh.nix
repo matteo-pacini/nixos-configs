@@ -48,6 +48,17 @@
       user = "matteo";
       lan = "nightsprings.home.internal";
       tailscale = "nightsprings-ts.walrus-draconis.ts.net";
+      # macOS sshd is socket-activated by launchd on 22; sshd_config Port is ignored.
+      port = 22;
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPN4uiOzzFtelR6mzxIqRKG8PArHchOqL0U844UZSet4";
+    };
+    # The same Mac booted into Aurora NixOS: its own host key, names and
+    # principal, so either OS can be pinned and reached.
+    "NightSprings-NixOS" = {
+      principal = "nightsprings-nixos";
+      user = "matteo";
+      lan = "nightsprings-nixos.home.internal";
+      tailscale = "nightsprings-nixos-ts.walrus-draconis.ts.net";
       port = 1788;
       hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBUAmaRpE2ircqjO1wpYqfJgb0iItS2ALa6UEsWhq6lA";
     };
@@ -65,14 +76,21 @@
     Nexus = [
       "BrightFalls"
       "NightSprings"
+      "NightSprings-NixOS"
       "CauldronLake"
     ];
     BrightFalls = [
       "Nexus"
       "NightSprings"
+      "NightSprings-NixOS"
       "CauldronLake"
     ];
     NightSprings = [
+      "Nexus"
+      "BrightFalls"
+      "CauldronLake"
+    ];
+    "NightSprings-NixOS" = [
       "Nexus"
       "BrightFalls"
       "CauldronLake"
@@ -81,11 +99,13 @@
       "Nexus"
       "BrightFalls"
       "NightSprings"
+      "NightSprings-NixOS"
     ];
     WorkLaptop = [
       "Nexus"
       "BrightFalls"
       "NightSprings"
+      "NightSprings-NixOS"
       "CauldronLake"
     ];
   };

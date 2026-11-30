@@ -30,7 +30,7 @@
     ];
     atticCache = {
       enable = true;
-      netrcFile = config.age.secrets."nightsprings/attic-netrc".path;
+      netrcFile = config.age.secrets."nightsprings-nixos/attic-netrc".path;
     };
   };
 
@@ -41,7 +41,7 @@
 
   custom.locale.enable = true;
 
-  networking.hostName = "NightSprings";
+  networking.hostName = "NightSprings-NixOS";
 
   networking.firewall = {
     enable = true;
@@ -55,7 +55,7 @@
 
   custom.sshMesh = {
     enable = true;
-    host = "NightSprings";
+    host = "NightSprings-NixOS";
   };
 
   # Aurora keeps sshd off at boot unless this is set.

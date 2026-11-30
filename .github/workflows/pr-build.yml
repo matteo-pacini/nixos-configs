@@ -37,7 +37,7 @@ jobs:
             system_attr: darwinConfigurations
           # aarch64-linux, evaluated here without an aarch64 builder; not in
           # pr-build below, as nothing in CI builds it.
-          - host: NightSprings
+          - host: NightSprings-NixOS
             os: ubuntu-latest
             system_attr: nixosConfigurations
 
