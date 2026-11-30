@@ -6,6 +6,72 @@
     "system": true,
     "weather": true
   },
+  "system": {
+    "ac": null,
+    "bar": [
+      "cpu",
+      "egpu-junction"
+    ],
+    "cpu": {
+      "clusters": [],
+      "temperature": "cpu"
+    },
+    "fans": [],
+    "gpus": [
+      {
+        "cores": null,
+        "kind": "amdgpu-dgpu",
+        "name": null,
+        "path": null,
+        "temperature": null
+      },
+      {
+        "cores": null,
+        "kind": "amdgpu-apu",
+        "name": null,
+        "path": null,
+        "temperature": null
+      }
+    ],
+    "hover": [
+      "cpu",
+      "cores",
+      "egpu",
+      "igpu",
+      "modules",
+      "nvme"
+    ],
+    "lid": false,
+    "machine": "um890-deg1",
+    "memory": {
+      "moduleSensor": "spd5118",
+      "unified": false
+    },
+    "power": [],
+    "storage": {
+      "block": null,
+      "hwmon": "nvme",
+      "mounts": [
+        "/",
+        "/home",
+        "/mnt/games"
+      ]
+    },
+    "temperatures": [
+      {
+        "hot": 92,
+        "id": "cpu",
+        "label": "CPU",
+        "source": {
+          "hwmon": "k10temp",
+          "input": "temp1",
+          "label": null,
+          "labelPrefix": null
+        },
+        "warm": 75
+      }
+    ]
+  },
   "weatherConfig": "/run/agenix/shared/weather",
   "workspaceMonitors": {
     "DP-1": [

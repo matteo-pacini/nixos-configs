@@ -24,6 +24,9 @@ Singleton {
     readonly property string internalOutput: file.internalOutput ?? ""
     // The weather helper's config file (an agenix secret's path).
     readonly property string weatherConfig: file.weatherConfig ?? ""
+    // The hardware the system panel reads (custom.desk.system; read by
+    // system/profile.js): {} without one, which reads only /proc.
+    readonly property var system: file.system ?? ({})
 
     // shell.qml's components that belong to an optional panel.
     readonly property var componentPanels: ({

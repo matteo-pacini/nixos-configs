@@ -3,17 +3,20 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
+import qs
 import qs.common
 import qs.system
 import "system/decode.js" as D
+import "system/profile.js" as P
 
 // The system panel, hanging under the bar's system item on one monitor.
 // Toggled over IPC (on the focused monitor) or from the bar:
 //   qs ipc call system toggle
-// The machine drawn with its fans turning at the card's speed, the eGPU link,
-// then CPU, memory, eGPU, iGPU, storage and network. Read-only: figures come
-// from Sensors, which reads sysfs and procfs; with the panel closed it reads
-// only what the bar item and its hover list show (see its header).
+// The machine drawn (by custom.desk.system.machine), the eGPU link on a host
+// with one, then CPU, memory, each GPU, storage and network, as the host's
+// description lists them. Read-only: figures come from Sensors, which reads
+// sysfs and procfs; with the panel closed it reads only what the bar item and
+// its hover list show (see its header).
 Scope {
     id: root
 
@@ -24,7 +27,27 @@ Scope {
     readonly property color track: Style.track
 
     readonly property var s: Sensors.s
-    readonly property var sections: ["cpu", "mem", "egpu", "igpu", "storage"]
+    readonly property var desc: Host.system
+    readonly property var sections: P.sections(desc)
+    readonly property var aurora: P.gpuOf(desc, "aurora")
+
+    // A laptop drawing's inputs: the lid closed (UPower) and mains power on,
+    // each null while not read; whether the built-in panel is on and the
+    // other outputs that are (Wayland's outputs); each fan's rpm, null for one
+    // not read; the CPU section's temperature at warm or above.
+    readonly property var lidClosed: s.lidClosed ?? null
+    readonly property bool panelOn: Host.internalOutput !== "" && Array.from(Quickshell.screens).some(x => x.name === Host.internalOutput)
+    readonly property var displays: Array.from(Quickshell.screens).map(x => x.name).filter(n => n !== Host.internalOutput).sort((a, b) => a.localeCompare(b, undefined, {
+            numeric: true
+        }))
+    readonly property var rpm: s.fans ?? []
+    readonly property bool hot: Sensors.heat(desc.cpu?.temperature ?? "", s.cpuTemp ?? null) >= 1
+    readonly property var ac: s.ac ?? null
+
+    // The drawing for each `machine` key. A key not here draws nothing.
+    readonly property var machines: ({
+            "um890-deg1": um890Deg1
+        })
     property int current: 0
     property bool details: false
 
@@ -319,6 +342,7 @@ Scope {
 
         readonly property bool selected: root.sections[root.current] === name
 
+        visible: root.sections.includes(name)
         width: parent.width
         height: inner.implicitHeight + 22
         color: selected ? Qt.rgba(Theme.currentLine.r, Theme.currentLine.g, Theme.currentLine.b, 0.45) : "transparent"
@@ -407,27 +431,15 @@ Scope {
                 y: 1
                 width: parent.width - 2
 
-                Item {
+                Loader {
                     width: parent.width
-                    height: machine.height + 16
-
-                    Machine {
-                        id: machine
-
-                        x: 12
-                        y: 12
-                        width: parent.width - 24
-                        height: implicitHeight * width / implicitWidth
-                        egpu: root.s.egpuPresent ?? true
-                        rpm: root.s.egpuAwake ? root.s.fanRpm ?? 0 : 0
-                        hot: (root.s.egpuLoad ?? 0) > 60
-                        running: root.open
-                    }
+                    sourceComponent: root.machines[root.desc.machine] ?? null
                 }
 
                 // The cable hop: what was negotiated against what the port
                 // can do, and the honest power sum.
                 Row {
+                    visible: P.has(root.desc, "amdgpu-dgpu")
                     readonly property var link: root.s.link ?? {}
                     readonly property var power: root.s.egpuPresent && root.s.egpuAwake && root.known(root.s.packageW) && root.known(root.s.egpuPower) ? Math.round(root.s.packageW + root.s.egpuPower) : null
 
@@ -466,7 +478,7 @@ Scope {
                         title: "CPU"
                         sub: [root.s.cpuModel, root.s.threadCount ? `${root.s.threadCount} threads` : ""].filter(x => x).join(" · ")
                         temp: root.temp(root.s.cpuTemp)
-                        heat: Sensors.heat("cpu", root.s.cpuTemp)
+                        heat: Sensors.heat(root.desc.cpu?.temperature ?? "", root.s.cpuTemp)
                     }
 
                     Row {
@@ -481,7 +493,18 @@ Scope {
                         Pairs {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 66 - 12
-                            rows: [["clock", root.known(root.s.clockAvg) && root.known(root.s.scalingMax) ? `${D.ghz(root.s.clockAvg)} GHz avg · ${D.ghz(root.s.scalingMax)} max` : "–", 0, root.s.capNix === true], ["hottest core", root.temp(root.s.cpuHottest), Sensors.heat("core", root.s.cpuHottest)], ["package", root.known(root.s.packageW) ? `${Math.round(root.s.packageW)} W` : "–"]]
+                            rows: {
+                                const s = root.s;
+                                const clusters = s.clusters ?? [];
+                                const rows = clusters.length ? clusters.map(c => [`${c.name} ×${c.cpus}`, (root.known(c.clock) && root.known(c.scalingMax) ? `${D.ghz(c.clock)} GHz · ${D.ghz(c.scalingMax)} max` : "–") + ` · ${root.temp(c.temp)}`, Sensors.heat(c.temperature, c.temp), c.capNix]) : [["clock", root.known(s.clockAvg) && root.known(s.scalingMax) ? `${D.ghz(s.clockAvg)} GHz avg · ${D.ghz(s.scalingMax)} max` : "–", 0, s.capNix === true]];
+                                if (P.has(root.desc, "amdgpu-apu"))
+                                    rows.push(["hottest core", root.temp(s.cpuHottest), Sensors.heat("core", s.cpuHottest)], ["package", root.known(s.packageW) ? `${Math.round(s.packageW)} W` : "–"]);
+                                for (const pw of s.power ?? [])
+                                    rows.push([pw.label, root.known(pw.watts) ? `${pw.watts.toFixed(1)} W` : "–"]);
+                                if ((root.desc.fans ?? []).length)
+                                    rows.push(["fans", P.rpmText(s.fans ?? [])]);
+                                return rows;
+                            }
                         }
                     }
 
@@ -517,15 +540,28 @@ Scope {
                     }
 
                     Pairs {
-                        visible: root.details && root.current === 0
+                        visible: root.details && root.sections[root.current] === "cpu"
                         width: parent.width
                         rows: {
                             const s = root.s;
-                            const rows = [["policy", [s.governor, s.epp].filter(x => x).join(" · ") || "–"]];
-                            if (root.known(s.scalingMax) && root.known(s.cpuinfoMax))
-                                rows.push(["limit", s.scalingMax < s.cpuinfoMax ? `${D.ghz(s.scalingMax)} GHz of ${D.ghz(s.cpuinfoMax, 2)} possible` : `none, ${D.ghz(s.cpuinfoMax, 2)} GHz`, 0, s.capNix === true]);
-                            if (s.capNix)
-                                rows.push(["set in", s.capFile]);
+                            const clusters = s.clusters ?? [];
+                            const limit = (scaling, max) => scaling < max ? `${D.ghz(scaling)} GHz of ${D.ghz(max, 2)} possible` : `none, ${D.ghz(max, 2)} GHz`;
+                            const rows = [];
+                            if (clusters.length) {
+                                const governors = [...new Set(clusters.map(c => c.governor).filter(x => x))];
+                                rows.push(["policy", governors.length > 1 ? clusters.map(c => `${c.name} ${c.governor || "–"}`).join(" · ") : governors[0] ?? "–"]);
+                                for (const c of clusters)
+                                    if (root.known(c.scalingMax) && root.known(c.cpuinfoMax))
+                                        rows.push([`${c.name} limit`, limit(c.scalingMax, c.cpuinfoMax), 0, c.capNix]);
+                                if (clusters.some(c => c.capNix))
+                                    rows.push(["set in", s.capFile]);
+                            } else {
+                                rows.push(["policy", [s.governor, s.epp].filter(x => x).join(" · ") || "–"]);
+                                if (root.known(s.scalingMax) && root.known(s.cpuinfoMax))
+                                    rows.push(["limit", limit(s.scalingMax, s.cpuinfoMax), 0, s.capNix === true]);
+                                if (s.capNix)
+                                    rows.push(["set in", s.capFile]);
+                            }
                             rows.push(["load average", s.loadavg || "–"]);
                             return rows;
                         }
@@ -539,7 +575,7 @@ Scope {
                         readonly property var dimms: root.s.dimms ?? []
 
                         title: "Memory"
-                        sub: dimms.length ? `${dimms.length} modules` : ""
+                        sub: dimms.length ? `${dimms.length} modules` : root.desc.memory?.unified ? "unified, shared with the GPU" : ""
                         temp: dimms.length ? dimms.map(t => Math.round(t)).join(" · ") + " °C" : ""
                         heat: Sensors.heat("dimm", dimms.length ? Math.max(...dimms) : null)
                     }
@@ -567,7 +603,7 @@ Scope {
                     }
 
                     Pairs {
-                        visible: root.details && root.current === 1
+                        visible: root.details && root.sections[root.current] === "mem"
                         width: parent.width
                         rows: [["available", root.known(root.s.memAvailable) ? `${D.gib(root.s.memAvailable)} GiB` : "–"], ["buffers", root.known(root.s.memBuffers) ? `${D.gib(root.s.memBuffers)} GiB` : "–"], ["shared", root.known(root.s.memShared) ? `${D.gib(root.s.memShared)} GiB` : "–"]]
                     }
@@ -642,7 +678,7 @@ Scope {
                     }
 
                     Pairs {
-                        visible: root.details && root.current === 2 && egpuSection.awake
+                        visible: root.details && root.sections[root.current] === "egpu" && egpuSection.awake
                         width: parent.width
                         rows: {
                             const s = root.s;
@@ -695,9 +731,69 @@ Scope {
                     }
 
                     Pairs {
-                        visible: root.details && root.current === 3
+                        visible: root.details && root.sections[root.current] === "igpu"
                         width: parent.width
                         rows: [["northbridge", root.known(root.s.igpuVoltNb) ? `${root.s.igpuVoltNb.toFixed(2)} V` : "–"], ["drives", (root.s.igpuDriving ?? []).join(", ") || "no display"]]
+                    }
+                }
+
+                // The Apple GPU (Aurora's driver): load from its busy time,
+                // the clock it asked for, its power and its share of the
+                // unified memory.
+                Section {
+                    name: "gpu"
+
+                    Head {
+                        title: "GPU"
+                        sub: [root.aurora?.name ?? "", root.aurora?.cores ? `${root.aurora.cores} cores` : ""].filter(x => x).join(" · ")
+                        temp: root.temp(root.s.temps?.[root.aurora?.temperature] ?? null)
+                        heat: Sensors.heat(root.aurora?.temperature ?? "", root.s.temps?.[root.aurora?.temperature] ?? null)
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: 12
+
+                        Row {
+                            id: gpuRings
+
+                            spacing: 8
+
+                            Ring {
+                                value: root.s.gpuLoad ?? null
+                                label: "load"
+                            }
+
+                            Ring {
+                                value: root.percent(root.s.gpu?.resident ?? null, root.s.gpu?.limit ?? null)
+                                label: "memory"
+                            }
+                        }
+
+                        Pairs {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - gpuRings.width - 12
+                            rows: {
+                                const g = root.s.gpu ?? {};
+                                return [["memory", root.gibPair(g.resident ?? null, g.limit ?? null)], ["clock", root.known(g.clockMHz) ? `${Math.round(g.clockMHz)} MHz requested` : "–"], ["power", root.known(g.powerW) ? `${g.powerW.toFixed(1)} W` : "–"]];
+                            }
+                        }
+                    }
+
+                    Pairs {
+                        visible: root.details && root.sections[root.current] === "gpu"
+                        width: parent.width
+                        rows: {
+                            const g = root.s.gpu ?? {};
+                            return [["committed", root.known(g.committed) ? `${D.gib(g.committed)} GiB` : "–"], ["per program", root.known(g.clientLimit) ? `${D.gib(g.clientLimit)} GiB at most` : "–"]];
+                        }
+                    }
+
+                    Mono {
+                        visible: root.details && root.sections[root.current] === "gpu"
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        text: "Not shown: the driver's utilisation and temperature counters, whose encoding is not known."
                     }
                 }
 
@@ -729,7 +825,7 @@ Scope {
                     }
 
                     Pairs {
-                        visible: root.details && root.current === 4
+                        visible: root.details && root.sections[root.current] === "storage"
                         width: parent.width
                         rows: [["disk busy", root.known(root.s.diskBusy) ? `${Math.round(root.s.diskBusy)}%` : "–"], ["uplink", root.s.uplink || "none"]]
                     }
@@ -738,6 +834,27 @@ Scope {
                 KeyHints {
                     keys: root.details ? [["↑↓", "section"], ["Enter", "close details"], ["Esc", "back"]] : [["↑↓", "section"], ["Enter", "details"], ["Esc", "close"]]
                 }
+            }
+        }
+    }
+
+    Component {
+        id: um890Deg1
+
+        Item {
+            implicitHeight: machine.height + 16
+
+            Machine {
+                id: machine
+
+                x: 12
+                y: 12
+                width: parent.width - 24
+                height: implicitHeight * width / implicitWidth
+                egpu: root.s.egpuPresent ?? true
+                rpm: root.s.egpuAwake ? root.s.fanRpm ?? 0 : 0
+                hot: (root.s.egpuLoad ?? 0) > 60
+                running: root.open
             }
         }
     }

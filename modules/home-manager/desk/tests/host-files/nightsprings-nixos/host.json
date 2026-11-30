@@ -4,8 +4,168 @@
     "audio": true,
     "calendar": true,
     "office": false,
-    "system": false,
+    "system": true,
     "weather": true
+  },
+  "system": {
+    "ac": "macsmc-ac",
+    "bar": [
+      "soc"
+    ],
+    "cpu": {
+      "clusters": [
+        {
+          "cpus": [
+            0,
+            1
+          ],
+          "name": "E",
+          "policy": 0,
+          "temperature": "e-cluster"
+        },
+        {
+          "cpus": [
+            2,
+            3,
+            4,
+            5
+          ],
+          "name": "P0",
+          "policy": 2,
+          "temperature": "p0-cluster"
+        },
+        {
+          "cpus": [
+            6,
+            7,
+            8,
+            9
+          ],
+          "name": "P1",
+          "policy": 6,
+          "temperature": "p1-cluster"
+        }
+      ],
+      "temperature": "soc"
+    },
+    "fans": [
+      {
+        "hwmon": "macsmc_hwmon",
+        "input": "fan1",
+        "label": null,
+        "labelPrefix": null
+      },
+      {
+        "hwmon": "macsmc_hwmon",
+        "input": "fan2",
+        "label": null,
+        "labelPrefix": null
+      }
+    ],
+    "gpus": [
+      {
+        "cores": 32,
+        "kind": "aurora",
+        "name": "Apple M1 Max",
+        "path": "/sys/devices/platform/soc/406400000.gpu",
+        "temperature": "gpu"
+      }
+    ],
+    "hover": [
+      "soc",
+      "e-cluster",
+      "p0-cluster",
+      "p1-cluster",
+      "gpu",
+      "nvme"
+    ],
+    "lid": true,
+    "machine": "mbp16-m1max",
+    "memory": {
+      "moduleSensor": null,
+      "unified": true
+    },
+    "power": [
+      {
+        "label": "system",
+        "source": {
+          "hwmon": "macsmc_hwmon",
+          "input": null,
+          "label": "Total System Power",
+          "labelPrefix": null
+        }
+      }
+    ],
+    "storage": {
+      "block": "nvme0n1",
+      "hwmon": "nvme",
+      "mounts": [
+        "/",
+        "/home"
+      ]
+    },
+    "temperatures": [
+      {
+        "hot": 100,
+        "id": "soc",
+        "label": "SoC",
+        "source": {
+          "hwmon": "macsmc_hwmon",
+          "input": null,
+          "label": "SoC Die Temperature",
+          "labelPrefix": null
+        },
+        "warm": 85
+      },
+      {
+        "hot": 100,
+        "id": "e-cluster",
+        "label": "E cluster",
+        "source": {
+          "hwmon": "macsmc_hwmon",
+          "input": null,
+          "label": null,
+          "labelPrefix": "E-cluster "
+        },
+        "warm": 85
+      },
+      {
+        "hot": 100,
+        "id": "p0-cluster",
+        "label": "P0 cluster",
+        "source": {
+          "hwmon": "macsmc_hwmon",
+          "input": null,
+          "label": null,
+          "labelPrefix": "P0-cluster "
+        },
+        "warm": 85
+      },
+      {
+        "hot": 100,
+        "id": "p1-cluster",
+        "label": "P1 cluster",
+        "source": {
+          "hwmon": "macsmc_hwmon",
+          "input": null,
+          "label": null,
+          "labelPrefix": "P1-cluster "
+        },
+        "warm": 85
+      },
+      {
+        "hot": 100,
+        "id": "gpu",
+        "label": "GPU",
+        "source": {
+          "hwmon": "macsmc_hwmon",
+          "input": null,
+          "label": null,
+          "labelPrefix": "GPU Tg"
+        },
+        "warm": 85
+      }
+    ]
   },
   "weatherConfig": "/run/agenix/shared/weather",
   "workspaceMonitors": {

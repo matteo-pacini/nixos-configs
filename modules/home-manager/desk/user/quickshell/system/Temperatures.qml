@@ -2,9 +2,11 @@ import QtQuick
 import Quickshell
 import qs
 import qs.common
+import "profile.js" as P
 
-// The bar system item's hover list: every temperature in the machine, each
-// coloured by its own limit. It takes no keyboard focus and has no keys.
+// The bar system item's hover list: the temperatures this host's description
+// lists (custom.desk.system.hover), each coloured by its own limit. It takes
+// no keyboard focus and has no keys.
 PopupWindow {
     id: root
 
@@ -13,20 +15,7 @@ PopupWindow {
 
     readonly property var s: Sensors.s
     readonly property color soft: Style.soft
-    readonly property var rows: {
-        const s = root.s;
-        const t = x => x === null || x === undefined ? "–" : `${Math.round(x)} °C`;
-        const rows = [["CPU", t(s.cpuTemp), Sensors.heat("cpu", s.cpuTemp)], ["hottest core", t(s.cpuHottest), Sensors.heat("core", s.cpuHottest)]];
-        if (s.egpuPresent && s.egpuAwake)
-            rows.push(["eGPU edge", t(s.egpuEdge), Sensors.heat("edge", s.egpuEdge)], ["eGPU junction", t(s.egpuJunction), Sensors.heat("junction", s.egpuJunction)], ["eGPU memory", t(s.egpuMem), Sensors.heat("mem", s.egpuMem)]);
-        else
-            rows.push(["eGPU", s.egpuPresent ? "asleep" : "not connected", 0]);
-        rows.push(["iGPU", t(s.igpuTemp), Sensors.heat("igpu", s.igpuTemp)]);
-        const dimms = s.dimms ?? [];
-        rows.push(["memory modules", dimms.length ? dimms.map(x => Math.round(x)).join(" · ") + " °C" : "–", Sensors.heat("dimm", dimms.length ? Math.max(...dimms) : null)]);
-        rows.push(["NVMe", t(s.nvmeTemp), Sensors.heat("nvme", s.nvmeTemp)]);
-        return rows;
-    }
+    readonly property var rows: P.hoverRows(Host.system, root.s, (kind, t) => Sensors.heat(kind, t))
 
     visible: shown
     color: "transparent"

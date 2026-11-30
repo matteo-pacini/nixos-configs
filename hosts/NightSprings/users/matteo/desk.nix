@@ -1,5 +1,5 @@
 # NightSprings-NixOS' part of the desk (modules/home-manager/desk): its
-# monitors and panels.
+# monitors, panels and the hardware the system panel reads.
 {
   custom.desk = {
     enable = true;
@@ -65,7 +65,148 @@
     panels = {
       audio = true;
       calendar = true;
+      system = true;
       weather = true;
     };
+
+    # The MacBook Pro 16 (M1 Max): sensors from the SMC's hwmon by label, the
+    # GPU from Aurora's driver. Its drawing does not exist yet, so none shows.
+    system =
+      let
+        smc = label: {
+          hwmon = "macsmc_hwmon";
+          inherit label;
+        };
+        smcAll = labelPrefix: {
+          hwmon = "macsmc_hwmon";
+          inherit labelPrefix;
+        };
+        # The SMC reports no limits (no _max or _crit), so these are chosen
+        # here with no source: 85 °C well above the 61 °C the die read idle,
+        # 100 °C for a die under heavy load. To be tuned once the machine has
+        # been seen under sustained load.
+        warm = 85;
+        hot = 100;
+      in
+      {
+        machine = "mbp16-m1max";
+        cpu = {
+          temperature = "soc";
+          # cpufreq policies as read on the machine: E is cpu0-1, the two
+          # P clusters cpu2-5 and cpu6-9.
+          clusters = [
+            {
+              name = "E";
+              cpus = [
+                0
+                1
+              ];
+              policy = 0;
+              temperature = "e-cluster";
+            }
+            {
+              name = "P0";
+              cpus = [
+                2
+                3
+                4
+                5
+              ];
+              policy = 2;
+              temperature = "p0-cluster";
+            }
+            {
+              name = "P1";
+              cpus = [
+                6
+                7
+                8
+                9
+              ];
+              policy = 6;
+              temperature = "p1-cluster";
+            }
+          ];
+        };
+        gpus = [
+          {
+            kind = "aurora";
+            name = "Apple M1 Max";
+            cores = 32;
+            path = "/sys/devices/platform/soc/406400000.gpu";
+            temperature = "gpu";
+          }
+        ];
+        temperatures = [
+          {
+            id = "soc";
+            label = "SoC";
+            source = smc "SoC Die Temperature";
+            inherit warm hot;
+          }
+          {
+            id = "e-cluster";
+            label = "E cluster";
+            source = smcAll "E-cluster ";
+            inherit warm hot;
+          }
+          {
+            id = "p0-cluster";
+            label = "P0 cluster";
+            source = smcAll "P0-cluster ";
+            inherit warm hot;
+          }
+          {
+            id = "p1-cluster";
+            label = "P1 cluster";
+            source = smcAll "P1-cluster ";
+            inherit warm hot;
+          }
+          {
+            id = "gpu";
+            label = "GPU";
+            source = smcAll "GPU Tg";
+            inherit warm hot;
+          }
+        ];
+        bar = [ "soc" ];
+        hover = [
+          "soc"
+          "e-cluster"
+          "p0-cluster"
+          "p1-cluster"
+          "gpu"
+          "nvme"
+        ];
+        memory.unified = true;
+        storage = {
+          hwmon = "nvme";
+          # The NVMe controller is a platform device; its namespaces 2 and 3
+          # are firmware's.
+          block = "nvme0n1";
+          mounts = [
+            "/"
+            "/home"
+          ];
+        };
+        fans = [
+          {
+            hwmon = "macsmc_hwmon";
+            input = "fan1";
+          }
+          {
+            hwmon = "macsmc_hwmon";
+            input = "fan2";
+          }
+        ];
+        power = [
+          {
+            label = "system";
+            source = smc "Total System Power";
+          }
+        ];
+        ac = "macsmc-ac";
+        lid = true;
+      };
   };
 }

@@ -26,6 +26,9 @@
 ^system/Temperatures\.qml: Could not find property "(item|gravity)"\. \[missing-property\]$
 ^system/Temperatures\.qml: Type rect is used but it is not resolved \[unresolved-type\]$
 ^system/Temperatures\.qml: unknown grouped property scope rect\. "rect" \[unqualified\]$
+# Instantiator's objectAt() is typed QObject; Sensors' objects are its
+# FileView delegates, whose own members these are.
+^system/Sensors\.qml: Member "(src|readAt|on|reload)" not found on type ("QObject"|call to method objectAt, returning QObject) \[missing-property\]$
 
 # Quickshell's .qmltypes: PanelWindow is exported only as the uncreatable
 # interface; the creatable type is registered at run time.

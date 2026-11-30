@@ -24,6 +24,7 @@ import "fleet/fleet.js" as FleetView
 import "office/office.js" as OfficeView
 import "tailscale/tailscale.js" as TailscaleView
 import "network/wifi.js" as WifiView
+import "system/profile.js" as SystemProfile
 import "weather/weather.js" as WeatherView
 
 // The top bar, one per monitor. It reserves its height, and steps aside on a
@@ -755,10 +756,9 @@ Scope {
 
                         readonly property bool panelOpen: SystemPanel.screen === bar.modelData.name
                         readonly property var s: Sensors.s
-                        // CPU, then the eGPU's junction; one line per
-                        // temperature. Each must be one Sensors reads while
-                        // closed (level 0 sources).
-                        readonly property var temps: [[s.cpuTemp, Sensors.heat("cpu", s.cpuTemp)], [s.egpuPresent && s.egpuAwake ? s.egpuJunction : null, Sensors.heat("junction", s.egpuJunction)]].filter(t => t[0] !== null && t[0] !== undefined)
+                        // The host's bar temperatures
+                        // (custom.desk.system.bar), those read.
+                        readonly property var temps: SystemProfile.chip(Host.system, s, (kind, t) => Sensors.heat(kind, t))
 
                         visible: Host.panels.system === true
                         width: systemRow.implicitWidth

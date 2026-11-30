@@ -225,6 +225,15 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # The system panel's description library (quickshell/system/profile.js):
+  # BrightFalls' frozen description against the reads recorded from the panel
+  # before it took one, NightSprings-NixOS' against invented discovery output
+  # and GPU files in system/fixtures/.
+  system-profile = pkgs.runCommand "system-profile-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node ${./system}/test-profile.js ${../user/quickshell/system} ${./host-files}
+    touch $out
+  '';
+
   # display-layout (single-monitor and the restore bind) against a fake
   # hyprctl.
   display-layout =

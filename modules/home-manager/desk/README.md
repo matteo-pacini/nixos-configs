@@ -133,6 +133,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `drmDevices` | `AQ_DRM_DEVICES`, or nothing when null | `/dev/dri/dgpu`, `/dev/dri/igpu` | null |
 | `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
 | `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default | the default |
+| `system.*` | The hardware the System panel reads and draws ([System panel](#system-panel), "Per-host description") | the UM890 Pro and DEG1: k10temp, an amdgpu card and APU, two memory modules, the NVMe, `/`, `/home`, `/mnt/games` | the MacBook Pro 16: SMC sensors by label, three CPU clusters, the Apple GPU, unified memory, the NVMe, `/`, `/home`, two fans, system power, AC, the lid |
 | NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue | `matteo`; the Modi, the Blue |
 | NixOS `audio.dock.enable`, `audio.dock.surround` | The dock's Modi 2 and Blue microphone rules, and the two HRIR surround sinks on the Modi (`modules/nixos/desk-audio/`, [Audio panel](#audio-panel)) | both | `enable` only |
 
@@ -161,8 +162,8 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   reloads the shell, as one that changes `quickshell/` does. `shell.qml`
   wraps each optional panel's components in a `LazyLoader` with
   `active: Host.shows(…)`; the bar hides their items; `OfficeShared` and
-  `WeatherShared` run their helper only while their panel is on. New keys
-  (the System panel's profile) go into the same object.
+  `WeatherShared` run their helper only while their panel is on. `system`
+  is the System panel's description (`{}` when missing).
 - The bar finds a monitor's own workspaces in `workspaceMonitors`
   (`common/workspaces.js`): by its connector name first, else by a `desc:`
   key whose text starts the monitor's description (Hyprland's `make model
@@ -984,7 +985,11 @@ calendar export into desktop notifications from the "Calendar" app.
 
 ### System panel
 
-`System.qml` (parts in `system/`), a 420 px panel under the bar's chip.
+`System.qml` (parts in `system/`), a 420 px panel under the bar's chip. One
+panel for every host: what it reads, which sections it has and what it draws
+come from the host's description, `custom.desk.system` (below). What follows
+is BrightFalls'; NightSprings-NixOS' differences are under "Per-host
+description".
 
 - **Bar item**: the CPU's temperature (k10temp Tctl) and the eGPU's junction
   temperature, each orange or red near its limit; with the eGPU absent or
@@ -1025,6 +1030,60 @@ calendar export into desktop notifications from the "Calendar" app.
   rate and frame time, which are MangoHud's job inside a game; history, which
   is not kept. Nothing of this panel is meant to be shown over a fullscreen
   game.
+- **Not read** shows as "–", in every row and on every host: a file that is
+  missing or fails gives "–", never 0 or the last value read. Opening the
+  panel drops the figures of the last time it was open.
+
+**Per-host description.** `custom.desk.system` reaches the shell as
+host.json's `system` (`Host.system`); `system/profile.js` turns it into discovery's script, the
+list of files to read with their levels and rates, the sections, the bar
+item's temperatures and the hover list (the `system-profile` check). With
+`panels.system` off, `Sensors.qml` starts nothing.
+
+- `machine`: the drawing (`um890-deg1`: `system/Machine.qml`). `System.qml`
+  picks it from its `machines` map through a `Loader`; a key with no drawing
+  there (`mbp16-m1max`, NightSprings-NixOS, until its drawing exists) draws
+  nothing. `System.qml` already computes what a laptop drawing takes:
+  `lidClosed` (UPower's LidIsClosed through `gdbus`, every 10 s while open,
+  with `lid` on; Quickshell's UPower service has no lid), `panelOn` and
+  `displays` (Wayland's outputs, the built-in one being `internalOutput`),
+  `rpm` (the `fans`), `hot` (the CPU section's temperature at warm or above),
+  `ac` (`/sys/class/power_supply/<ac>/online`, every 10 s while open).
+- `temperatures`: hwmon channels by device `name` and channel (`input`, an
+  exact `label`, or every channel whose label starts with `labelPrefix`, the
+  highest shown), each with its row label and `warm`/`hot` limits in °C,
+  which the host chooses and says where from. `bar` lists what the bar item
+  shows (read every 5 s while closed) and `hover` the hover list's rows; both
+  take temperature ids and the readers' own rows (`egpu-junction`; `cores`,
+  `egpu`, `igpu`, `modules`, `nvme`). The others are read from the hover list
+  on.
+- `cpu`: the title's temperature, and `clusters` (name, CPUs, cpufreq policy,
+  temperature): with them the CPU section has a row per cluster (clock, its
+  policy's maximum, temperature), the details a limit per cluster and the
+  governors, read from each policy; without them, one average clock over
+  every CPU and cpu0's limit, governor and EPP.
+- `gpus`: one section each, by `kind`. `amdgpu-dgpu` and `amdgpu-apu` are the
+  eGPU and iGPU above (their readers, the cable line and LACT run only when
+  listed). `aurora`, the Apple GPU on Aurora's driver: load from `busy_ns`
+  in `agx_stats` between two reads, the clock it requested
+  (`requested_frequency_hz`), its power (`power_mw`), and from `gpu_memory`
+  the memory resident against the device's limit, committed memory and the
+  per-program limit. `util1`..`util4` and `temperature_raw` are not shown:
+  their encoding is not known, which the details say. Its temperature is a
+  `temperatures` id.
+- `memory`: `unified` says so in the title; `moduleSensor` (`spd5118`) reads
+  the modules' temperatures, null none.
+- `storage`: the drive's hwmon (temperature every 10 s at most), its block
+  device (null: the first under the drive's controller), the `df` mounts.
+- `fans` and `power`: hwmon channels shown as rows in the CPU section, read
+  each second while open.
+
+NightSprings-NixOS: the SoC Die Temperature in the bar; the E, P0 and P1
+cluster maxima, the GPU's (`GPU Tg*`) and the NVMe in the hover list; CPU,
+Memory (unified), GPU, Storage and network; its limits, 85 and 100 °C for
+every SMC temperature, are chosen with no source (the SMC reports none) and
+noted in `hosts/NightSprings/users/matteo/desk.nix`. What the panel shows
+there is not yet seen on the machine.
 
 ### Bluetooth panel
 
@@ -2359,6 +2418,18 @@ config on GitHub's runners, cause not known.
   throttle word) and `/proc`, sysfs, `df` and LACT texts: CPU busy time,
   memory, the uplink and its bytes, disk counters and volumes, the PCIe link
   state, AER counts, the LACT fan line, heat levels and the figures' format.
+- `nix build .#checks.x86_64-linux.system-profile`: runs
+  `user/quickshell/system/profile.js` under node
+  (`tests/system/test-profile.js`). BrightFalls' frozen description
+  (`tests/host-files/brightfalls/host.json`) must give the discovery script,
+  every read (file, level, rate, eGPU gate) and the df mounts recorded in
+  `tests/system/fixtures/brightfalls.reads.json` from the panel before it
+  took a description, with the card and without, and the same hover rows,
+  texts and bar temperatures. NightSprings-NixOS' description against
+  invented discovery output (SMC labels, the NVMe's namespaces) and GPU
+  files in the real formats: channels by label and prefix, what is read at
+  each level, no amdgpu, EPP, LACT or alarm file, the GPU's figures without
+  its unknown counters, "–" for what is not read.
 - `nix build .#checks.x86_64-linux.display-layout`: runs
   `hosts/BrightFalls/display-layout.sh` against a fake `hyprctl`
   (`tests/display-layout/run.sh`): usage, the DP-1 and DP-2 rules matching

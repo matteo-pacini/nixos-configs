@@ -28,3 +28,4 @@ site network/SpeedTest.qml provider.command the providers' command arrays in net
 site bluetooth/BluetoothShared.qml Notify.command( common/notify.js, function command
 site audio/NoSignal.qml Notify.command( common/notify.js, function command
 site calendar/Reminders.qml Notify.command( common/notify.js, function command
+site system/Sensors.qml P.command( system/profile.js, function command

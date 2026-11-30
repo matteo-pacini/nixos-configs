@@ -3,12 +3,15 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs
 import "decode.js" as D
+import "profile.js" as P
 
 // Every figure the bar's system item, its hover list and the system panel
-// show, read straight from sysfs and procfs with FileViews. How much is read
-// follows `level`:
-//   0  panel closed, no hover: the CPU's and the eGPU's temperature, every 5 s
+// show, read straight from sysfs and procfs with FileViews, for the hardware
+// this host's description lists (profile.js). Nothing runs on a host without
+// the system panel. How much is read follows `level`:
+//   0  panel closed, no hover: the bar item's temperatures, every 5 s
 //   1  hover list: every temperature, each second (memory modules and NVMe
 //      every 10 s)
 //   2  panel open: everything, each second; slow and static facts every 10 s
@@ -40,206 +43,25 @@ Singleton {
     property var prev: ({})
     property real tickAt: 0
 
-    readonly property string discoverScript: [
-        "for h in /sys/class/hwmon/hwmon*; do printf 'hwmon %s %s %s\\n' \"$h\" \"$(cat \"$h/name\")\" \"$(readlink -f \"$h/device\")\"; done",
-        // Byte 2 of gpu_metrics is its format: 2 is the APU layout.
-        "for g in /sys/bus/pci/drivers/amdgpu/*:*; do printf 'gpu %s %s\\n' \"$(readlink -f \"$g\")\" \"$(od -An -tu1 -j2 -N1 \"$g/gpu_metrics\" 2>/dev/null | tr -d ' ')\"; done",
-        "for c in /sys/class/drm/card*-*; do printf 'conn %s\\n' \"$(readlink -f \"$c\")\"; done",
-        "for b in /sys/block/nvme*; do printf 'block %s\\n' \"$(readlink -f \"$b\")\"; done",
-        "for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do printf 'freq %s\\n' \"$f\"; done"
-    ].join("\n")
+    // This host's hardware (custom.desk.system, from host.json).
+    readonly property var desc: Host.system
+    readonly property bool enabled: Host.panels.system === true
 
-    function parseTopo(text: string): var {
-        const hw = [];
-        const gpus = [];
-        const conns = [];
-        const blocks = [];
-        const freqs = [];
-        for (const line of text.split("\n")) {
-            const f = line.split(" ");
-            if (f[0] === "hwmon" && f.length >= 4)
-                hw.push({
-                    dir: f[1],
-                    name: f[2],
-                    dev: f[3]
-                });
-            else if (f[0] === "gpu" && f[1])
-                gpus.push({
-                    path: f[1],
-                    format: f[2] ?? ""
-                });
-            else if (f[0] === "conn" && f[1] && !/Writeback/.test(f[1]))
-                conns.push(f[1]);
-            else if (f[0] === "block" && f[1])
-                blocks.push(f[1]);
-            else if (f[0] === "freq" && f[1] && !f[1].includes("*"))
-                freqs.push(f[1]);
-        }
-        freqs.sort((a, b) => Number(a.match(/cpu(\d+)/)[1]) - Number(b.match(/cpu(\d+)/)[1]));
-        const named = name => hw.filter(h => h.name === name).sort((a, b) => a.dev.localeCompare(b.dev));
-        const gpu = g => {
-            if (!g)
-                return null;
-            const m = g.path.match(/^(\/sys\/devices\/pci[0-9a-f:]+)\/(.+)$/);
-            const chain = m ? m[2].split("/") : [];
-            const hop = chain.length >= 2 ? {
-                port: m[1] + "/" + chain[0],
-                device: m[1] + "/" + chain[0] + "/" + chain[1]
-            } : null;
-            return {
-                path: g.path,
-                address: g.path.split("/").pop(),
-                hwmon: hw.find(h => h.name === "amdgpu" && h.dev === g.path)?.dir ?? "",
-                hop,
-                connectors: conns.filter(c => c.startsWith(g.path + "/drm/")).map(c => ({
-                            dir: c,
-                            name: c.split("/").pop().replace(/^card\d+-/, "")
-                        })).sort((a, b) => a.name.localeCompare(b.name, undefined, {
-                            numeric: true
-                        }))
-            };
-        };
-        const nvme = named("nvme")[0] ?? null;
-        return {
-            k10: named("k10temp")[0]?.dir ?? "",
-            dimms: named("spd5118").map(h => h.dir),
-            nvme: nvme?.dir ?? "",
-            block: nvme ? blocks.find(b => b.startsWith(nvme.dev + "/")) ?? "" : "",
-            igpu: gpu(gpus.find(g => g.format === "2")),
-            egpu: gpu(gpus.find(g => g.format !== "2")),
-            freqs
-        };
-    }
+    // The files to read, from the description and discovery; see
+    // profile.js's sources().
+    readonly property var sources: P.sources(topo, desc, lockedPath)
 
-    // The files to read: { key, file, min (lowest level), max, rate, bin,
-    // egpu (only while it is awake) }. rate: "fast" every second (every 5 s
-    // at level 0), "slow" every 10 s, "once" when the panel opens.
-    readonly property var sources: {
-        const t = topo;
-        if (!t)
-            return [];
-        const out = [];
-        const add = (key, file, min, rate, extra) => {
-            if (file)
-                out.push(Object.assign({
-                    key,
-                    file,
-                    min,
-                    max: 2,
-                    rate,
-                    bin: false,
-                    egpu: false
-                }, extra ?? {}));
-        };
-        const k = t.k10;
-        const e = t.egpu;
-        const i = t.igpu;
-        add("cpuTemp", k && k + "/temp1_input", 0, "fast");
-        if (e) {
-            // Junction, the temperature the card limits itself by.
-            add("egpuJuncHw", e.hwmon && e.hwmon + "/temp2_input", 0, "fast", {
-                max: 0,
-                egpu: true
-            });
-            add("egpuStatus", e.path + "/power/runtime_status", 0, "fast", {
-                max: 2
-            });
-            for (const n of [1, 2, 3])
-                add("egpuCrit" + n, e.hwmon && `${e.hwmon}/temp${n}_crit`, 0, "once", {
-                    egpu: true
-                });
-            add("egpuMetrics", e.path + "/gpu_metrics", 1, "fast", {
-                bin: true,
-                egpu: true
-            });
-            add("egpuVram", e.path + "/mem_info_vram_used", 2, "fast", {
-                egpu: true
-            });
-            add("egpuVramTotal", e.path + "/mem_info_vram_total", 2, "once");
-            add("egpuPwm", e.hwmon && e.hwmon + "/pwm1", 2, "fast", {
-                egpu: true
-            });
-            add("egpuPwmEnable", e.hwmon && e.hwmon + "/pwm1_enable", 2, "once", {
-                egpu: true
-            });
-            add("egpuCap", e.hwmon && e.hwmon + "/power1_cap", 2, "once", {
-                egpu: true
-            });
-            add("egpuDevice", e.path + "/device", 2, "once");
-            add("egpuRevision", e.path + "/revision", 2, "once");
-            add("egpuDpmPcie", e.path + "/pp_dpm_pcie", 2, "slow", {
-                egpu: true
-            });
-            if (e.hop) {
-                add("linkSpeed", e.hop.device + "/current_link_speed", 2, "slow");
-                add("linkWidth", e.hop.device + "/current_link_width", 2, "slow");
-                add("linkMaxSpeed", e.hop.port + "/max_link_speed", 2, "once");
-                add("linkMaxWidth", e.hop.port + "/max_link_width", 2, "once");
-                for (const a of ["correctable", "nonfatal", "fatal"])
-                    add("aerHop_" + a, `${e.hop.device}/aer_dev_${a}`, 2, "once");
-            }
-            for (const a of ["correctable", "nonfatal", "fatal"])
-                add("aerGpu_" + a, `${e.path}/aer_dev_${a}`, 2, "once");
-            e.connectors.forEach((c, n) => {
-                add("econn" + n, c.dir + "/status", 2, "slow");
-                add("econnOn" + n, c.dir + "/enabled", 2, "slow");
-            });
-        }
-        if (i) {
-            add("igpuMetrics", i.path + "/gpu_metrics", 1, "fast", {
-                bin: true
-            });
-            add("igpuBusy", i.path + "/gpu_busy_percent", 2, "fast");
-            add("igpuVram", i.path + "/mem_info_vram_used", 2, "fast");
-            add("igpuVramTotal", i.path + "/mem_info_vram_total", 2, "once");
-            add("igpuPower", i.hwmon && i.hwmon + "/power1_average", 2, "fast");
-            add("igpuFreq", i.hwmon && i.hwmon + "/freq1_input", 2, "fast");
-            add("igpuVolt", i.hwmon && i.hwmon + "/in0_input", 2, "fast");
-            add("igpuVoltNb", i.hwmon && i.hwmon + "/in1_input", 2, "fast");
-            i.connectors.forEach((c, n) => {
-                add("iconn" + n, c.dir + "/status", 2, "slow");
-                add("iconnOn" + n, c.dir + "/enabled", 2, "slow");
-            });
-        }
-        t.dimms.forEach((d, n) => {
-            add("dimm" + n, d + "/temp1_input", 1, "slow");
-            add("dimmMax" + n, d + "/temp1_max", 1, "once");
-            add("dimmCrit" + n, d + "/temp1_crit", 1, "once");
-        });
-        if (t.nvme) {
-            add("nvmeTemp", t.nvme + "/temp1_input", 1, "slow");
-            add("nvmeMax", t.nvme + "/temp1_max", 1, "once");
-        }
-        if (t.block) {
-            add("block", t.block + "/stat", 2, "fast");
-            add("blockSize", t.block + "/size", 2, "once");
-        }
-        t.freqs.forEach((f, n) => add("freq" + n, f, 2, "fast"));
-        const cpu0 = "/sys/devices/system/cpu/cpu0/cpufreq/";
-        add("cpuinfoMax", cpu0 + "cpuinfo_max_freq", 2, "once");
-        add("scalingMax", cpu0 + "scaling_max_freq", 2, "once");
-        add("governor", cpu0 + "scaling_governor", 2, "once");
-        add("epp", cpu0 + "energy_performance_preference", 2, "once");
-        add("cpuinfo", "/proc/cpuinfo", 2, "once");
-        add("procStat", "/proc/stat", 2, "fast");
-        add("meminfo", "/proc/meminfo", 2, "fast");
-        add("loadavg", "/proc/loadavg", 2, "fast");
-        add("netdev", "/proc/net/dev", 2, "fast");
-        add("route", "/proc/net/route", 2, "once");
-        add("locked", root.lockedPath, 2, "once");
-        add("lact", "/etc/lact/config.yaml", 2, "once");
-        return out;
-    }
-
-    // 0 normal, 1 warm (orange), 2 hot (red) for temperature `t` of `kind`.
-    // From the kernel's own limits where it reports them (crit for the eGPU,
-    // max and crit for the memory modules, max for the NVMe); the CPU and
-    // iGPU report none, so theirs are fixed.
+    // 0 normal, 1 warm (orange), 2 hot (red) for temperature `t` of `kind`:
+    // a described temperature's id, with its limits from the description, or
+    // a reader's own. Those are from the kernel's limits where it reports them
+    // (crit for the eGPU, max and crit for the memory modules, max for the
+    // NVMe); the APU's cores and graphics report none, so theirs are fixed.
     function heat(kind: string, t: var): int {
         const x = s;
+        const described = P.temperature(desc, kind);
+        if (described)
+            return D.heat(t, described.warm, described.hot);
         switch (kind) {
-        case "cpu":
-            return D.heat(t, 75, 92);
         case "core":
             return D.heat(t, 85, 95);
         case "edge":
@@ -285,8 +107,10 @@ Singleton {
         }
         if (rate === "fast" || rate === "all")
             tickAt = Date.now();
-        if ((rate === "slow" || rate === "all") && level === 2)
+        if ((rate === "slow" || rate === "all") && level === 2) {
             df.running = true;
+            lid.running = desc.lid === true;
+        }
         commit.restart();
     }
 
@@ -329,7 +153,10 @@ Singleton {
         }
 
         const im = D.metrics(bytes("igpuMetrics"));
-        out.cpuTemp = milli("cpuTemp");
+        out.temps = {};
+        for (const temp of desc.temperatures ?? [])
+            out.temps[temp.id] = P.highest((t.temps?.[temp.id] ?? []).map((f, n) => milli(`temp_${temp.id}_${n}`)));
+        out.cpuTemp = out.temps[desc.cpu?.temperature] ?? null;
         out.cpuHottest = im && im.coreTemps.length ? Math.max(...im.coreTemps) : null;
         const model = (str("cpuinfo").match(/^model name\s*:\s*(.+)$/m)?.[1] ?? "").replace(/^AMD\s+/, "").replace(/\s+w\/.*$/, "");
         out.cpuModel = model;
@@ -355,6 +182,19 @@ Singleton {
         out.capFile = out.capNix ? String(cap.file ?? "") : "";
         out.packageW = num("igpuPower") === null ? null : num("igpuPower") / 1e6;
         out.governor = str("governor");
+        out.clusters = P.clusters(desc).map((c, n) => ({
+                    name: c.name,
+                    cpus: c.cpus.length,
+                    clock: num("clusterFreq" + n),
+                    cpuinfoMax: num("clusterMax" + n),
+                    scalingMax: num("clusterScaling" + n),
+                    governor: str("clusterGovernor" + n),
+                    capNix: !!cap && cap.khz === num("clusterScaling" + n),
+                    temperature: c.temperature ?? "",
+                    temp: out.temps[c.temperature] ?? null
+                }));
+        if (out.clusters.some(c => c.capNix))
+            out.capFile = String(cap.file ?? "");
         out.epp = str("epp");
         out.loadavg = str("loadavg").split(/\s+/).slice(0, 3).join(" · ");
 
@@ -435,6 +275,24 @@ Singleton {
         out.igpuVolt = num("igpuVolt") === null ? null : num("igpuVolt") / 1000;
         out.igpuVoltNb = num("igpuVoltNb") === null ? null : num("igpuVoltNb") / 1000;
 
+        const agx = P.aurora(raw.agxStats, raw.agxMemory);
+        out.gpu = agx;
+        out.gpuLoad = null;
+        if (agx.busyNs !== null && p.agx && at > p.agxAt)
+            out.gpuLoad = P.gpuLoad(p.agx, agx.busyNs, at - p.agxAt);
+        if (agx.busyNs !== null && at > (p.agxAt ?? 0)) {
+            p.agx = agx.busyNs;
+            p.agxAt = at;
+        }
+        out.fans = (t.fans ?? []).map((f, n) => num("fan" + n));
+        out.power = (desc.power ?? []).map((pw, n) => ({
+                    label: pw.label,
+                    watts: num("power" + n) === null ? null : num("power" + n) / 1e6
+                }));
+        out.ac = num("ac") === null ? null : num("ac") === 1;
+        const lidText = typeof raw.lid === "string" ? raw.lid.match(/<(true|false)>/) : null;
+        out.lidClosed = lidText ? lidText[1] === "true" : null;
+
         out.nvmeTemp = milli("nvmeTemp");
         out.nvmeHot = milli("nvmeMax") ?? 80;
         out.nvmeWarm = out.nvmeHot - 10;
@@ -477,6 +335,7 @@ Singleton {
                     delete raw[view.src.key];
             }
             delete raw.df;
+            delete raw.lid;
             discovery.running = true;
         }
         // Paths turn on and off with the level; sources already on are read
@@ -484,15 +343,15 @@ Singleton {
         Qt.callLater(() => root.tick("all"));
     }
 
-    Component.onCompleted: discovery.running = true
+    Component.onCompleted: discovery.running = enabled
 
     Process {
         id: discovery
 
-        command: ["sh", "-c", root.discoverScript]
+        command: P.command(root.desc)
         stdout: StdioCollector {
             onStreamFinished: {
-                const t = root.parseTopo(text);
+                const t = P.parseTopo(text, root.desc);
                 if (JSON.stringify(t) !== JSON.stringify(root.topo)) {
                     root.topo = t;
                     root.egpuAwake = t.egpu !== null;
@@ -505,10 +364,24 @@ Singleton {
     Process {
         id: df
 
-        command: ["df", "-B1", "--output=target,size,used", "/", "/home", "/mnt/games"]
+        command: ["df", "-B1", "--output=target,size,used"].concat(root.desc.storage?.mounts ?? ["/"])
         stdout: StdioCollector {
             onStreamFinished: {
                 root.raw.df = text;
+                commit.restart();
+            }
+        }
+    }
+
+    // UPower's LidIsClosed, every 10 s while the panel is open; Quickshell's
+    // UPower service has no lid. A failed call leaves no text: not read.
+    Process {
+        id: lid
+
+        command: ["gdbus", "call", "--system", "--dest", "org.freedesktop.UPower", "--object-path", "/org/freedesktop/UPower", "--method", "org.freedesktop.DBus.Properties.Get", "org.freedesktop.UPower", "LidIsClosed"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.raw.lid = text;
                 commit.restart();
             }
         }

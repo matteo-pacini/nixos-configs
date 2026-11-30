@@ -1,0 +1,35 @@
+hwmon /sys/class/hwmon/hwmon0 macsmc_battery /sys/devices/platform/soc/290400000.smc/macsmc-power/power_supply/macsmc-battery
+hwmon /sys/class/hwmon/hwmon1 macsmc_ac /sys/devices/platform/soc/290400000.smc/macsmc-power/power_supply/macsmc-ac
+hwmon /sys/class/hwmon/hwmon2 macsmc_hwmon /sys/devices/platform/soc/290400000.smc/macsmc-hwmon
+hwmon /sys/class/hwmon/hwmon3 nvme /sys/devices/platform/soc/393cc0000.nvme/nvme/nvme0
+hwmon /sys/class/hwmon/hwmon5 tas2764 /sys/devices/platform/soc/235550000.i2c/i2c-1/1-0038
+block /sys/devices/platform/soc/393cc0000.nvme/nvme/nvme0/nvme0n3
+block /sys/devices/platform/soc/393cc0000.nvme/nvme/nvme0/nvme0n2
+block /sys/devices/platform/soc/393cc0000.nvme/nvme/nvme0/nvme0n1
+label /sys/class/hwmon/hwmon0/temp1_label temp
+label /sys/class/hwmon/hwmon2/curr1_label AC Input Current
+label /sys/class/hwmon/hwmon2/fan1_label Fan 1
+label /sys/class/hwmon/hwmon2/fan2_label Fan 2
+label /sys/class/hwmon/hwmon2/in0_label Charger Input Voltage
+label /sys/class/hwmon/hwmon2/power1_label Total System Power
+label /sys/class/hwmon/hwmon2/power2_label AC Input Power
+label /sys/class/hwmon/hwmon2/power4_label Heatpipe Power
+label /sys/class/hwmon/hwmon2/temp10_label E-cluster Te00
+label /sys/class/hwmon/hwmon2/temp11_label E-cluster Te01
+label /sys/class/hwmon/hwmon2/temp12_label E-cluster Te02
+label /sys/class/hwmon/hwmon2/temp13_label P0-cluster Tp00
+label /sys/class/hwmon/hwmon2/temp14_label P0-cluster Tp01
+label /sys/class/hwmon/hwmon2/temp15_label P0-cluster Tp02
+label /sys/class/hwmon/hwmon2/temp16_label P1-cluster Tp0K
+label /sys/class/hwmon/hwmon2/temp17_label P1-cluster Tp0L
+label /sys/class/hwmon/hwmon2/temp1_label NAND Flash Temperature
+label /sys/class/hwmon/hwmon2/temp2_label Battery Hotspot
+label /sys/class/hwmon/hwmon2/temp3_label Charge Regulator Temp
+label /sys/class/hwmon/hwmon2/temp4_label WiFi/BT Module Temp
+label /sys/class/hwmon/hwmon2/temp5_label GPU Tg04
+label /sys/class/hwmon/hwmon2/temp6_label GPU Tg05
+label /sys/class/hwmon/hwmon2/temp7_label GPU Tg0C
+label /sys/class/hwmon/hwmon2/temp8_label GPU Tg0D
+label /sys/class/hwmon/hwmon2/temp9_label SoC Die Temperature
+label /sys/class/hwmon/hwmon3/temp1_label Composite
+label /sys/class/hwmon/hwmon*/*_label 

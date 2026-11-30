@@ -146,6 +146,7 @@ let
       map (m: lib.nameValuePair m.output m.workspaces) (lib.filter (m: m.workspaces != [ ]) cfg.monitors)
     );
     weatherConfig = if cfg.panels.weather then secretPath cfg.secrets.weather else null;
+    inherit (cfg) system;
   }
   // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; };
 
@@ -238,6 +239,65 @@ let
       inherit default;
       description = "An agenix secret's name in the system's `age.secrets`; its path is read only while the panel that needs it is on.";
     };
+
+  # The system panel's description (README.md, "System panel").
+  sensorSource = lib.types.submodule {
+    options = {
+      hwmon = lib.mkOption {
+        type = lib.types.str;
+        description = "The hwmon device's `name`; of several, the first by device path.";
+      };
+      input = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "temp1";
+        description = "The channel by its file name: `<input>_input` is read.";
+      };
+      label = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "The channel whose `_label` file is exactly this.";
+      };
+      labelPrefix = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Every channel whose `_label` starts with this; the highest reading is shown.";
+      };
+    };
+  };
+  temperatureType = lib.types.submodule {
+    options = {
+      id = lib.mkOption {
+        type = lib.types.str;
+        description = "The name `bar`, `hover` and the CPU, cluster and GPU entries refer to it by.";
+      };
+      label = lib.mkOption {
+        type = lib.types.str;
+        description = "Its row's label in the hover list.";
+      };
+      source = lib.mkOption { type = sensorSource; };
+      warm = lib.mkOption {
+        type = lib.types.number;
+        description = "°C from which it shows orange. The host's choice: say in its definition where the figure comes from.";
+      };
+      hot = lib.mkOption {
+        type = lib.types.number;
+        description = "°C from which it shows red.";
+      };
+    };
+  };
+  # Row names in `bar` and `hover` that are not a temperature's id.
+  systemNamedRows = {
+    bar = [ "egpu-junction" ];
+    hover = [
+      "cores"
+      "egpu"
+      "igpu"
+      "modules"
+      "nvme"
+    ];
+  };
+  systemSources = s: map (t: t.source) s.temperatures ++ s.fans ++ map (p: p.source) s.power;
 in
 {
   imports = [
@@ -308,6 +368,151 @@ in
       defaultText = lib.literalMD "the first comin remote's GitHub `owner/name`, when comin is on";
       description = "The GitHub repository whose pipeline the fleet panel shows.";
     };
+
+    system = {
+      machine = lib.mkOption {
+        type = lib.types.nullOr (
+          lib.types.enum [
+            "um890-deg1"
+            "mbp16-m1max"
+          ]
+        );
+        default = null;
+        description = "The machine drawn at the top of the system panel. A key with no drawing, or null, draws none.";
+      };
+      cpu = {
+        temperature = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = "The `temperatures` id shown in the CPU section's title.";
+        };
+        clusters = lib.mkOption {
+          type = lib.types.listOf (
+            lib.types.submodule {
+              options = {
+                name = lib.mkOption { type = lib.types.str; };
+                cpus = lib.mkOption { type = lib.types.listOf lib.types.int; };
+                policy = lib.mkOption {
+                  type = lib.types.int;
+                  description = "Its cpufreq policy number (`/sys/devices/system/cpu/cpufreq/policy<n>`).";
+                };
+                temperature = lib.mkOption {
+                  type = lib.types.nullOr lib.types.str;
+                  default = null;
+                  description = "The `temperatures` id shown on its row.";
+                };
+              };
+            }
+          );
+          default = [ ];
+          description = "CPU clusters, each with its own clock, limit and governor read from its policy. Empty: one average clock over every CPU, the limit and policy of cpu0.";
+        };
+      };
+      gpus = lib.mkOption {
+        type = lib.types.listOf (
+          lib.types.submodule {
+            options = {
+              kind = lib.mkOption {
+                type = lib.types.enum [
+                  "amdgpu-dgpu"
+                  "amdgpu-apu"
+                  "aurora"
+                ];
+                description = "Its reader and section: an amdgpu card (the eGPU section) or APU (the iGPU section), found under the amdgpu driver; the Apple GPU on Aurora's driver, read from `path`.";
+              };
+              name = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Its name in the section title, where the hardware does not give one (aurora).";
+              };
+              cores = lib.mkOption {
+                type = lib.types.nullOr lib.types.int;
+                default = null;
+              };
+              path = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Its sysfs device directory (aurora).";
+              };
+              temperature = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "The `temperatures` id shown in its section title (aurora).";
+              };
+            };
+          }
+        );
+        default = [ ];
+        description = "The GPUs, in section order; one of each kind at most.";
+      };
+      temperatures = lib.mkOption {
+        type = lib.types.listOf temperatureType;
+        default = [ ];
+        description = "Temperatures read from hwmon channels.";
+      };
+      bar = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "The bar item's temperatures, read every 5 s while the panel is closed: `temperatures` ids, or `egpu-junction`.";
+      };
+      hover = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "The hover list's rows in order: `temperatures` ids, or `cores` (the APU's hottest core), `egpu`, `igpu`, `modules` (the memory modules), `nvme`.";
+      };
+      memory = {
+        unified = lib.mkEnableOption "memory shared with the GPU, said in the Memory section";
+        moduleSensor = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "spd5118";
+          description = "The memory modules' hwmon name; null reads none.";
+        };
+      };
+      storage = {
+        hwmon = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "nvme";
+          description = "The drive's hwmon name (its `temp1`), read every 10 s at most; NVMe temperature reads are admin commands to the drive.";
+        };
+        block = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "nvme0n1";
+          description = "The block device for read and write rates and size; null: the first one under the drive's hwmon device.";
+        };
+        mounts = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ "/" ];
+          description = "Mount points whose free space shows (df).";
+        };
+      };
+      fans = lib.mkOption {
+        type = lib.types.listOf sensorSource;
+        default = [ ];
+        description = "Fan channels (`fan<n>`), in rpm.";
+      };
+      power = lib.mkOption {
+        type = lib.types.listOf (
+          lib.types.submodule {
+            options = {
+              label = lib.mkOption { type = lib.types.str; };
+              source = lib.mkOption { type = sensorSource; };
+            };
+          }
+        );
+        default = [ ];
+        description = "Power channels (`power<n>`, µW), each a row in the CPU section.";
+      };
+      ac = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "macsmc-ac";
+        description = "The mains power supply's name in /sys/class/power_supply, for the machine drawing.";
+      };
+      lid = lib.mkEnableOption "reading UPower's LidIsClosed while the panel is open, for the machine drawing";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -326,7 +531,52 @@ in
           -> lib.any (m: m.output == cfg.internalOutput && !m.disabled) cfg.monitors;
         message = "custom.desk.internalOutput needs an entry in custom.desk.monitors with that output, not disabled.";
       }
-    ];
+    ]
+    ++ (
+      let
+        s = cfg.system;
+        ids = map (t: t.id) s.temperatures;
+        refs =
+          lib.optional (s.cpu.temperature != null) s.cpu.temperature
+          ++ lib.filter (x: x != null) (
+            map (c: c.temperature) s.cpu.clusters ++ map (g: g.temperature) s.gpus
+          );
+        kinds = map (g: g.kind) s.gpus;
+      in
+      [
+        {
+          assertion = lib.all (r: lib.elem r ids) refs;
+          message = "custom.desk.system: a cpu, cluster or GPU temperature names no id in temperatures.";
+        }
+        {
+          assertion =
+            lib.all (r: lib.elem r (ids ++ systemNamedRows.bar)) s.bar
+            && lib.all (r: lib.elem r (ids ++ systemNamedRows.hover)) s.hover;
+          message = "custom.desk.system: bar and hover take temperatures ids or their named rows.";
+        }
+        {
+          assertion = lib.length kinds == lib.length (lib.unique kinds);
+          message = "custom.desk.system.gpus: one GPU of each kind at most.";
+        }
+        {
+          assertion = lib.all (g: g.kind != "aurora" || g.path != null) s.gpus;
+          message = "custom.desk.system.gpus: an aurora GPU needs its path.";
+        }
+        {
+          assertion = lib.all (
+            src:
+            lib.length (
+              lib.filter (x: x != null) [
+                src.input
+                src.label
+                src.labelPrefix
+              ]
+            ) == 1
+          ) (systemSources s);
+          message = "custom.desk.system: each source sets exactly one of input, label and labelPrefix.";
+        }
+      ]
+    );
 
     # The two layers of the desktop's config; see README.md. defaults/ is
     # linked file by file under ~/.local/share/desk; each directory of user/ is

@@ -1,5 +1,6 @@
 # BrightFalls' part of the desk (modules/home-manager/desk): its monitors,
-# panels and the binds only this machine has.
+# panels, the hardware the system panel reads and the binds only this machine
+# has.
 {
   custom.desk = {
     enable = true;
@@ -64,6 +65,51 @@
       weather = true;
     };
     secrets.officeMqtt = "brightfalls/office-mqtt";
+
+    # The UM890 Pro (Ryzen APU) with the RX 6800 XT in the DEG1 dock.
+    system = {
+      machine = "um890-deg1";
+      cpu.temperature = "cpu";
+      gpus = [
+        { kind = "amdgpu-dgpu"; }
+        { kind = "amdgpu-apu"; }
+      ];
+      # Tctl reports no limit; 75 and 92 °C are the panel's fixed values
+      # since it was written, with no source recorded.
+      temperatures = [
+        {
+          id = "cpu";
+          label = "CPU";
+          source = {
+            hwmon = "k10temp";
+            input = "temp1";
+          };
+          warm = 75;
+          hot = 92;
+        }
+      ];
+      bar = [
+        "cpu"
+        "egpu-junction"
+      ];
+      hover = [
+        "cpu"
+        "cores"
+        "egpu"
+        "igpu"
+        "modules"
+        "nvme"
+      ];
+      memory.moduleSensor = "spd5118";
+      storage = {
+        hwmon = "nvme";
+        mounts = [
+          "/"
+          "/home"
+          "/mnt/games"
+        ];
+      };
+    };
 
     gaming = true;
     # logind ignores a short press (hosts/BrightFalls/desktop-hyprland.nix).
