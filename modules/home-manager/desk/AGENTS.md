@@ -569,7 +569,7 @@ not.
 | `user/desk/theme.json` | The palette |
 | `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel") |
 | `../../../hosts/BrightFalls/audio/` | BrightFalls' PipeWire settings the audio panel reports (rates, quantum, resampler), its GPU audio turned off, Bluetooth codecs |
-| `../../../hosts/NightSprings/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and its `audio.output`/`audio.input` |
+| `../../../hosts/NightSprings-NixOS/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and its `audio.output`/`audio.input` |
 
 **Hyprland** (`user/hypr/`): `hyprland.lua` (entry, requires the rest, then
 `rescue.lua`), `monitors.lua` (the host's outputs and workspace rules from `host.lua`, else a catch-all), `internal.lua` (the built-in panel on only while no other monitor is: `hl.on` monitor events, for a host with `internalOutput`), `kvm.lua` (monitors behind a KVM switch off while its hub is gone: `desk_kvm` for `desk-kvm`, the state file read at load, for a host with `kvm.hub`), `input.lua` (keyboard, focus, touchpad scroll direction with `naturalScroll`),

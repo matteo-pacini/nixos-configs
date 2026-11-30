@@ -17,20 +17,20 @@ Windows-first mpv config pack. Options are under `custom.mpv`; see
 
 ## jellyfin-mpv-shim
 
-Enabled on BrightFalls, NightSprings and WorkLaptop. The package comes from
+Enabled on BrightFalls, NightSprings, NightSprings-NixOS and WorkLaptop. The package comes from
 nixpkgs with a local patch (`overlays/shared.nix`, health check). The module
 links the mpv files from `~/.config/mpv` into the shim's config directory,
 because the shim gives mpv its own config directory and never reads
 `~/.config/mpv`. It also writes the Dracula theme and seeds `conf.json` once.
 It starts the shim minimised at login.
 
-| | Linux (BrightFalls, NightSprings) | macOS (WorkLaptop) |
+| | Linux (BrightFalls, NightSprings-NixOS) | macOS (NightSprings, WorkLaptop) |
 |---|---|---|
 | Config directory | `~/.config/jellyfin-mpv-shim` | `~/Library/Application Support/jellyfin-mpv-shim` |
 | Autostart | systemd user service on `graphical-session.target`, `Restart=on-failure` | launchd agent in the Aqua session, restarted unless it exits cleanly (Quit) |
 | Player | libmpv inside the shim | an external `mpv` process (the shim's default on macOS), nixpkgs' mpv from the package wrapper's `PATH` |
-| GPU | `MESA_VK_DEVICE_SELECT=discrete!` in the unit; NightSprings clears it (integrated GPU only) | none |
-| Tray | BrightFalls: the Quickshell bar (its user config orders the unit after it). NightSprings has no bar | the menu bar |
+| GPU | `MESA_VK_DEVICE_SELECT=discrete!` in the unit; NightSprings-NixOS clears it (integrated GPU only) | none |
+| Tray | the Quickshell bar (each host's user config orders the unit after it) | the menu bar |
 | Package | nixpkgs plus the patch | also lifts nixpkgs' Linux-only platform list and skips python-mpv's tests, which cannot run in the Darwin build sandbox |
 
 The player in both cases is nixpkgs' plain mpv, not the `programs.mpv`
@@ -98,8 +98,8 @@ wrapper sets it with `--set` (not `--set-default`), which overrides the
 caller's environment, so testing on the integrated GPU needs the unwrapped binary the
 wrapper execs (`MESA_VK_DEVICE_SELECT='integrated!' <unwrapped mpv>
 --hwdec=vulkan <file>`); the variable in front of `mpv` has no effect.
-NightSprings has only the integrated GPU, so its user config
-(`hosts/NightSprings/users/matteo/default.nix`) clears both.
+NightSprings-NixOS has only the integrated GPU, so its user config
+(`hosts/NightSprings-NixOS/users/matteo/default.nix`) clears both.
 
 ## Checking for updates
 

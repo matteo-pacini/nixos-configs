@@ -5,15 +5,16 @@ Merges to `master` reach the machines without anyone running `nixos-rebuild` or 
 ## How it works
 
 ```
-PR merged ─► master ─► build.yml builds 4 configs, pushes closures to attic
+PR merged ─► master ─► build.yml builds all 6 configs, pushes closures to attic
                                  │ all green
                                  ▼
                         deploy job: git push $GITHUB_SHA → refs/heads/deploy
                                  │
-         ┌───────────────┬───────┴───────┬───────────────┐
-         ▼               ▼               ▼               ▼
-       Nexus        BrightFalls    CauldronLake     WorkLaptop   (each runs comin)
+       ┌───────────────┬─────────┴─────┬───────────────┬───────────────┬───────────────┐
+       ▼               ▼               ▼               ▼               ▼               ▼
+     Nexus      BrightFalls    NightSprings   CauldronLake     WorkLaptop   NightSprings-NixOS   (each runs comin)
    poll every 60 s, evaluate own config, substitute from attic, activate
+   (NightSprings-NixOS does not poll: it fetches only on `comin fetch`, below)
 ```
 
 - Hosts track the **`deploy`** branch, never `master`. `deploy` only moves after every matrix entry in `.github/workflows/build.yml` is green, so a host only deploys a commit whose closure is already in attic. A failed build anywhere holds back every host.
@@ -26,11 +27,12 @@ PR merged ─► master ─► build.yml builds 4 configs, pushes closures to at
 |---|---|---|---|---|
 | Nexus | `boot` | yes | As the mode says (below); a staged one at the next reboot, which is always manual | None |
 | BrightFalls | `boot` | yes | As the mode says (below) | Desktop: reboot required |
+| NightSprings | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
 | CauldronLake | `boot` | no | Next reboot. A merge made while it is off or asleep is staged once it is back online. | Desktop: reboot required |
 | WorkLaptop | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
 | NightSprings-NixOS | `boot` | yes | Only after `comin fetch` on the host (`poll = false`, below), then as the mode says | None |
 
-NightSprings-NixOS is not in `build.yml`, so attic has no closure for it at a `deploy` commit: after a fetch its comin builds what no cache holds on the Mac itself (`nix.distributedBuilds` is off there).
+NightSprings-NixOS is in `build.yml` (built on an `ubuntu-24.04-arm` runner), so attic holds its closure at a `deploy` commit: after a fetch its comin substitutes it from attic instead of building on the Mac.
 
 Deploys send no messages: the herdr Deploy panel shows each host's state (held, staged, reboot pending, failed). Elsewhere, `comin status` on the host.
 

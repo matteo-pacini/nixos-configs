@@ -147,8 +147,8 @@ the trees stay one link each and no Lua or QML tests a host name:
 BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 `hosts/BrightFalls/desktop-hyprland.nix` (`audio.dock` in
 `hosts/BrightFalls/audio/default.nix`), NightSprings-NixOS in
-`hosts/NightSprings/users/matteo/desk.nix`,
-`hosts/NightSprings/desktop.nix` and `hosts/NightSprings/audio.nix`.
+`hosts/NightSprings-NixOS/users/matteo/desk.nix`,
+`hosts/NightSprings-NixOS/desktop.nix` and `hosts/NightSprings-NixOS/audio.nix`.
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
@@ -957,7 +957,7 @@ NightSprings-NixOS would stay on a surround sink that feeds nothing instead
 of its speakers. Super+Shift+O skips sinks that are not there, and without
 the Modi only says so.
 
-**Default devices on NightSprings-NixOS** (`hosts/NightSprings/audio.nix`):
+**Default devices on NightSprings-NixOS** (`hosts/NightSprings-NixOS/audio.nix`):
 WirePlumber 0.5 makes the current pick by hand the default while it exists
 (`find-selected-default-node.lua`), then the newest earlier pick that exists
 (`state-default-nodes.lua`), and only then the highest `priority.session`;
@@ -1181,7 +1181,7 @@ NightSprings-NixOS: the SoC Die Temperature in the bar; the E, P0 and P1
 cluster maxima, the GPU's (`GPU Tg*`) and the NVMe in the hover list; CPU,
 Memory (unified), GPU, Storage and network; its limits, 85 and 100 °C for
 every SMC temperature, are chosen with no source (the SMC reports none) and
-noted in `hosts/NightSprings/users/matteo/desk.nix`. The drawing is the
+noted in `hosts/NightSprings-NixOS/users/matteo/desk.nix`. The drawing is the
 MacBook Pro 16 from the front (`system/MachineMbp16.qml`, its decisions and
 paths in `system/mbp16.js`): the lid open or shut (an unread lid draws open),
 the internal screen lit only while Wayland has eDP-1, up to two displays on
@@ -1916,7 +1916,7 @@ CalDAV server ──pimsync, one way──▶ ~/.local/share/calendars/       (v
 
 ### Secrets
 
-Three agenix files, encrypted to the BrightFalls and NightSprings host keys
+Three agenix files, encrypted to the BrightFalls and NightSprings-NixOS host keys
 (`secrets/secrets.nix`) and decrypted at activation to
 `/run/agenix/shared/caldav-{url,user,password}`, owner `matteo`, mode
 0400 (`age.secrets` in `flake.nix`):
@@ -2326,7 +2326,7 @@ at the repository root:
 rm secrets/shared/weather.age
 wl-paste --no-newline | nix run nixpkgs#age -- \
   -r "$(nix eval --raw --file lib/ssh-mesh.nix hosts.BrightFalls.hostKey)" \
-  -r "$(nix eval --raw --file lib/ssh-mesh.nix hosts.NightSprings.hostKey)" \
+  -r "$(nix eval --raw --file lib/ssh-mesh.nix 'hosts."NightSprings-NixOS".hostKey')" \
   -o secrets/shared/weather.age
 wl-copy --clear
 ```

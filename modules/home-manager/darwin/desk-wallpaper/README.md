@@ -1,10 +1,10 @@
-# desk-wallpaper (WorkLaptop)
+# desk-wallpaper (NightSprings, WorkLaptop)
 
-WorkLaptop shares the desk's monitors with BrightFalls through a KVM and
-shows the same pictures on them: the ASUS (left) gets `assets/wallpapers/left.png`,
+The two Macs share the desk's monitors with BrightFalls through a KVM and
+show the same pictures on them: the ASUS (left) gets `assets/wallpapers/left.png`,
 the Dell (right) gets `assets/wallpapers/right.png`. Enabled per user with
 `custom.deskWallpaper.enable = true;`. Pictures, display names and ids are
-fixed in `default.nix`, since they are that one desk's monitors.
+fixed in `default.nix`, since both Macs sit at the same desk.
 
 ## How it works
 
@@ -45,7 +45,7 @@ launchctl print gui/$UID/org.nix-community.home.desk-wallpaper
 tail -f ~/Library/Logs/desk-wallpaper.log
 ```
 
-To turn it off, set `custom.deskWallpaper.enable = false;` for
+To turn it off on one Mac, set `custom.deskWallpaper.enable = false;` for
 that user and switch: Home Manager unloads the agent. The pictures it set
 stay until changed by hand.
 
