@@ -132,6 +132,7 @@
               ];
               policy = 0;
               temperature = "e-cluster";
+              kind = "efficiency";
             }
             {
               name = "P0";
@@ -143,6 +144,7 @@
               ];
               policy = 2;
               temperature = "p0-cluster";
+              kind = "performance";
             }
             {
               name = "P1";
@@ -154,6 +156,7 @@
               ];
               policy = 6;
               temperature = "p1-cluster";
+              kind = "performance";
             }
           ];
         };

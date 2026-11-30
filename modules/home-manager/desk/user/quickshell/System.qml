@@ -509,32 +509,151 @@ Scope {
                         }
                     }
 
-                    // One bar per thread.
-                    Row {
+                    // One bar per thread, grouped by cluster once the
+                    // clusters say which kind of core they are
+                    // (P.threadBars). The Repeaters take counts, not the
+                    // groups themselves, so a new reading keeps the
+                    // delegates and the hover.
+                    Item {
                         id: threads
 
-                        readonly property var loads: root.s.threads ?? []
+                        readonly property var bars: P.threadBars(root.desc, root.s.threads ?? [])
+                        readonly property int count: bars.groups.reduce((n, g) => n + g.bars.length, 0)
+                        readonly property real barWidth: count ? (width - 9 * (bars.groups.length - 1) - 3 * (count - bars.groups.length)) / count : 0
+                        // The hovered bar, [group, bar], and its centre.
+                        property var tip: null
+                        property real tipX: 0
+                        readonly property string tipText: tip ? bars.groups[tip[0]]?.bars[tip[1]]?.tip ?? "" : ""
+
+                        function roleColor(role: string): color {
+                            return role === "busy" ? Theme.pink : role === "efficiency" ? Theme.cyan : Theme.purple;
+                        }
 
                         width: parent.width
-                        height: 26
-                        spacing: 3
+                        height: groupRow.implicitHeight
+
+                        Row {
+                            id: groupRow
+
+                            spacing: 9
+
+                            Repeater {
+                                model: threads.bars.groups.length
+
+                                Column {
+                                    id: group
+
+                                    required property int index
+                                    readonly property var entry: threads.bars.groups[index]
+
+                                    spacing: 3
+
+                                    Row {
+                                        id: groupBars
+
+                                        height: 26
+                                        spacing: 3
+
+                                        Repeater {
+                                            model: group.entry?.bars.length ?? 0
+
+                                            Item {
+                                                id: barItem
+
+                                                required property int index
+                                                readonly property var bar: group.entry?.bars[index] ?? null
+
+                                                width: threads.barWidth
+                                                height: groupBars.height
+
+                                                Rectangle {
+                                                    anchors.bottom: parent.bottom
+                                                    width: parent.width
+                                                    height: Math.max(2, parent.height * Math.max(barItem.bar?.load ?? 0, 6) / 100)
+                                                    radius: 2
+                                                    color: threads.roleColor(barItem.bar?.role ?? "")
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    enabled: threads.bars.grouped
+                                                    hoverEnabled: true
+                                                    acceptedButtons: Qt.NoButton
+                                                    onContainsMouseChanged: {
+                                                        if (containsMouse) {
+                                                            threads.tip = [group.index, barItem.index];
+                                                            threads.tipX = barItem.mapToItem(threads, barItem.width / 2, 0).x;
+                                                        } else if (threads.tip && threads.tip[0] === group.index && threads.tip[1] === barItem.index) {
+                                                            threads.tip = null;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Mono {
+                                        visible: threads.bars.grouped
+                                        width: groupBars.width
+                                        horizontalAlignment: Text.AlignHCenter
+                                        elide: Text.ElideRight
+                                        text: group.entry?.label ?? ""
+                                        textFormat: Text.PlainText
+                                        color: group.entry?.kind === "efficiency" ? Theme.cyan : Theme.comment
+                                        font.pixelSize: 10
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            visible: threads.tipText !== ""
+                            x: Math.max(0, Math.min(threads.tipX - width / 2, threads.width - width))
+                            y: -height - 4
+                            width: tipLabel.implicitWidth + 16
+                            height: tipLabel.implicitHeight + 8
+                            radius: 6
+                            color: Theme.background
+                            border.width: 1
+                            border.color: Theme.currentLine
+
+                            Mono {
+                                id: tipLabel
+
+                                anchors.centerIn: parent
+                                text: threads.tipText
+                                textFormat: Text.PlainText
+                                color: root.soft
+                            }
+                        }
+                    }
+
+                    Flow {
+                        visible: threads.bars.legend.length > 0
+                        width: parent.width
+                        spacing: 16
 
                         Repeater {
-                            model: threads.loads.length
+                            model: threads.bars.legend.length
 
-                            Item {
+                            Row {
+                                id: legendKey
+
                                 required property int index
-                                readonly property real load: threads.loads[index] ?? 0
+                                readonly property var entry: threads.bars.legend[index] ?? ["", ""]
 
-                                width: (threads.width - 3 * (threads.loads.length - 1)) / threads.loads.length
-                                height: threads.height
+                                spacing: 6
 
                                 Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    width: parent.width
-                                    height: Math.max(2, parent.height * Math.max(parent.load, 6) / 100)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 8
+                                    height: 11
                                     radius: 2
-                                    color: parent.load > 80 ? Theme.pink : Theme.purple
+                                    color: threads.roleColor(legendKey.entry[1])
+                                }
+
+                                Mono {
+                                    text: legendKey.entry[0]
                                 }
                             }
                         }

@@ -1186,10 +1186,20 @@ item's temperatures and the hover list (the `system-profile` check). With
   `egpu`, `igpu`, `modules`, `nvme`). The others are read from the hover list
   on.
 - `cpu`: the title's temperature, and `clusters` (name, CPUs, cpufreq policy,
-  temperature): with them the CPU section has a row per cluster (clock, its
+  temperature, `kind`): with them the CPU section has a row per cluster (clock, its
   policy's maximum, temperature), the details a limit per cluster and the
   governors, read from each policy; without them, one average clock over
-  every CPU and cpu0's limit, governor and EPP.
+  every CPU and cpu0's limit, governor and EPP. `kind` (`efficiency`,
+  `performance`, or null) is the core type. Once any cluster has one, the
+  per-thread bars are grouped by cluster in the description's order (9 px
+  between groups, 3 px inside; CPUs no cluster names last, unlabelled), each
+  group labelled with its name under it (an efficiency cluster's label in
+  cyan); an efficiency core's bar is cyan, every other bar purple, and any
+  bar above 80 % pink; a line under the bars counts each kind's CPUs
+  (`efficiency ×2`, `performance ×8`) beside its colour, then `busy > 80 %`;
+  resting the pointer on a bar shows `cpu0 · efficiency · 92 %`. With no
+  kind on any cluster the bars are one flat row with no labels, legend or
+  hover text (`threadBars()` in `system/profile.js`).
 - `gpus`: one section each, by `kind`. `amdgpu-dgpu` and `amdgpu-apu` are the
   eGPU and iGPU above (their readers, the cable line and LACT run only when
   listed). `aurora`, the Apple GPU on Aurora's driver: load from `busy_ns`
@@ -1206,7 +1216,8 @@ item's temperatures and the hover list (the `system-profile` check). With
 - `fans` and `power`: hwmon channels shown as rows in the CPU section, read
   each second while open.
 
-NightSprings-NixOS: the SoC Die Temperature in the bar; the E, P0 and P1
+NightSprings-NixOS: the SoC Die Temperature in the bar; E (efficiency, cpu0–1),
+P0 and P1 (performance, cpu2–5 and cpu6–9) as its clusters; the E, P0 and P1
 cluster maxima, the GPU's (`GPU Tg*`) and the NVMe in the hover list; CPU,
 Memory (unified), GPU, Storage and network; its limits, 85 and 100 °C for
 every SMC temperature, are chosen with no source (the SMC reports none) and
@@ -2669,7 +2680,11 @@ config on GitHub's runners, cause not known.
   invented discovery output (SMC labels, the NVMe's namespaces) and GPU
   files in the real formats: channels by label and prefix, what is read at
   each level, no amdgpu, EPP, LACT or alarm file, the GPU's figures without
-  its unknown counters, "–" for what is not read.
+  its unknown counters, "–" for what is not read. The CPU section's thread
+  bars (`threadBars()`): NightSprings-NixOS' kinds grouped E | P0 | P1 with
+  their roles, hover texts and legend; BrightFalls' description, and
+  clusters with no kind, give one flat row coloured as before (purple, pink
+  above 80 %).
 - `nix build .#checks.x86_64-linux.display-layout`: runs
   `hosts/BrightFalls/display-layout.sh` against a fake `hyprctl`
   (`tests/display-layout/run.sh`): usage, the DP-1 and DP-2 rules matching

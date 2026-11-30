@@ -380,6 +380,46 @@ function hoverRows(desc, s, heat) {
     return rows;
 }
 
+// The CPU section's thread bars from `loads`, each thread's load in percent
+// by CPU number (a missing one is 0): { grouped, groups: [{ label, kind,
+// bars: [{ cpu, kind, load, role, tip }] }], legend: [[text, role]] }.
+// A bar's role is "busy" above 80 %, else its cluster's kind ("efficiency",
+// "performance"), else "plain".
+// No cluster with a kind (one core type): one unlabelled group of every
+// thread in CPU order, no hover text, no legend. With one: a group per
+// cluster in the description's order, labelled with its name, then the CPUs
+// no cluster names, unlabelled; the legend counts each kind's CPUs, then busy.
+function threadBars(desc, loads) {
+    const bar = (cpu, kind, grouped) => {
+        const load = loads[cpu] ?? 0;
+        return {
+            cpu,
+            kind,
+            load,
+            role: load > 80 ? "busy" : kind ?? "plain",
+            tip: grouped ? [`cpu${cpu}`, kind, `${Math.round(load)} %`].filter(x => x).join(" · ") : ""
+        };
+    };
+    const described = clusters(desc);
+    if (!described.some(c => c.kind))
+        return {
+            grouped: false,
+            groups: [{ label: "", kind: null, bars: Array.from(loads, (l, cpu) => bar(cpu, null, false)) }],
+            legend: []
+        };
+    const named = new Set([].concat(...described.map(c => c.cpus)));
+    const rest = Array.from(loads, (l, cpu) => cpu).filter(cpu => !named.has(cpu));
+    const groups = [...described.map(c => ({ label: c.name, kind: c.kind ?? null, cpus: c.cpus })), { label: "", kind: null, cpus: rest }]
+        .map(g => ({ label: g.label, kind: g.kind, bars: g.cpus.filter(cpu => cpu < loads.length).map(cpu => bar(cpu, g.kind, true)) }))
+        .filter(g => g.bars.length);
+    if (!groups.length)
+        return { grouped: true, groups, legend: [] };
+    const legend = ["efficiency", "performance"].map(kind => [kind, described.filter(c => c.kind === kind).reduce((n, c) => n + c.cpus.length, 0)])
+        .filter(([, n]) => n)
+        .map(([kind, n]) => [`${kind} ×${n}`, kind]);
+    return { grouped: true, groups, legend: [...legend, ["busy > 80 %", "busy"]] };
+}
+
 // The bar item's temperatures, [value, heat], each one read: a temperature's
 // id, or "egpu-junction" while the eGPU is there and awake. Each must be one
 // Sensors reads while closed (level 0 sources).
@@ -409,5 +449,6 @@ if (typeof module !== "undefined")
         gpuLoad,
         degrees,
         hoverRows,
+        threadBars,
         chip
     };

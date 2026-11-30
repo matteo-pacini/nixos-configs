@@ -485,6 +485,16 @@ in
                   default = null;
                   description = "The `temperatures` id shown on its row.";
                 };
+                kind = lib.mkOption {
+                  type = lib.types.nullOr (
+                    lib.types.enum [
+                      "efficiency"
+                      "performance"
+                    ]
+                  );
+                  default = null;
+                  description = "Its core type. Once any cluster has one, the CPU section groups its thread bars by cluster, draws efficiency cores in cyan and adds a legend; with none, one flat row.";
+                };
               };
             }
           );

@@ -236,6 +236,71 @@ t("NightSprings: the bar shows the SoC, nothing when it is not read", () => {
     assert.deepEqual(P.chip(ns, { temps: {} }, nsHeat), []);
 });
 
+// ---- The CPU section's thread bars --------------------------------------
+const nsLoads = [92, 36, 22, 64, 18, 30, 88, 4, 9, 3];
+
+t("NightSprings: its clusters say which kind of core they are", () => {
+    assert.deepEqual(P.clusters(ns).map(c => [c.name, c.kind]), [["E", "efficiency"], ["P0", "performance"], ["P1", "performance"]]);
+});
+
+t("NightSprings: bars grouped E | P0 | P1, E cyan's role, busy above 80 % on every kind", () => {
+    const b = P.threadBars(ns, nsLoads);
+    assert.equal(b.grouped, true);
+    assert.deepEqual(b.groups.map(g => [g.label, g.kind, g.bars.map(x => x.cpu)]), [
+        ["E", "efficiency", [0, 1]], ["P0", "performance", [2, 3, 4, 5]], ["P1", "performance", [6, 7, 8, 9]]
+    ]);
+    assert.deepEqual(b.groups.flatMap(g => g.bars.map(x => x.role)), [
+        "busy", "efficiency", "performance", "performance", "performance", "performance", "busy", "performance", "performance", "performance"
+    ]);
+    assert.deepEqual(b.groups.flatMap(g => g.bars.map(x => x.load)), nsLoads);
+});
+
+t("NightSprings: the hover names the CPU, its kind and its load", () => {
+    const b = P.threadBars(ns, [91.6, 41.2, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert.equal(b.groups[0].bars[0].tip, "cpu0 · efficiency · 92 %");
+    assert.equal(b.groups[2].bars[3].tip, "cpu9 · performance · 0 %");
+});
+
+t("NightSprings: the legend counts each kind's CPUs, then busy", () => {
+    assert.deepEqual(P.threadBars(ns, nsLoads).legend, [["efficiency ×2", "efficiency"], ["performance ×8", "performance"], ["busy > 80 %", "busy"]]);
+});
+
+t("a CPU no cluster names follows in a group of its own, unlabelled", () => {
+    const d = { cpu: { clusters: [{ name: "E", cpus: [0, 1], kind: "efficiency" }] } };
+    const b = P.threadBars(d, [10, 20, 30]);
+    assert.deepEqual(b.groups.map(g => [g.label, g.kind, g.bars.map(x => [x.cpu, x.role, x.tip])]), [
+        ["E", "efficiency", [[0, "efficiency", "cpu0 · efficiency · 10 %"], [1, "efficiency", "cpu1 · efficiency · 20 %"]]],
+        ["", null, [[2, "plain", "cpu2 · 30 %"]]]
+    ]);
+    assert.deepEqual(b.legend, [["efficiency ×2", "efficiency"], ["busy > 80 %", "busy"]]);
+});
+
+t("loads not read yet: no bars and no legend", () => {
+    assert.deepEqual(P.threadBars(ns, []), { grouped: true, groups: [], legend: [] });
+});
+
+// One core type: BrightFalls describes no clusters; clusters with no kind are
+// treated the same. Either way the bars are today's: one flat row in CPU
+// order, purple ("plain") and pink ("busy") above 80 %, no legend.
+const flat = loads => ({ grouped: false, groups: [{ label: "", kind: null, bars: loads.map((l, cpu) => ({ cpu, kind: null, load: l, role: l > 80 ? "busy" : "plain", tip: "" })) }], legend: [] });
+const bfLoads = [34, 12, 41, 8, 27, 7, 19, 6, 86, 14, 22, 9, 30, 5, 17, 11];
+
+t("BrightFalls: one flat row, pink only above 80 %", () => {
+    assert.deepEqual(P.threadBars(bf, bfLoads), flat(bfLoads));
+    assert.equal(P.threadBars(bf, [80, 80.1]).groups[0].bars.map(x => x.role).join(), "plain,busy");
+});
+
+t("clusters with no kind: the same flat row", () => {
+    const d = { cpu: { clusters: P.clusters(ns).map(({ kind, ...c }) => c) } };
+    assert.deepEqual(P.threadBars(d, nsLoads), flat(nsLoads));
+});
+
+t("a thread not read draws at 0, as before", () => {
+    const sparse = [50, , 90];
+    assert.deepEqual(P.threadBars(bf, sparse).groups[0].bars.map(x => [x.load, x.role]), [[50, "plain"], [0, "plain"], [90, "busy"]]);
+    assert.deepEqual(P.threadBars(ns, sparse).groups[0].bars.map(x => x.load), [50, 0]);
+});
+
 t("no description: the hover list and bar are empty, the base sections stay", () => {
     assert.deepEqual(P.hoverRows({}, {}, bfHeat), []);
     assert.deepEqual(P.chip(undefined, {}, bfHeat), []);

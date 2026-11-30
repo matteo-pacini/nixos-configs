@@ -25,6 +25,7 @@
             0,
             1
           ],
+          "kind": "efficiency",
           "name": "E",
           "policy": 0,
           "temperature": "e-cluster"
@@ -36,6 +37,7 @@
             4,
             5
           ],
+          "kind": "performance",
           "name": "P0",
           "policy": 2,
           "temperature": "p0-cluster"
@@ -47,6 +49,7 @@
             8,
             9
           ],
+          "kind": "performance",
           "name": "P1",
           "policy": 6,
           "temperature": "p1-cluster"
