@@ -1,25 +1,63 @@
--- internal.lua (user/hypr) against a model of Hyprland 0.57's monitor
--- handling, case by case: monitor sets and hotplug steps in, the rule
--- changes internal.lua makes (`hl.monitor` calls) and the monitors left on
--- out.
+-- internal.lua (user/hypr) against a model of Hyprland 0.57's monitor and
+-- workspace handling, case by case: monitor sets, hotplug steps and the
+-- user's workspace switches in; the rule changes internal.lua makes
+-- (`hl.monitor` calls), the monitors left on and their workspaces out.
 -- Run: lua internal.lua <user/hypr directory>
 --
 -- The model follows the source (src/output/Monitor.cpp, src/state/
--- FallbackState.cpp, src/config/shared/monitor/MonitorRuleManager.cpp):
--- - monitor.added fires only for a monitor that comes on; monitor.removed
---   for one turned off or unplugged, while Hyprland still lists it, off;
+-- FallbackState.cpp, src/state/MonitorState.cpp, src/config/shared/monitor/
+-- MonitorRuleManager.cpp, src/state/workspace/{LifecyclePolicy,
+-- LifecyclePolicyAdapter,PlacementController,State}.cpp,
+-- src/config/shared/actions/ConfigActions.cpp):
+-- - monitor.added fires only for a monitor that comes on, after Hyprland has
+--   given it its workspaces; monitor.removed for one turned off or
+--   unplugged, while Hyprland still lists it, off, after it has handed its
+--   workspaces to the first monitor left on (none: they are orphaned);
 -- - a rule from hl.monitor is applied later, at the next frame, never inside
---   the handler that set it;
--- - with no monitor on, the FALLBACK output comes on, and goes when a real
---   monitor comes on;
+--   the handler that set it; work Hyprland defers (doLater) runs first;
+-- - with no monitor on, the FALLBACK output comes on (deferred), and goes
+--   (deferred) when a real monitor comes on;
+-- - a workspace lives while it has windows or a monitor shows it: an empty
+--   one is destroyed when its monitor shows another or goes;
+-- - a monitor that comes on shows, in order: the workspace it showed last
+--   (if it still exists), its rule's default workspace, or the lowest free
+--   id no rule binds to another monitor; it takes back the workspaces it
+--   held when it went, and orphaned ones if it is FALLBACK or the only real
+--   monitor on; then, deferred, every monitor takes the workspaces its rules
+--   bind to it;
+-- - a workspace moved away from the monitor showing it leaves a gap, plugged
+--   with another workspace on that monitor or a new one;
+-- - workspace.active fires on a dispatcher's switch and a plugged gap, not
+--   on the workspaces Hyprland shows at a hotplug;
 -- - a reload drops the handlers, runs the config again (its own rule for the
 --   panel: on) and applies the rules at once.
 local internalLua = arg[1] .. "/internal.lua"
 local INTERNAL = "eDP-1"
+local FALLBACK = "FALLBACK"
 
-local monitors -- connected outputs, in connection order: { name, enabled }
+-- NightSprings-NixOS' workspace rules: 1-5 on the ASUS, 6-10 on the Dell,
+-- 1 and 6 their defaults.
+local function boundTo(id)
+    if type(id) ~= "number" then
+        return nil
+    elseif id >= 1 and id <= 5 then
+        return "ASUS"
+    elseif id >= 6 and id <= 10 then
+        return "Dell"
+    end
+end
+local DEFAULT = { ASUS = 1, Dell = 6 }
+
+local monitors -- connected outputs, in connection order: { name, enabled, active }
+local enabled -- Hyprland's list of monitors on, in the order they came on
+local workspaces -- in creation order: { key (number, or "name:…"), monitor, windows }
+local focus -- the focused monitor's name
+local remembered -- monitor name -> the workspace key it showed when it went
+local returns -- workspace key -> the monitor it was on when that went
 local handlers -- event name -> list of functions
-local disabled -- the panel's rule: nil (none yet), true or false
+local later -- deferred work (Hyprland's doLater)
+local fallbackOn, fallbackQueued
+local disabled -- the panel's rule: true or false
 local calls -- every hl.monitor call, as "eDP-1 off" / "eDP-1 on"
 local pending -- an hl.monitor call not yet applied
 
@@ -31,61 +69,299 @@ local function find(name)
     end
 end
 
-local function fire(event, monitor)
-    for _, f in ipairs(handlers[event] or {}) do
-        f(monitor)
-    end
-end
-
-local function anyOn(except)
-    for _, m in ipairs(monitors) do
-        if m.enabled and m.name ~= except then
+local function isOn(name)
+    for _, n in ipairs(enabled) do
+        if n == name then
             return true
         end
     end
     return false
 end
 
-local function turnOff(m)
-    m.enabled = false
-    fire("monitor.removed", m)
-    if m.name ~= "FALLBACK" and not anyOn() and not find("FALLBACK") then
-        table.insert(monitors, { name = "FALLBACK", enabled = true })
-        fire("monitor.added", find("FALLBACK"))
+local function ws(key)
+    for _, w in ipairs(workspaces) do
+        if w.key == key then
+            return w
+        end
     end
 end
 
-local function turnOn(m)
+local function fire(event, ...)
+    for _, f in ipairs(handlers[event] or {}) do
+        f(...)
+    end
+end
+
+-- Hyprland's Lua objects, as plain tables read at the time of the call.
+local function luaMonitor(m)
+    return {
+        name = m.name,
+        enabled = m.enabled,
+        active_workspace = m.active and { id = type(m.active) == "number" and m.active or nil } or nil,
+    }
+end
+local function luaWorkspace(w)
+    local m = w.monitor and find(w.monitor)
+    return { id = type(w.key) == "number" and w.key or nil, monitor = m and luaMonitor(m) or nil }
+end
+
+-- Workspaces with no windows and no monitor showing them are destroyed.
+local function collect()
+    local shown = {}
+    for _, m in ipairs(monitors) do
+        if m.active ~= nil then
+            shown[m.active] = true
+        end
+    end
+    for i = #workspaces, 1, -1 do
+        local w = workspaces[i]
+        if w.windows == 0 and not shown[w.key] then
+            table.remove(workspaces, i)
+            returns[w.key] = nil
+            for name, key in pairs(remembered) do
+                if key == w.key then
+                    remembered[name] = nil
+                end
+            end
+        end
+    end
+end
+
+-- CState::createNumbered: on the monitor a rule binds it to, if that is on.
+local function create(key, monitor)
+    local bound = boundTo(key)
+    workspaces[#workspaces + 1] = { key = key, monitor = (bound and isOn(bound)) and bound or monitor, windows = 0 }
+    return workspaces[#workspaces]
+end
+
+-- Monitor::changeWorkspace; `emit` when not internal and not noFocus.
+local function show(m, key, emit)
+    if m.active == key then
+        return
+    end
+    m.active = key
+    if emit then
+        fire("workspace.active", luaWorkspace(ws(key)))
+    end
+end
+
+-- CPlacementController::moveWorkspaceToMonitor.
+local function move(w, target, replace, carryFocus)
+    if w.monitor == target then
+        return
+    end
+    local old = w.monitor and find(w.monitor)
+    local switching = old and old.active == w.key
+    if replace and switching then
+        local nextKey
+        for _, o in ipairs(workspaces) do
+            if o.monitor == old.name and o.key ~= w.key then
+                nextKey = o.key
+                break
+            end
+        end
+        if not nextKey then
+            local id = 1
+            while ws(id) or (boundTo(id) and isOn(boundTo(id)) and boundTo(id) ~= old.name) do
+                id = id + 1
+            end
+            nextKey = create(id, old.name).key
+        end
+        show(old, nextKey, not (carryFocus or old.name ~= focus))
+    end
+    w.monitor = target
+    if carryFocus and switching and old.name == focus then
+        find(target).active = w.key
+        focus = target
+    end
+end
+
+-- CMonitorLifecyclePolicy::monitorConnected.
+local function lifecycleConnected(m)
+    local present = { [m.name] = true }
+    local real = m.name == FALLBACK and 0 or 1
+    for _, n in ipairs(enabled) do
+        if not present[n] then
+            present[n] = true
+            real = real + (n == FALLBACK and 0 or 1)
+        end
+    end
+    for _, w in ipairs({ table.unpack(workspaces) }) do
+        local returning = returns[w.key] == m.name
+        local orphaned = not (w.monitor and present[w.monitor])
+        if returning or (orphaned and (m.name == FALLBACK or real == 1)) then
+            move(w, m.name, true, false)
+            if returning then
+                returns[w.key] = nil
+            end
+        end
+    end
+    local key = remembered[m.name]
+    if key and ws(key) then
+        move(ws(key), m.name, true, false)
+        show(m, key, false)
+        return
+    end
+    if m.active then
+        return
+    end
+    key = m.name ~= FALLBACK and DEFAULT[m.name] or nil
+    if not key then
+        key = 1
+        while ws(key) or (boundTo(key) and boundTo(key) ~= m.name) do
+            key = key + 1
+        end
+    end
+    if not ws(key) then
+        create(key, m.name)
+    else
+        move(ws(key), m.name, true, false)
+    end
+    show(m, key, false)
+end
+
+-- FallbackState: entering or leaving fallback is deferred, once.
+local connect, disconnect
+local function setFallback(active)
+    if active == fallbackOn then
+        return
+    end
+    fallbackOn = active
+    if fallbackQueued then
+        return
+    end
+    fallbackQueued = true
+    later[#later + 1] = function()
+        fallbackQueued = false
+        local fb = find(FALLBACK)
+        if fallbackOn == (fb ~= nil) then
+            return
+        end
+        if fallbackOn then
+            table.insert(monitors, { name = FALLBACK, enabled = false })
+            connect(find(FALLBACK))
+        else
+            disconnect(fb)
+            table.remove(monitors, (select(2, find(FALLBACK))))
+        end
+    end
+end
+
+-- Every monitor takes the workspaces its rules bind to it.
+local function ensureAssigned()
+    for _, w in ipairs({ table.unpack(workspaces) }) do
+        local bound = boundTo(w.key)
+        if bound and isOn(bound) and w.monitor ~= bound then
+            move(w, bound, true, true)
+        end
+    end
+    collect()
+end
+
+-- CMonitor::onConnect for a monitor that comes on.
+function connect(m)
+    later[#later + 1] = ensureAssigned
     m.enabled = true
-    fire("monitor.added", m)
-    local fb, i = find("FALLBACK")
-    if fb and m.name ~= "FALLBACK" then
-        fb.enabled = false
-        fire("monitor.removed", fb)
-        table.remove(monitors, i)
+    lifecycleConnected(m)
+    collect()
+    if not focus or not isOn(focus) then
+        focus = m.name
     end
+    enabled[#enabled + 1] = m.name
+    if fallbackOn and m.name ~= FALLBACK then
+        setFallback(false)
+    end
+    fire("monitor.added", luaMonitor(m))
 end
 
--- The next frame: the panel's rule takes effect.
+-- CMonitor::onDisconnect for a monitor that is on.
+function disconnect(m)
+    local backup
+    for _, n in ipairs(enabled) do
+        if n ~= m.name then
+            backup = n
+            break
+        end
+    end
+    if m.active then
+        remembered[m.name] = m.active
+    end
+    local present = {}
+    for _, n in ipairs(enabled) do
+        present[n] = true
+    end
+    for _, w in ipairs({ table.unpack(workspaces) }) do
+        local onIt = w.monitor == m.name
+        if onIt or not (w.monitor and present[w.monitor]) then
+            if onIt and m.name ~= FALLBACK and returns[w.key] == nil then
+                returns[w.key] = m.name
+            end
+            if backup then
+                move(w, backup, false, false)
+            end
+        end
+    end
+    if not backup then
+        focus = nil
+    end
+    m.enabled = false
+    m.active = nil
+    collect()
+    if focus == m.name then
+        focus = backup
+    end
+    for i, n in ipairs(enabled) do
+        if n == m.name then
+            table.remove(enabled, i)
+            break
+        end
+    end
+    if m.name ~= FALLBACK and #enabled == 0 then
+        setFallback(true)
+    end
+    fire("monitor.removed", luaMonitor(m))
+end
+
+-- The next frame: deferred work, then the panel's rule takes effect.
 local function apply()
     pending = false
     local m = find(INTERNAL)
     if m and m.enabled == disabled then
         if disabled then
-            turnOff(m)
+            disconnect(m)
         else
-            turnOn(m)
+            connect(m)
         end
     end
 end
 
 local function settle()
     local guard = 0
-    while pending do
+    repeat
         guard = guard + 1
-        assert(guard < 20, "the panel's rule never settles")
+        assert(guard < 50, "never settles")
+        while #later > 0 do
+            table.remove(later, 1)()
+        end
         apply()
+    until #later == 0 and not pending
+end
+
+-- Actions::changeWorkspace(string), what hl.dsp.focus({ workspace }) runs.
+local function changeWorkspace(key)
+    local m = focus and find(focus)
+    if not m then
+        return
     end
+    local w = ws(key) or create(key, m.name)
+    if not m.active then
+        collect()
+        return
+    end
+    local owner = find(w.monitor)
+    focus = owner.name
+    show(owner, w.key, true)
+    collect()
 end
 
 hl = {
@@ -93,7 +369,7 @@ hl = {
         assert(opts and opts.all == true, "internal.lua must list every monitor, off ones too")
         local list = {}
         for _, m in ipairs(monitors) do
-            list[#list + 1] = { name = m.name, enabled = m.enabled }
+            list[#list + 1] = luaMonitor(m)
         end
         return list
     end,
@@ -113,6 +389,21 @@ hl = {
         calls[#calls + 1] = INTERNAL .. (rule.disabled and " off" or " on")
         pending = true
     end,
+    dsp = {
+        focus = function(args)
+            assert(args.workspace ~= nil, "only hl.dsp.focus({ workspace }) is modelled")
+            local key = args.workspace
+            if type(key) == "string" and not key:find("^name:") then
+                key = assert(tonumber(key), "a workspace selector: " .. key)
+            end
+            return function()
+                changeWorkspace(key)
+            end
+        end,
+    },
+    dispatch = function(dispatcher)
+        dispatcher()
+    end,
 }
 
 -- Runs the config: the host's rule for the panel (on), then internal.lua.
@@ -125,20 +416,18 @@ end
 local steps = {}
 -- Hyprland starting: the config runs before any output exists.
 function steps.start()
-    monitors, calls, pending = {}, {}, false
+    monitors, enabled, workspaces, focus = {}, {}, {}, nil
+    remembered, returns, later = {}, {}, {}
+    fallbackOn, fallbackQueued = false, false
+    calls, pending = {}, false
     load()
 end
 -- Outputs plugged in at the same moment (no frame between them).
 function steps.plug(...)
     for _, name in ipairs({ ... }) do
         table.insert(monitors, { name = name, enabled = false })
-        local m = find(name)
-        if name == INTERNAL then
-            if not disabled then
-                turnOn(m)
-            end
-        else
-            turnOn(m)
+        if name ~= INTERNAL or not disabled then
+            connect(find(name))
         end
     end
 end
@@ -147,9 +436,9 @@ function steps.unplug(...)
     for _, name in ipairs({ ... }) do
         local m = find(name)
         if m.enabled then
-            turnOff(m)
+            disconnect(m)
         else
-            fire("monitor.removed", m)
+            fire("monitor.removed", luaMonitor(m))
         end
         table.remove(monitors, (select(2, find(name))))
     end
@@ -163,6 +452,15 @@ end
 function steps.frame()
     settle()
 end
+-- The user presses SUPER + id.
+function steps.switch(id)
+    hl.dispatch(hl.dsp.focus({ workspace = id }))
+end
+-- A window opens on workspace id.
+function steps.window(id)
+    local w = assert(ws(id), "no workspace " .. id)
+    w.windows = w.windows + 1
+end
 
 local function on()
     local names = {}
@@ -175,12 +473,51 @@ local function on()
     return table.concat(names, " ")
 end
 
+-- Each monitor on: "name=shown (every workspace on it)", sorted by name.
+local function shown()
+    local out = {}
+    local names = {}
+    for _, m in ipairs(monitors) do
+        if m.enabled then
+            names[#names + 1] = m.name
+        end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local keys = {}
+        for _, w in ipairs(workspaces) do
+            if w.monitor == name then
+                keys[#keys + 1] = w.key
+            end
+        end
+        table.sort(keys, function(a, b)
+            return tostring(a) < tostring(b)
+        end)
+        for i, k in ipairs(keys) do
+            keys[i] = tostring(k)
+        end
+        out[#out + 1] = name .. "=" .. tostring(find(name).active) .. " (" .. table.concat(keys, " ") .. ")"
+    end
+    return table.concat(out, ", ")
+end
+
+local docked = { { "start" }, { "plug", "eDP-1", "ASUS", "Dell" }, { "frame" } }
+local function after(prefix, rest)
+    local script = { table.unpack(prefix) }
+    for _, step in ipairs(rest) do
+        script[#script + 1] = step
+    end
+    return script
+end
+
+-- { name, steps, hl.monitor calls, monitors on, workspaces shown (optional) }
 local cases = {
     {
         "start docked: the panel comes on first, then goes when the ASUS comes",
         { { "start" }, { "plug", "eDP-1" }, { "frame" }, { "plug", "ASUS", "Dell" }, { "frame" } },
         { "eDP-1 on", "eDP-1 off" },
         "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
     },
     {
         "start undocked: the panel stays on, no rule change after the first",
@@ -190,39 +527,30 @@ local cases = {
     },
     {
         "the KVM takes both externals at once: the panel takes over",
-        { { "start" }, { "plug", "eDP-1", "ASUS", "Dell" }, { "frame" }, { "unplug", "ASUS", "Dell" }, { "frame" } },
+        after(docked, { { "unplug", "ASUS", "Dell" }, { "frame" } }),
         { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
         "eDP-1",
     },
     {
         "the externals one at a time: the panel only after the last",
-        {
-            { "start" },
-            { "plug", "eDP-1", "ASUS", "Dell" },
-            { "frame" },
-            { "unplug", "Dell" },
-            { "frame" },
-            { "unplug", "ASUS" },
-            { "frame" },
-        },
+        after(docked, { { "unplug", "Dell" }, { "frame" }, { "unplug", "ASUS" }, { "frame" } }),
         { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
         "eDP-1",
+        "eDP-1=1 (1)",
     },
     {
         "an external back while the panel is on: the panel goes",
-        {
-            { "start" },
-            { "plug", "eDP-1", "ASUS", "Dell" },
-            { "frame" },
+        after(docked, {
             { "unplug", "ASUS", "Dell" },
             { "frame" },
             { "plug", "Dell" },
             { "frame" },
             { "plug", "ASUS" },
             { "frame" },
-        },
+        }),
         { "eDP-1 on", "eDP-1 off", "eDP-1 on", "eDP-1 off" },
         "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
     },
     {
         "only the Dell: the panel off",
@@ -241,10 +569,11 @@ local cases = {
         { { "start" }, { "plug", "eDP-1", "ASUS" }, { "frame" }, { "unplug", "ASUS" }, { "frame" } },
         { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
         "eDP-1",
+        "eDP-1=1 (1)",
     },
     {
         "a reload while docked: the config's rule is corrected at once, no flash",
-        { { "start" }, { "plug", "eDP-1", "ASUS", "Dell" }, { "frame" }, { "reload" }, { "frame" } },
+        after(docked, { { "reload" }, { "frame" } }),
         { "eDP-1 on", "eDP-1 off", "eDP-1 off" },
         "ASUS Dell",
     },
@@ -256,17 +585,10 @@ local cases = {
     },
     {
         "after a reload the new handlers follow the next unplug",
-        {
-            { "start" },
-            { "plug", "eDP-1", "ASUS", "Dell" },
-            { "frame" },
-            { "reload" },
-            { "frame" },
-            { "unplug", "ASUS", "Dell" },
-            { "frame" },
-        },
+        after(docked, { { "reload" }, { "frame" }, { "unplug", "ASUS", "Dell" }, { "frame" } }),
         { "eDP-1 on", "eDP-1 off", "eDP-1 off", "eDP-1 on" },
         "eDP-1",
+        "eDP-1=1 (1)",
     },
     {
         "the externals unplugged before the panel's rule took effect",
@@ -274,19 +596,91 @@ local cases = {
         { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
         "eDP-1",
     },
+    {
+        "07:46:07: both externals at once, 1 and 6 empty and shown: the panel shows 1, not a new 12",
+        after(docked, { { "unplug", "ASUS", "Dell" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "both at once after switching to 3, then 7: the panel shows 7",
+        after(docked, { { "switch", 3 }, { "switch", 7 }, { "unplug", "ASUS", "Dell" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=7 (7)",
+    },
+    {
+        "both at once with windows on 1, 2 and 6, last on 2: the panel shows 2 and holds all three",
+        after(docked, {
+            { "window", 1 },
+            { "window", 6 },
+            { "switch", 2 },
+            { "window", 2 },
+            { "unplug", "ASUS", "Dell" },
+            { "frame" },
+        }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=2 (1 2 6)",
+    },
+    {
+        "and back: each external takes its workspaces and shows the one it showed",
+        after(docked, {
+            { "window", 1 },
+            { "window", 6 },
+            { "switch", 2 },
+            { "window", 2 },
+            { "unplug", "ASUS", "Dell" },
+            { "frame" },
+            { "plug", "ASUS", "Dell" },
+            { "frame" },
+        }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=2 (1 2), Dell=6 (6)",
+    },
+    {
+        "07:46:07 and back: the externals show 1 and 6 again",
+        after(docked, { { "unplug", "ASUS", "Dell" }, { "frame" }, { "plug", "ASUS", "Dell" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "a switch on the panel is not remembered: back to 7 after a round trip",
+        after(docked, {
+            { "switch", 7 },
+            { "unplug", "ASUS", "Dell" },
+            { "frame" },
+            { "switch", 4 },
+            { "plug", "ASUS", "Dell" },
+            { "frame" },
+            { "unplug", "ASUS", "Dell" },
+            { "frame" },
+        }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=7 (7)",
+    },
 }
 
 local failed = 0
 for _, case in ipairs(cases) do
-    local name, script, wantCalls, wantOn = case[1], case[2], case[3], case[4]
+    local name, script, wantCalls, wantOn, wantShown = case[1], case[2], case[3], case[4], case[5]
     local ok, err = pcall(function()
         for _, step in ipairs(script) do
             steps[step[1]](table.unpack(step, 2))
         end
     end)
     local gotCalls = table.concat(calls or {}, ", ")
-    local got = ok and (gotCalls .. " | " .. on()) or ("error: " .. tostring(err))
-    local want = table.concat(wantCalls, ", ") .. " | " .. wantOn
+    local got, want
+    if not ok then
+        got = "error: " .. tostring(err)
+    else
+        got = gotCalls .. " | " .. on() .. (wantShown and (" | " .. shown()) or "")
+    end
+    want = table.concat(wantCalls, ", ") .. " | " .. wantOn .. (wantShown and (" | " .. wantShown) or "")
     if got == want then
         print("ok   " .. name)
     else

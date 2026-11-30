@@ -195,13 +195,29 @@ it, and the lid is not read.
   reload** the config runs with the monitors there are, so the rule is
   right at once. The handlers are Hyprland's, dropped and set again at every
   reload.
-- **Workspaces** move by Hyprland's own rules, with nothing done here (read
-  in Hyprland 0.57's `state/workspace/LifecyclePolicy.cpp` and
+- **Workspaces** move by Hyprland's own rules (read in Hyprland 0.57's
+  `state/workspace/LifecyclePolicy.cpp`, `LifecyclePolicyAdapter.cpp` and
   `PlacementController.cpp`): a monitor turned off or unplugged hands its
   workspaces to the first monitor left, or, with none left, to `FALLBACK`
   until a monitor comes on; a monitor that comes on takes back the
   workspaces its workspace rules bind to it (by `desc:` on
-  NightSprings-NixOS).
+  NightSprings-NixOS). An empty workspace is destroyed when its monitor
+  goes, and a monitor with none opens the lowest free id no rule binds to
+  another monitor: left to Hyprland, the panel took over on a new workspace
+  12 (`FALLBACK` held 11). So `internal.lua` picks two workspaces itself
+  (`hl.dispatch`):
+  - **taking over**, when `FALLBACK` leaves: the last workspace from 1 to 10
+    switched to on an external (`workspace.active`), or 1, recreated on the
+    panel if it was destroyed;
+  - **handing back**, when an external comes on: `name:<internalOutput>`, a
+    workspace no rule binds, if the panel showed one from 1 to 10.
+    Otherwise Hyprland plugs the gap the returning workspace leaves on the
+    panel with another bound one, which the external's rule then takes
+    with the focus, and the ASUS shows 2 instead of 1.
+
+  Not at login: a docked login leaves the panel's own workspace (11) as
+  Hyprland picks it, since a switch there would start the same gap
+  plugging.
 - **The bar** shows all ten workspaces on the panel while it is on.
 - Checks: `hypr-internal` (the decisions against a model of Hyprland's
   events), `hypr-config` (Hyprland accepts NightSprings-NixOS' `host.lua`).
@@ -2467,13 +2483,20 @@ config on GitHub's runners, cause not known.
   fails it (`Unknown key`); a mouse button code out of range does not.
   About 1 s once Hyprland is in the store. Not in CI (see above).
 - `nix build .#checks.x86_64-linux.hypr-internal`: runs `hypr/internal.lua`
-  under Lua 5.5 against a model of Hyprland 0.57's monitor handling (a
-  removed monitor still listed but off, a rule applied at the next frame,
-  `FALLBACK` with no monitor on, a reload) through hotplug cases: login
+  under Lua 5.5 against a model of Hyprland 0.57's monitor and workspace
+  handling (a removed monitor still listed but off, a rule applied at the
+  next frame, `FALLBACK` with no monitor on, a reload; empty workspaces
+  destroyed with their monitor, the id a monitor with none opens, a
+  workspace taken back by its monitor or its rule, the gap that leaves, the
+  switches `workspace.active` reports) through hotplug cases: login
   docked and undocked, the KVM taking both externals at once, one at a time,
   an external back while the panel is on, only the Dell, only the ASUS, the
   dock unplugged, a reload docked and undocked, an unplug before a rule took
-  effect. Each case checks the rule changes made and the monitors left on
+  effect; and the workspaces: the 2026-11-30 07:46 takeover (1 and 6 empty,
+  which Hyprland left on a new 12), after switches, with windows on three
+  workspaces, both back again, a switch on the panel not remembered. Each
+  case checks the rule changes made and the monitors left on, and the
+  workspace cases what each monitor shows and holds
   (`tests/hypr/internal.lua`). Under 1 s.
 - `nix build .#checks.x86_64-linux.bar-workspaces`: `common/workspaces.js`
   under node: workspaces by connector, by `desc:` prefix, a connector key

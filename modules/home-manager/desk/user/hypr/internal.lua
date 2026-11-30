@@ -4,11 +4,16 @@
 -- place and only its `disabled` key changes here. Hyprland moves the
 -- workspaces itself: a monitor turned off hands its workspaces to the first
 -- monitor left (or, with none, to the next one connected), and a monitor
--- connected takes back the workspaces its rules bind to it.
+-- connected takes back the workspaces its rules bind to it. Which workspace
+-- the panel shows when it takes over (land()) and when it hands back (sync())
+-- is set here.
 local M = {}
 
 -- Hyprland's stand-in output while no real monitor is on (src/state/FallbackState.hpp).
 local FALLBACK = "FALLBACK"
+
+-- The workspaces the bindings reach (bindings.lua, SUPER + 1 to 0).
+local FIRST, LAST = 1, 10
 
 -- Whether the internal panel should be on: no monitor other than `internal`
 -- is enabled. `monitors` is a list of { name, enabled } (Hyprland's monitor
@@ -23,23 +28,92 @@ function M.wanted(monitors, internal)
     return true
 end
 
+-- The panel's monitor object in `monitors`, if it is on.
+local function panelOn(monitors, internal)
+    for _, m in ipairs(monitors) do
+        if m.name == internal and m.enabled then
+            return m
+        end
+    end
+end
+
 -- Sets the panel's rule from the monitors there are now, and again on every
--- monitor added or removed. Hyprland drops these handlers at a reload, which
--- runs the config, and so this, again.
+-- monitor added or removed, and picks the workspace the panel shows while it
+-- takes over. Hyprland drops these handlers at a reload, which runs the
+-- config, and so this, again.
 function M.follow(internal)
     local on = nil
+    -- The last workspace from FIRST to LAST switched to on an external.
+    local last = nil
+
+    local function show(workspace)
+        hl.dispatch(hl.dsp.focus({ workspace = workspace }))
+    end
+
     local function sync()
-        local want = M.wanted(hl.get_monitors({ all = true }), internal)
+        local monitors = hl.get_monitors({ all = true })
+        local want = M.wanted(monitors, internal)
         -- Only on a change: turning the panel off or on is itself a monitor
         -- removed or added.
         if want ~= on then
             on = want
             hl.monitor({ output = internal, disabled = not want })
+            -- An external is back. Hyprland has given it its workspaces while
+            -- the panel is still on; if the panel showed one of them, it has
+            -- plugged the gap with another, often one a rule binds to an
+            -- external too, and that rule (applied after this, carrying the
+            -- focus) would make the plug that external's active workspace.
+            -- Showing a workspace no rule binds first avoids that; it is
+            -- emptied, and destroyed, when the panel goes. The focus is still
+            -- on the panel here.
+            local panel = panelOn(monitors, internal)
+            local active = panel and panel.active_workspace
+            if not want and active and active.id and active.id >= FIRST and active.id <= LAST then
+                show("name:" .. internal)
+            end
         end
     end
+
+    -- When the panel takes over, Hyprland has destroyed the externals' empty
+    -- workspaces with them, FALLBACK has opened the lowest-numbered free
+    -- workspace no rule binds to another monitor, and the panel, coming on
+    -- while FALLBACK still holds that one, the next. FALLBACK leaves last and
+    -- hands the panel its workspaces and the focus; this then switches the
+    -- panel to `last` (or FIRST), created there if it is gone. Only on
+    -- FALLBACK's leaving, so not at a docked login (the panel on alone before
+    -- the externals arrive).
+    local function land(monitor)
+        if monitor.name ~= FALLBACK then
+            return
+        end
+        local monitors = hl.get_monitors({ all = true })
+        local panel = panelOn(monitors, internal)
+        if not (panel and M.wanted(monitors, internal)) then
+            return
+        end
+        local target = last or FIRST
+        local active = panel.active_workspace
+        if not (active and active.id == target) then
+            show(target)
+        end
+    end
+
     sync()
     hl.on("monitor.added", sync)
     hl.on("monitor.removed", sync)
+    hl.on("monitor.removed", land)
+    -- workspace.active fires on a dispatcher's switch (and a gap Hyprland
+    -- plugs), not on the workspaces it restores at a hotplug. Not
+    -- monitor.focused: a monitor removed moves the focus to the next one
+    -- first, so focus cannot tell which external the user was on when both
+    -- go at once.
+    hl.on("workspace.active", function(workspace)
+        local monitor = workspace.monitor
+        local id = workspace.id
+        if monitor and monitor.name ~= internal and id and id >= FIRST and id <= LAST then
+            last = id
+        end
+    end)
 end
 
 return M

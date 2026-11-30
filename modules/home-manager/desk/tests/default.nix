@@ -270,8 +270,9 @@ pkgs.lib.fix (self: {
   '';
 
   # The built-in panel's handler (hypr/internal.lua) under the Lua Hyprland
-  # embeds, against a model of Hyprland's monitor events: hotplug and reload
-  # cases, the rule changes it makes and the monitors left on.
+  # embeds, against a model of Hyprland's monitor and workspace handling:
+  # hotplug and reload cases, the rule changes it makes, the monitors left on
+  # and the workspaces they show.
   hypr-internal = pkgs.runCommand "hypr-internal-tests" { } ''
     ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/internal.lua} ${../user/hypr}
     touch $out
