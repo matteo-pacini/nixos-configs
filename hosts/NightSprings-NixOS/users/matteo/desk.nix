@@ -77,6 +77,10 @@
       product = "0610";
       port = "5-1";
     };
+    # With HPD held high the display firmware can drop a monitor while it is
+    # switched away, and nothing connects it again until its Type-C controller
+    # is rebound (README.md, "Held hot-plug").
+    kvm.typecReprobe = true;
 
     # The battery item and the power panel; the built-in panel runs at 60 Hz
     # in Efficient on battery.
