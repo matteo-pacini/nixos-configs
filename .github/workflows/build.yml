@@ -39,6 +39,16 @@ jobs:
             os: macos-latest
             system_attr: darwinConfigurations
             build_attr: config.system.build.toplevel
+          - host: NightSprings
+            platform: aarch64-darwin
+            os: macos-latest
+            system_attr: darwinConfigurations
+            build_attr: config.system.build.toplevel
+          - host: NightSprings-NixOS
+            platform: aarch64-linux
+            os: ubuntu-24.04-arm
+            system_attr: nixosConfigurations
+            build_attr: config.system.build.toplevel
 
     steps:
       - name: Checkout
@@ -70,6 +80,8 @@ jobs:
             sandbox = ${{ runner.os == 'Linux' && 'true' || 'relaxed' }}
             sandbox-fallback = false
             ${{ runner.os == 'Linux' && 'build-dir = /nix/build' || '' }}
+            ${{ matrix.platform == 'aarch64-linux' && 'extra-substituters = https://aurorasilicon.org/nixos-aurora/cache' || '' }}
+            ${{ matrix.platform == 'aarch64-linux' && 'extra-trusted-public-keys = aurora-nixos-1:ZxmPNEWsrzgXai+W+dlTE8cachb1xaatfXKK8X8go14=' || '' }}
 
       # Nexus's Caddy answers the cache only to the LAN, the tailnet and
       # Italian or UK addresses, so runners join the tailnet as ephemeral
@@ -119,6 +131,26 @@ jobs:
               "${ATTIC_CACHE_URL%/}/main/$hash.narinfo" \
               || { echo "::error::$path is not in attic, run xcode-fetch"; exit 1; }
           done
+
+      # Aurora's cache is GitHub Pages and answers a burst of narinfo lookups
+      # with HTTP 429, which Nix counts as a miss, so --fallback below would
+      # compile the kernel and Mesa. Fetch the heavy Aurora outputs on their
+      # own first, with local builds forbidden: a 429 then fails and retries
+      # instead of compiling.
+      - uses: nick-fields/retry@v4
+        name: Fetch Aurora's prebuilt outputs
+        if: ${{ matrix.platform == 'aarch64-linux' }}
+        with:
+          timeout_minutes: 30
+          max_attempts: 4
+          retry_wait_seconds: 120
+          retry_on: error
+          command: |
+            c=".#nixosConfigurations.${{ matrix.host }}"
+            nix build --no-link --max-jobs 0 \
+              "$c.config.boot.kernelPackages.kernel" \
+              "$c.config.hardware.graphics.package" \
+              "$c.pkgs.firefox-unwrapped"
 
       - name: Build system
         run: |

@@ -35,8 +35,10 @@ jobs:
           - host: WorkLaptop
             os: macos-latest
             system_attr: darwinConfigurations
-          # aarch64-linux, evaluated here without an aarch64 builder; not in
-          # pr-build below, as nothing in CI builds it.
+          - host: NightSprings
+            os: macos-latest
+            system_attr: darwinConfigurations
+          # aarch64-linux; evaluating it needs no aarch64 builder.
           - host: NightSprings-NixOS
             os: ubuntu-latest
             system_attr: nixosConfigurations
@@ -128,6 +130,16 @@ jobs:
             os: macos-latest
             system_attr: darwinConfigurations
             build_attr: config.system.build.toplevel
+          - host: NightSprings
+            platform: aarch64-darwin
+            os: macos-latest
+            system_attr: darwinConfigurations
+            build_attr: config.system.build.toplevel
+          - host: NightSprings-NixOS
+            platform: aarch64-linux
+            os: ubuntu-24.04-arm
+            system_attr: nixosConfigurations
+            build_attr: config.system.build.toplevel
 
     steps:
       - name: Checkout
@@ -157,6 +169,8 @@ jobs:
             sandbox = ${{ runner.os == 'Linux' && 'true' || 'relaxed' }}
             sandbox-fallback = false
             ${{ runner.os == 'Linux' && 'build-dir = /nix/build' || '' }}
+            ${{ matrix.platform == 'aarch64-linux' && 'extra-substituters = https://aurorasilicon.org/nixos-aurora/cache' || '' }}
+            ${{ matrix.platform == 'aarch64-linux' && 'extra-trusted-public-keys = aurora-nixos-1:ZxmPNEWsrzgXai+W+dlTE8cachb1xaatfXKK8X8go14=' || '' }}
 
       # Nexus's Caddy answers the cache only to the LAN, the tailnet and
       # Italian or UK addresses, so runners join the tailnet as ephemeral
@@ -207,13 +221,40 @@ jobs:
               || { echo "::error::$path is not in attic, run xcode-fetch"; exit 1; }
           done
 
+      # Aurora's cache is GitHub Pages and answers a burst of narinfo lookups
+      # with HTTP 429, which Nix counts as a miss, so --fallback below would
+      # compile the kernel and Mesa. Fetch the heavy Aurora outputs on their
+      # own first, with local builds forbidden: a 429 then fails and retries
+      # instead of compiling.
+      - uses: nick-fields/retry@v4
+        name: Fetch Aurora's prebuilt outputs
+        if: ${{ matrix.platform == 'aarch64-linux' }}
+        with:
+          timeout_minutes: 30
+          max_attempts: 4
+          retry_wait_seconds: 120
+          retry_on: error
+          command: |
+            c=".#nixosConfigurations.${{ matrix.host }}"
+            nix build --no-link --max-jobs 0 \
+              "$c.config.boot.kernelPackages.kernel" \
+              "$c.config.hardware.graphics.package" \
+              "$c.pkgs.firefox-unwrapped"
+
       # The PR's own base, so a PR stacked on another diffs against that one.
       - name: Build base configuration
+        id: base
         env:
           BASE_REPO: ${{ github.repository }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          nix build "github:$BASE_REPO/$BASE_SHA#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --out-link ./old-result --fallback
+          base="github:$BASE_REPO/$BASE_SHA"
+          # A PR that adds a configuration has no base build to diff against.
+          exists=$(nix eval "$base#${{ matrix.system_attr }}" --apply 'c: c ? "${{ matrix.host }}"')
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+          if [ "$exists" = true ]; then
+            nix build "$base#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --out-link ./old-result --fallback
+          fi
 
       - name: Build new configuration
         run: |
@@ -221,7 +262,11 @@ jobs:
 
       - name: Compare configurations
         run: |
-          nix run --inputs-from . nixpkgs#dix -- --color=never diff ./old-result ./result > diff.txt
+          if [ "${{ steps.base.outputs.exists }}" = true ]; then
+            nix run --inputs-from . nixpkgs#dix -- --color=never diff ./old-result ./result > diff.txt
+          else
+            echo "New configuration: the base has no ${{ matrix.system_attr }}.${{ matrix.host }}." > diff.txt
+          fi
           {
             echo "## Diff"
             echo '```'
@@ -271,12 +316,12 @@ jobs:
 
       - name: Assemble comment
         env:
-          HOSTS: BrightFalls Nexus CauldronLake WorkLaptop
+          HOSTS: BrightFalls Nexus CauldronLake WorkLaptop NightSprings NightSprings-NixOS
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # GitHub caps a comment at 65536 characters. Four hosts at this
+          # GitHub caps a comment at 65536 characters. Six hosts at this
           # many bytes each, plus markup, stay under it.
-          budget=12000
+          budget=10000
           missing=()
           {
             echo '<!-- pr-build-diff -->'
