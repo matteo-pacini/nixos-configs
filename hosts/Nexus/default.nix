@@ -30,14 +30,19 @@
 
   custom.nix-core = {
     enable = true;
+    nightspringsBuilder = {
+      enable = true;
+      sshKey = "/home/matteo/.ssh/mesh";
+    };
+    nightspringsNixosBuilder = {
+      enable = true;
+      sshKey = "/home/matteo/.ssh/mesh";
+    };
     trustedUsers = [
       "root"
       "matteo"
     ];
-    extraPlatforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
+    extraPlatforms = [ "x86_64-linux" ];
   };
 
   boot.loader.grub = {
