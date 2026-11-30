@@ -12,13 +12,16 @@ Host-to-host SSH is authorized by an OpenSSH **user certificate authority**, not
 
 | Source | May reach |
 |---|---|
-| Nexus | BrightFalls, NightSprings, CauldronLake |
-| BrightFalls | Nexus, NightSprings, CauldronLake |
+| Nexus | BrightFalls, NightSprings, NightSprings-NixOS, CauldronLake |
+| BrightFalls | Nexus, NightSprings, NightSprings-NixOS, CauldronLake |
 | NightSprings | Nexus, BrightFalls, CauldronLake |
-| CauldronLake | Nexus, BrightFalls, NightSprings |
-| WorkLaptop | Nexus, BrightFalls, NightSprings, CauldronLake |
+| NightSprings-NixOS | Nexus, BrightFalls, CauldronLake |
+| CauldronLake | Nexus, BrightFalls, NightSprings, NightSprings-NixOS |
+| WorkLaptop | Nexus, BrightFalls, NightSprings, NightSprings-NixOS, CauldronLake |
 
-Aliases: `nexus`, `brightfalls`, `nightsprings` and `cauldronlake`. They try Tailscale first: a `Match ... exec` block probes the Tailscale name on the sshd port (`nc -z`, 2 s timeout), and if that fails the alias falls back to the LAN name. Hosts marked `lanOnly` in `lib/ssh-mesh.nix` (WorkLaptop, which has no Tailscale) skip the probe and always use the LAN. A destination with no `tailscale` name gets no probe either: its alias is LAN only, so it is reachable only from home. The remote builders use Tailscale only. Each source host gets only the aliases it may use.
+NightSprings and NightSprings-NixOS are the same Mac booted into macOS or Aurora NixOS: two mesh hosts, each with its own host key, principal and names, so whichever OS is up is pinned and reachable.
+
+Aliases: `nexus`, `brightfalls`, `nightsprings`, `nightsprings-nixos` and `cauldronlake`. They try Tailscale first: a `Match ... exec` block probes the Tailscale name on the sshd port (`nc -z`, 2 s timeout), and if that fails the alias falls back to the LAN name. Hosts marked `lanOnly` in `lib/ssh-mesh.nix` (WorkLaptop, which has no Tailscale) skip the probe and always use the LAN. A destination with no `tailscale` name gets no probe either: its alias is LAN only, so it is reachable only from home. The remote builders (Nexus for x86_64-linux, NightSprings for aarch64-darwin, NightSprings-NixOS for aarch64-linux) get no probe: each uses the Tailscale name, or the LAN name from a `lanOnly` host. Each source host gets only the aliases it may use.
 
 WorkLaptop is a source only. Its work MDM (Kandji) runs a "Disable Remote Login" check every ~15 minutes that disables `com.openssh.sshd`, so nothing in the mesh logs into it.
 
@@ -100,7 +103,7 @@ Every destination loads a key revocation list (`RevokedKeys`), built from `revok
 
 1. Add the principal to `revokedKeyIds`, e.g. `revokedKeyIds = [ "worklaptop" ];`.
 2. Rebuild **Nexus first**. Its sshd then refuses the device's renewal logins as `sshca`, as well as normal logins.
-3. Rebuild every other destination (BrightFalls, NightSprings). The KRL only protects hosts that have been rebuilt with it.
+3. Rebuild every other destination (BrightFalls, NightSprings, NightSprings-NixOS). The KRL only protects hosts that have been rebuilt with it.
 4. Also do the "Removing a host" steps, so the signer stops issuing certs for it.
 
 Check that a cert is refused (NixOS hosts): `ssh-keygen -Q -f $(grep -oP 'RevokedKeys \K\S+' /etc/ssh/sshd_config) <cert>` prints `REVOKED`. sshd logs `revoked by file` when it rejects one.

@@ -40,7 +40,10 @@ in
       };
     };
     nexusBuilder.enable = lib.mkEnableOption ''
-      Nexus as a remote builder over the SSH mesh, for x86_64-linux and
+      Nexus as a remote builder over the SSH mesh, for x86_64-linux builds,
+      using the primary user's ~/.ssh/mesh key'';
+    nightspringsNixosBuilder.enable = lib.mkEnableOption ''
+      NightSprings-NixOS as a remote builder over the SSH mesh, for
       aarch64-linux builds, using the primary user's ~/.ssh/mesh key'';
   };
 
@@ -97,6 +100,16 @@ in
       (lib.mkIf cfg.nexusBuilder.enable {
         nix.buildMachines = [
           (import ../shared/nexus-builder.nix {
+            sshKey = "${config.system.primaryUserHome}/.ssh/mesh";
+            lanOnly = (import ../../lib/ssh-mesh.nix).hosts.${config.custom.sshMesh.host}.lanOnly or false;
+          })
+        ];
+        nix.distributedBuilds = true;
+        nix.settings.builders-use-substitutes = true;
+      })
+      (lib.mkIf cfg.nightspringsNixosBuilder.enable {
+        nix.buildMachines = [
+          (import ../shared/nightsprings-nixos-builder.nix {
             sshKey = "${config.system.primaryUserHome}/.ssh/mesh";
             lanOnly = (import ../../lib/ssh-mesh.nix).hosts.${config.custom.sshMesh.host}.lanOnly or false;
           })

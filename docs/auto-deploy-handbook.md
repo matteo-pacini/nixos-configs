@@ -5,15 +5,16 @@ Merges to `master` reach the machines without anyone running `nixos-rebuild` or 
 ## How it works
 
 ```
-PR merged ─► master ─► build.yml builds all 5 configs, pushes closures to attic
+PR merged ─► master ─► build.yml builds all 6 configs, pushes closures to attic
                                  │ all green
                                  ▼
                         deploy job: git push $GITHUB_SHA → refs/heads/deploy
                                  │
-       ┌───────────────┬─────────┴─────┬───────────────┬───────────────┐
-       ▼               ▼               ▼               ▼               ▼
-     Nexus      BrightFalls    NightSprings   CauldronLake     WorkLaptop   (each runs comin)
+       ┌───────────────┬─────────┴─────┬───────────────┬───────────────┬───────────────┐
+       ▼               ▼               ▼               ▼               ▼               ▼
+     Nexus      BrightFalls    NightSprings   CauldronLake     WorkLaptop   NightSprings-NixOS   (each runs comin)
    poll every 60 s, evaluate own config, substitute from attic, activate
+   (NightSprings-NixOS does not poll: it fetches only on `comin fetch`, below)
 ```
 
 - Hosts track the **`deploy`** branch, never `master`. `deploy` only moves after every matrix entry in `.github/workflows/build.yml` is green, so a host only deploys a commit whose closure is already in attic. A failed build anywhere holds back every host.
@@ -29,6 +30,9 @@ PR merged ─► master ─► build.yml builds all 5 configs, pushes closures t
 | NightSprings | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
 | CauldronLake | `boot` | no | Next reboot. A merge made while it is off or asleep is staged once it is back online. | Desktop: reboot required |
 | WorkLaptop | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
+| NightSprings-NixOS | `boot` | yes | Only after `comin fetch` on the host (`poll = false`, below), then as the mode says | None |
+
+NightSprings-NixOS is in `build.yml` (built on an `ubuntu-24.04-arm` runner), so attic holds its closure at a `deploy` commit: after a fetch its comin substitutes it from attic instead of building on the Mac.
 
 Deploys send no messages: the herdr Deploy panel shows each host's state (held, staged, reboot pending, failed). Elsewhere, `comin status` on the host.
 
@@ -50,6 +54,10 @@ If the new system changes a switch-inhibitor, comin stages it for boot instead o
 The mode (`/var/lib/comin-deploy/mode`, writable by `wheel` / `admin`) decides what happens without anyone: `manual` (the default, also when the file is missing) waits; `boot` and `switch` are released that way by `comin-deploy auto`, which a timer (systemd on NixOS, launchd on Darwin, log in `/var/log/comin-deploy.log`) runs every minute. In every mode, `auto` also releases a held system that equals the staged one: comin holds commits that leave a host alone, and the same commit again after a restart. No sudo is needed: comin's socket is world-writable and the root daemon does the activation.
 
 The herdr Deploy panel shows a held host as **pending**. Right-click its row for Switch now (asks first), Schedule for next boot (both hidden while comin is busy or suspended), Check diff (`dix diff` of `/run/current-system` against the newest system comin has for the host, held, built or staged; any enrolled host) and the three modes. A host with a boot deployment that is not running yet also gets Switch now. After a live switch that changed the kernel, the row shows **Reboot (kernel)**.
+
+### Fetching by hand
+
+With `custom.autoDeploy.poll = false` (NixOS only), comin never polls: it fetches, evaluates and builds only when someone runs `comin fetch` on the host (no sudo; it talks to comin's socket). Nothing happens at boot or when comin restarts. With `confirm` the built system is then held as above, for `comin-deploy` or the panel to release.
 
 
 `boot` means services, secrets (agenix decrypts at activation) and Home Manager changes all wait for the reboot. Kernel, NVIDIA module and userspace driver always change together, which is why Linux hosts use it.

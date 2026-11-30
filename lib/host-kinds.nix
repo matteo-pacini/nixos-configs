@@ -18,6 +18,10 @@
     device = "laptop";
     darwin = true;
   };
+  "NightSprings-NixOS" = {
+    device = "laptop";
+    darwin = false;
+  };
   WorkLaptop = {
     device = "laptop";
     darwin = true;

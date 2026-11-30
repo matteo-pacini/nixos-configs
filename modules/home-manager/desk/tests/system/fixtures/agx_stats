@@ -1,0 +1,11 @@
+busy_ns 7000000000
+jobs 120000
+pstate 3
+power_mw 4250
+util1 61
+util2 60
+util3 0
+util4 61
+temperature_raw 9000
+temperature_scale 3
+requested_frequency_hz 1296000000

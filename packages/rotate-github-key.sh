@@ -15,7 +15,7 @@ Rotates this host's GitHub SSH key (~/.ssh/github):
 
 Options:
   --dry-run   run read-only checks, print mutating commands instead of running them
-  --host      override host detection (BrightFalls|Nexus|NightSprings|WorkLaptop)
+  --host      override host detection (BrightFalls|Nexus|NightSprings|NightSprings-NixOS|WorkLaptop)
 
 Requires a gh token with admin:public_key (plus admin:ssh_signing_key on
 signing hosts):
@@ -67,6 +67,10 @@ case "${name,,}" in
     FLAKE_HOST=NightSprings
     NIXFILE="hosts/NightSprings/users/matteo/git.nix"
     ;;
+  nightsprings-nixos)
+    FLAKE_HOST=NightSprings-NixOS
+    NIXFILE="hosts/NightSprings-NixOS/users/matteo/git.nix"
+    ;;
   worklaptop)
     FLAKE_HOST=WorkLaptop
     NIXFILE="hosts/WorkLaptop/users/matteo.pacini/git.nix"
@@ -77,10 +81,10 @@ case "${name,,}" in
     ;;
   *)
     if [ -n "$HOST_OVERRIDE" ]; then
-      echo "unknown --host '$name' — valid values: BrightFalls | Nexus | NightSprings | WorkLaptop" >&2
+      echo "unknown --host '$name' — valid values: BrightFalls | Nexus | NightSprings | NightSprings-NixOS | WorkLaptop" >&2
     else
       echo "hostname '$name' (detected via uname -n) does not match a known host" >&2
-      echo "recover with: rotate-github-key --host <BrightFalls|Nexus|NightSprings|WorkLaptop>" >&2
+      echo "recover with: rotate-github-key --host <BrightFalls|Nexus|NightSprings|NightSprings-NixOS|WorkLaptop>" >&2
     fi
     exit 1
     ;;

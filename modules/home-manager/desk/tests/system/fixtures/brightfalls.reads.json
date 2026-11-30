@@ -1,0 +1,1272 @@
+{
+ "script": "for h in /sys/class/hwmon/hwmon*; do printf 'hwmon %s %s %s\\n' \"$h\" \"$(cat \"$h/name\")\" \"$(readlink -f \"$h/device\")\"; done\nfor g in /sys/bus/pci/drivers/amdgpu/*:*; do printf 'gpu %s %s\\n' \"$(readlink -f \"$g\")\" \"$(od -An -tu1 -j2 -N1 \"$g/gpu_metrics\" 2>/dev/null | tr -d ' ')\"; done\nfor c in /sys/class/drm/card*-*; do printf 'conn %s\\n' \"$(readlink -f \"$c\")\"; done\nfor b in /sys/block/nvme*; do printf 'block %s\\n' \"$(readlink -f \"$b\")\"; done\nfor f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do printf 'freq %s\\n' \"$f\"; done",
+ "df": [
+  "/",
+  "/home",
+  "/mnt/games"
+ ],
+ "egpu": [
+  {
+   "key": "cpuTemp",
+   "file": "/sys/class/hwmon/hwmon1/temp1_input",
+   "min": 0,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "egpuJuncHw",
+   "file": "/sys/class/hwmon/hwmon5/temp2_input",
+   "min": 0,
+   "max": 0,
+   "rate": "fast",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "egpuStatus",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/power/runtime_status",
+   "min": 0,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "egpuCrit1",
+   "file": "/sys/class/hwmon/hwmon5/temp1_crit",
+   "min": 0,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "egpuCrit2",
+   "file": "/sys/class/hwmon/hwmon5/temp2_crit",
+   "min": 0,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "egpuCrit3",
+   "file": "/sys/class/hwmon/hwmon5/temp3_crit",
+   "min": 0,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "egpuMetrics",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/gpu_metrics",
+   "min": 1,
+   "max": 2,
+   "rate": "fast",
+   "bin": true,
+   "egpu": true
+  },
+  {
+   "key": "egpuVram",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/mem_info_vram_used",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "egpuVramTotal",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/mem_info_vram_total",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "egpuPwm",
+   "file": "/sys/class/hwmon/hwmon5/pwm1",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "egpuPwmEnable",
+   "file": "/sys/class/hwmon/hwmon5/pwm1_enable",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "egpuCap",
+   "file": "/sys/class/hwmon/hwmon5/power1_cap",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "egpuDevice",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/device",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "egpuRevision",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/revision",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "egpuDpmPcie",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/pp_dpm_pcie",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": true
+  },
+  {
+   "key": "linkSpeed",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/current_link_speed",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "linkWidth",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/current_link_width",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "linkMaxSpeed",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/max_link_speed",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "linkMaxWidth",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/max_link_width",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "aerHop_correctable",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/aer_dev_correctable",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "aerHop_nonfatal",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/aer_dev_nonfatal",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "aerHop_fatal",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/aer_dev_fatal",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "aerGpu_correctable",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/aer_dev_correctable",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "aerGpu_nonfatal",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/aer_dev_nonfatal",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "aerGpu_fatal",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/aer_dev_fatal",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "econn0",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/drm/card0/card0-DP-1/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "econnOn0",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/drm/card0/card0-DP-1/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "econn1",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/drm/card0/card0-DP-2/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "econnOn1",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/drm/card0/card0-DP-2/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "econn2",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/drm/card0/card0-HDMI-A-1/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "econnOn2",
+   "file": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0/drm/card0/card0-HDMI-A-1/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuMetrics",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/gpu_metrics",
+   "min": 1,
+   "max": 2,
+   "rate": "fast",
+   "bin": true,
+   "egpu": false
+  },
+  {
+   "key": "igpuBusy",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/gpu_busy_percent",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuVram",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/mem_info_vram_used",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuVramTotal",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/mem_info_vram_total",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuPower",
+   "file": "/sys/class/hwmon/hwmon4/power1_average",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuFreq",
+   "file": "/sys/class/hwmon/hwmon4/freq1_input",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuVolt",
+   "file": "/sys/class/hwmon/hwmon4/in0_input",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuVoltNb",
+   "file": "/sys/class/hwmon/hwmon4/in1_input",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconn0",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-3/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconnOn0",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-3/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconn1",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-4/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconnOn1",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-4/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconn2",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-eDP-1/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconnOn2",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-eDP-1/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconn3",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-HDMI-A-2/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconnOn3",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-HDMI-A-2/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimm0",
+   "file": "/sys/class/hwmon/hwmon3/temp1_input",
+   "min": 1,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimmMax0",
+   "file": "/sys/class/hwmon/hwmon3/temp1_max",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimmCrit0",
+   "file": "/sys/class/hwmon/hwmon3/temp1_crit",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimm1",
+   "file": "/sys/class/hwmon/hwmon2/temp1_input",
+   "min": 1,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimmMax1",
+   "file": "/sys/class/hwmon/hwmon2/temp1_max",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimmCrit1",
+   "file": "/sys/class/hwmon/hwmon2/temp1_crit",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "nvmeTemp",
+   "file": "/sys/class/hwmon/hwmon0/temp1_input",
+   "min": 1,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "nvmeMax",
+   "file": "/sys/class/hwmon/hwmon0/temp1_max",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "block",
+   "file": "/sys/devices/pci0000:00/0000:00:02.4/0000:03:00.0/nvme/nvme0/nvme0n1/stat",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "blockSize",
+   "file": "/sys/devices/pci0000:00/0000:00:02.4/0000:03:00.0/nvme/nvme0/nvme0n1/size",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq0",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq1",
+   "file": "/sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq2",
+   "file": "/sys/devices/system/cpu/cpu2/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq3",
+   "file": "/sys/devices/system/cpu/cpu3/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq4",
+   "file": "/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq5",
+   "file": "/sys/devices/system/cpu/cpu5/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq6",
+   "file": "/sys/devices/system/cpu/cpu6/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq7",
+   "file": "/sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq8",
+   "file": "/sys/devices/system/cpu/cpu8/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq9",
+   "file": "/sys/devices/system/cpu/cpu9/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq10",
+   "file": "/sys/devices/system/cpu/cpu10/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq11",
+   "file": "/sys/devices/system/cpu/cpu11/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq12",
+   "file": "/sys/devices/system/cpu/cpu12/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq13",
+   "file": "/sys/devices/system/cpu/cpu13/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq14",
+   "file": "/sys/devices/system/cpu/cpu14/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq15",
+   "file": "/sys/devices/system/cpu/cpu15/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "cpuinfoMax",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "scalingMax",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "governor",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "epp",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "cpuinfo",
+   "file": "/proc/cpuinfo",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "procStat",
+   "file": "/proc/stat",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "meminfo",
+   "file": "/proc/meminfo",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "loadavg",
+   "file": "/proc/loadavg",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "netdev",
+   "file": "/proc/net/dev",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "route",
+   "file": "/proc/net/route",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "locked",
+   "file": "@locked@",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "lact",
+   "file": "/etc/lact/config.yaml",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  }
+ ],
+ "noEgpu": [
+  {
+   "key": "cpuTemp",
+   "file": "/sys/class/hwmon/hwmon1/temp1_input",
+   "min": 0,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuMetrics",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/gpu_metrics",
+   "min": 1,
+   "max": 2,
+   "rate": "fast",
+   "bin": true,
+   "egpu": false
+  },
+  {
+   "key": "igpuBusy",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/gpu_busy_percent",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuVram",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/mem_info_vram_used",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuVramTotal",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/mem_info_vram_total",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuPower",
+   "file": "/sys/class/hwmon/hwmon4/power1_average",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuFreq",
+   "file": "/sys/class/hwmon/hwmon4/freq1_input",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuVolt",
+   "file": "/sys/class/hwmon/hwmon4/in0_input",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "igpuVoltNb",
+   "file": "/sys/class/hwmon/hwmon4/in1_input",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconn0",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-3/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconnOn0",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-3/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconn1",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-4/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconnOn1",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-4/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconn2",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-eDP-1/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconnOn2",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-eDP-1/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconn3",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-HDMI-A-2/status",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "iconnOn3",
+   "file": "/sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-HDMI-A-2/enabled",
+   "min": 2,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimm0",
+   "file": "/sys/class/hwmon/hwmon3/temp1_input",
+   "min": 1,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimmMax0",
+   "file": "/sys/class/hwmon/hwmon3/temp1_max",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimmCrit0",
+   "file": "/sys/class/hwmon/hwmon3/temp1_crit",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimm1",
+   "file": "/sys/class/hwmon/hwmon2/temp1_input",
+   "min": 1,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimmMax1",
+   "file": "/sys/class/hwmon/hwmon2/temp1_max",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "dimmCrit1",
+   "file": "/sys/class/hwmon/hwmon2/temp1_crit",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "nvmeTemp",
+   "file": "/sys/class/hwmon/hwmon0/temp1_input",
+   "min": 1,
+   "max": 2,
+   "rate": "slow",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "nvmeMax",
+   "file": "/sys/class/hwmon/hwmon0/temp1_max",
+   "min": 1,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "block",
+   "file": "/sys/devices/pci0000:00/0000:00:02.4/0000:03:00.0/nvme/nvme0/nvme0n1/stat",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "blockSize",
+   "file": "/sys/devices/pci0000:00/0000:00:02.4/0000:03:00.0/nvme/nvme0/nvme0n1/size",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq0",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq1",
+   "file": "/sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq2",
+   "file": "/sys/devices/system/cpu/cpu2/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq3",
+   "file": "/sys/devices/system/cpu/cpu3/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq4",
+   "file": "/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq5",
+   "file": "/sys/devices/system/cpu/cpu5/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq6",
+   "file": "/sys/devices/system/cpu/cpu6/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq7",
+   "file": "/sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq8",
+   "file": "/sys/devices/system/cpu/cpu8/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq9",
+   "file": "/sys/devices/system/cpu/cpu9/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq10",
+   "file": "/sys/devices/system/cpu/cpu10/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq11",
+   "file": "/sys/devices/system/cpu/cpu11/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq12",
+   "file": "/sys/devices/system/cpu/cpu12/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq13",
+   "file": "/sys/devices/system/cpu/cpu13/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq14",
+   "file": "/sys/devices/system/cpu/cpu14/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "freq15",
+   "file": "/sys/devices/system/cpu/cpu15/cpufreq/scaling_cur_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "cpuinfoMax",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "scalingMax",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "governor",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "epp",
+   "file": "/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "cpuinfo",
+   "file": "/proc/cpuinfo",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "procStat",
+   "file": "/proc/stat",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "meminfo",
+   "file": "/proc/meminfo",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "loadavg",
+   "file": "/proc/loadavg",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "netdev",
+   "file": "/proc/net/dev",
+   "min": 2,
+   "max": 2,
+   "rate": "fast",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "route",
+   "file": "/proc/net/route",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "locked",
+   "file": "@locked@",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  },
+  {
+   "key": "lact",
+   "file": "/etc/lact/config.yaml",
+   "min": 2,
+   "max": 2,
+   "rate": "once",
+   "bin": false,
+   "egpu": false
+  }
+ ]
+}

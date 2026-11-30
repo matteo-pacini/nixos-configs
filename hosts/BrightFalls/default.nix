@@ -7,7 +7,6 @@
   imports = [
     ./networking.nix
     ./users.nix
-    ./desktop.nix
     ./desktop-hyprland.nix
     ./audio
     ./services.nix
@@ -29,6 +28,10 @@
       sshKey = "/home/matteo/.ssh/mesh";
     };
     nightspringsBuilder = {
+      enable = true;
+      sshKey = "/home/matteo/.ssh/mesh";
+    };
+    nightspringsNixosBuilder = {
       enable = true;
       sshKey = "/home/matteo/.ssh/mesh";
     };

@@ -6,13 +6,12 @@
 }:
 {
   imports = [
-    ./desktop.nix
     ./git.nix
     ./zsh.nix
     ./browser.nix
     ./services.nix
     ./gaming.nix
-    ./hyprland
+    ./desk.nix
   ];
 
   home.username = "matteo";

@@ -37,6 +37,11 @@ on:
         required: false
         type: boolean
         default: false
+      NightSprings-NixOS:
+        description: "Build for NightSprings-NixOS (Aurora)"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -62,7 +67,8 @@ jobs:
             {"host":"Nexus","platform":"x86_64-linux","os":"ubuntu-24.04","system_attr":"nixosConfigurations"},
             {"host":"CauldronLake","platform":"x86_64-linux","os":"ubuntu-24.04","system_attr":"nixosConfigurations"},
             {"host":"WorkLaptop","platform":"aarch64-darwin","os":"macos-latest","system_attr":"darwinConfigurations"},
-            {"host":"NightSprings","platform":"aarch64-darwin","os":"macos-latest","system_attr":"darwinConfigurations"}
+            {"host":"NightSprings","platform":"aarch64-darwin","os":"macos-latest","system_attr":"darwinConfigurations"},
+            {"host":"NightSprings-NixOS","platform":"aarch64-linux","os":"ubuntu-24.04-arm","system_attr":"nixosConfigurations"}
           ]'
 
           selected='[]'
@@ -111,6 +117,8 @@ jobs:
             sandbox = ${{ runner.os == 'Linux' && 'true' || 'relaxed' }}
             sandbox-fallback = false
             ${{ runner.os == 'Linux' && 'build-dir = /nix/build' || '' }}
+            ${{ matrix.platform == 'aarch64-linux' && 'extra-substituters = https://aurorasilicon.org/nixos-aurora/cache' || '' }}
+            ${{ matrix.platform == 'aarch64-linux' && 'extra-trusted-public-keys = aurora-nixos-1:ZxmPNEWsrzgXai+W+dlTE8cachb1xaatfXKK8X8go14=' || '' }}
 
       - name: Evaluate package
         run: |

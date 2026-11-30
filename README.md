@@ -16,14 +16,15 @@
 
 ## Overview
 
-Six build configurations (five hosts plus an installer ISO) across five physical machines. Linux hosts run NixOS on `linuxPackages_7_1`; Darwin hosts use nix-darwin with Homebrew taps pinned through `nix-homebrew`. Home Manager is shared across both. Secrets are managed with [agenix](https://github.com/ryantm/agenix) across all hosts.
+Seven build configurations (six hosts plus an installer ISO) across five physical machines. The x86_64 Linux hosts run NixOS on `linuxPackages_7_1`; NightSprings-NixOS runs [Aurora NixOS](https://github.com/aurora-silicon/nixos-aurora) on Apple silicon. Darwin hosts use nix-darwin with Homebrew taps pinned through `nix-homebrew`. Home Manager is shared across both. Secrets are managed with [agenix](https://github.com/ryantm/agenix) across all hosts.
 
 | Host | Platform | Role | User |
 |------|----------|------|------|
 | **BrightFalls** | `x86_64-linux` | Gaming desktop | `matteo` |
 | **Nexus** | `x86_64-linux` | Headless home server | `matteo` |
 | **CauldronLake** | `x86_64-linux` | Razer travel laptop | `debora` |
-| **NightSprings** | `aarch64-darwin` | MacBook Pro M1 Max | `matteo` |
+| **NightSprings** | `aarch64-darwin` | MacBook Pro M1 Max (macOS) | `matteo` |
+| **NightSprings-NixOS** | `aarch64-linux` | MacBook Pro M1 Max (Aurora NixOS) | `matteo` |
 | **WorkLaptop** | `aarch64-darwin` | MacBook Pro M4 | `matteo.pacini` |
 
 ## Quick Start
@@ -166,7 +167,6 @@ See the [Diskpool Handbook](docs/nexus/diskpool-handbook.md) for the full storag
 
 - Headless (no desktop)
 - Linux 7.1, legacy BIOS boot
-- aarch64 binfmt emulation for cross-compilation
 - smartd monitoring + dual-UPS [`apcupsd-multi`](modules/nixos/apcupsd-multi.nix)
 - Secrets managed with [agenix](https://github.com/ryantm/agenix)
 
@@ -174,7 +174,27 @@ See the [Diskpool Handbook](docs/nexus/diskpool-handbook.md) for the full storag
 
 ### NightSprings — MacBook Pro M1 Max
 
-Personal laptop. nix-darwin + nix-homebrew, declaratively managed Xcode versions (see [`docs/xcode-handbook.md`](docs/xcode-handbook.md)), Tailscale.
+Personal laptop, macOS side of the dual boot (the Aurora side is NightSprings-NixOS, below). nix-darwin + nix-homebrew, declaratively managed Xcode versions (see [`docs/xcode-handbook.md`](docs/xcode-handbook.md)), Tailscale.
+
+### NightSprings-NixOS — MacBook Pro M1 Max
+
+Personal laptop, dual-booting macOS and Aurora NixOS (`aarch64-linux`); this configuration is the Aurora side. The macOS side is `NightSprings` (above), with its own host key in the SSH mesh; each OS has its own names (`nightsprings` and `nightsprings-nixos`, `-ts` on Tailscale). It is built on Aurora's own nixpkgs pin, whose binary cache holds the kernel and Mesa, with Aurora's kernel, boot chain and GRUB. The same desk as BrightFalls (`custom.desk`: Hyprland under UWSM, greetd with autologin at the first login of a boot, the Quickshell shell; see [`modules/home-manager/desk/README.md`](modules/home-manager/desk/README.md)), with the audio, calendar and weather panels; its values are in `hosts/NightSprings-NixOS/desktop.nix` and `hosts/NightSprings-NixOS/users/matteo/desk.nix`. The lid stays closed with two external displays, and suspend is off. Tailscale, Mullvad (with systemd-resolved), printing, SSH mesh on port 1788. While it is up it is the aarch64-linux remote builder for BrightFalls, Nexus and WorkLaptop (`custom.nix-core.nightspringsNixosBuilder`), native on the M1 Max; it builds x86_64-linux on Nexus. When the Mac is off or in macOS, BrightFalls builds aarch64-linux itself under qemu binfmt (slow), aarch64-linux builds on Nexus and WorkLaptop fail, and macOS NightSprings has no aarch64-linux builder at all. With no SSH connect timeout set, a build can first wait out the TCP connect timeout to the unreachable builder. Built in CI, substituting from Aurora's binary cache; enrolled in auto-deploy without polling: comin fetches only on `comin fetch` (see [`docs/auto-deploy-handbook.md`](docs/auto-deploy-handbook.md)).
+
+#### The `kvm-raw` specialisation
+
+`hosts/NightSprings-NixOS/kvm-raw.nix`: this configuration with the desk's KVM handling off, for upstream evidence (aurora-silicon/linux#3703). Off: `kvm.hub` (no udev rule, no `desk-kvm@` or `desk-kvm-start`, no `kvm` in `host.lua`, so `kvm.lua` is never loaded) and `kvm.typecReprobe` (no `desk-typec-watch` or `desk-typec-reprobe`, no polkit rule). Everything else is the parent's. The label: `cat /run/current-system/nixos-version` reads `kvm-raw-…` (`nixos-version` the command does not show tags).
+
+- **Boot.** m1n1 Stage 2 hands to U-Boot, which starts GRUB (`EFI/BOOT/BOOTAA64.EFI`). GRUB lists it as `NixOS - (kvm-raw - <date> - kvm-raw-<version>)`, but its menu is hidden with a 1 s timeout: hold Shift or press Esc then, with the lid open (the boot screen is the built-in panel). With the lid closed: `sudo /nix/var/nix/profiles/system/specialisation/kvm-raw/bin/switch-to-configuration boot` makes it GRUB's default, and `sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot` undoes it.
+- **Live, no reboot,** with the KVM switched here:
+  ```bash
+  sudo /nix/var/nix/profiles/system/specialisation/kvm-raw/bin/switch-to-configuration test
+  systemctl --user stop 'desk-kvm@*'   # with the hub here its stop does nothing
+  rm -f "$XDG_RUNTIME_DIR"/desk-kvm-away "$XDG_RUNTIME_DIR"/desk-kvm-on
+  hyprctl reload && hyprctl eval 'assert(desk_kvm == nil)'   # ok: kvm.lua is gone
+  ```
+  Never `switch` from the specialisation: it would make it the boot default.
+- **Leave.** Reboot, or `sudo /nix/var/nix/profiles/system/bin/switch-to-configuration test` (not `/run/current-system`, which is now the specialisation), then `hyprctl reload` and `systemctl --user start desk-kvm-start`. A comin deploy or `nixos-rebuild switch` also leaves it.
+- **Evidence.** In the specialisation, as root, `echo 'file dcp.c +p' > /sys/kernel/debug/dynamic_debug/control`. With a stable link, switch the KVM away once and back, while `journalctl -kf` and `udevadm monitor -k` run and `grep . /sys/class/drm/card*-*/{status,enabled}` is read before, while away and after. Then the control: the same with the monitor's cable pulled and plugged back.
 
 ### WorkLaptop — MacBook Pro M4
 

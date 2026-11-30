@@ -1,0 +1,1 @@
+{"ok":true,"error":null,"warningLevel":"none","thresholdSupported":true,"endThreshold":80,"startThreshold":75,"cycles":182,"capacity":83.6,"energyFull":82.86,"energyFullDesign":99.11,"profiles":["power-saver","balanced","performance"],"onBattery":false,"percent":87,"state":"charging","timeToEmpty":0,"timeToFull":1500,"limited":false,"profile":"balanced"}

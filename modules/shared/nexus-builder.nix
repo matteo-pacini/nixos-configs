@@ -18,11 +18,8 @@ in
   hostName = "${if lanOnly then nexus.lan else nexus.tailscale}:${toString nexus.port}";
   sshUser = nexus.user;
   inherit sshKey;
-  # aarch64-linux runs under binfmt emulation (Nexus extraPlatforms).
-  systems = [
-    "x86_64-linux"
-    "aarch64-linux"
-  ];
+  # Native only: aarch64-linux goes to nightsprings-nixos-builder.nix.
+  systems = [ "x86_64-linux" ];
   # Each job gets Nexus's own `cores` (8), so 8 jobs use 64 of its 72
   # threads and leave ~15 GiB RAM per job, with headroom for its services.
   maxJobs = 8;
