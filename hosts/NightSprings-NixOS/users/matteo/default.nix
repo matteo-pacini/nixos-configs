@@ -5,6 +5,7 @@
     ./git.nix
     ./browser.nix
     ./desk.nix
+    ./gaming.nix
   ];
 
   home.username = "matteo";
