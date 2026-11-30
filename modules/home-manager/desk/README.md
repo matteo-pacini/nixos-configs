@@ -128,6 +128,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | Option | What it sets | BrightFalls | NightSprings-NixOS |
 |--------|--------------|-------------|--------------------|
 | `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` | eDP-1 (preferred mode, scale 2, `cm = "srgb"`), the ASUS and the Dell by `desc:`, the catch-all with `cm = "srgb"`; 1–5 and 6–10; `left.png` (eDP-1 and the ASUS), `right.png` |
+| `backlight` | The built-in panel's backlight, by its name under `/sys/class/backlight`: XF86MonBrightnessUp and XF86MonBrightnessDown (F2 and F1 on the MacBook) set it 5 % up and down with `brightnessctl -d <name>` (installed with it), held keys repeating, also while locked, on one cheat-sheet row in "Audio and media"; the [OSD](#osd) shows its level when it changes. The user needs write access to it (NightSprings-NixOS: brightnessctl's udev rule, `services.udev.packages` in `hosts/NightSprings-NixOS/desktop.nix`) or a logind session brightnessctl can reach. null: no brightness binds, no brightness OSD | null | `apple-panel-bl` |
 | `kvm.hub`, `monitors.*.kvm` | The USB hub (vendor, product, port) of the KVM switch the monitors marked `kvm` come through: off in Hyprland while it is gone ([KVM switch](#kvm-switch)); the system side's udev rule. null: nothing of this runs | null | the Genesys `05e3:0610` at `5-1`; the ASUS and the Dell |
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
@@ -153,6 +154,7 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
   `kvm` (the `kvm` monitors' outputs, only with `kvm.hub` set),
+  `backlight` (the device name, only with `backlight` set),
   `power = true` (only with `power.enable`),
   `screenshotKeys = true` (only when set),
   `naturalScroll = true` (only when set),
@@ -163,11 +165,11 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   Hyprland's `require` turns into an empty table and a config error): every
   monitor at its preferred mode, the binds every host has plus rescue's, no
   optional panel's binds, no gaming bind or rule, no Super+Ctrl+digit
-  screenshot bind, traditional scrolling on touchpads. Hyprland reads it at its next reload, never on its own.
+  screenshot bind, no brightness bind, traditional scrolling on touchpads. Hyprland reads it at its next reload, never on its own.
 - **`~/.local/share/desk/host.json`** is read by `quickshell/Host.qml`
   (singleton): `panels`, `workspaceMonitors` (keyed by each monitor's
   `output`: a connector name or `desc:…`), `internalOutput` (only when set),
-  `weatherConfig` (the weather secret's path, null while
+  `backlight` (only when set), `weatherConfig` (the weather secret's path, null while
   the panel is off), `power` (`{ low, critical, efficientRefresh }`, only
   with `power.enable`). Missing or unparsable: every optional panel off, no
   workspace bound. A switch that changes it
@@ -697,9 +699,24 @@ hidden under fullscreen.
 
 `Osd.qml`: a pill under the bar, centred on the focused monitor, for about a
 second after a change: output volume and mute, microphone mute, the default
-output changing (its name), Bluetooth turned on or off (or a failure to turn
+output changing (its name), the built-in panel's brightness on a host with
+`custom.desk.backlight`, Bluetooth turned on or off (or a failure to turn
 it on or off, or no adapter). It takes no input and
 does not show for the values present at startup. No IPC.
+
+Brightness has the volume's look: a sun glyph (outline, half, full by
+thirds) in place of the speaker, the same track and percentage. The
+backlight core signals a change with an inotify event on
+`/sys/class/backlight/<name>/actual_brightness` (no polling); the OSD then
+reads `brightness`, the level last set, against `max_brightness`, because
+`actual_brightness` is what the panel shows and can still be the old level,
+or partway through a fade, when the event comes. A level shows only when it
+differs from the last one read, and not within 1 s of the first read, so
+the level at startup and what boot services still set then do not show
+(`osd/backlight.js`, node-tested by `osd-brightness`). Any writer counts,
+the keys or another program; a level written again unchanged does not
+show. desk-nest has no backlight (it runs BrightFalls' `host.json`), so the
+brightness OSD is seen only on the host.
 
 ### Cheat sheet
 
@@ -2474,6 +2491,13 @@ config on GitHub's runners, cause not known.
   (typed and untyped), so that names with quotes, backslashes, newlines or
   the shape of a GVariant value reach the server unchanged. The reader is
   a transcription of glib's parser; the check does not run gdbus. Under 1 s.
+- `nix build .#checks.x86_64-linux.osd-brightness`: runs
+  `user/quickshell/osd/backlight.js` under node
+  (`tests/osd/test-backlight.js`) against sysfs texts: parsing, the level
+  against `max_brightness` (none without a usable one), the first read and
+  reads in the settle period taken in silently, a change shown, the same
+  level again not, an unreadable read ignored, the glyph by thirds. Under
+  1 s.
 - `nix build .#checks.x86_64-linux.power-panel`: runs
   `user/quickshell/power/power.js` under node
   (`tests/power-panel/test-power-panel.js`) against lines hand-written in

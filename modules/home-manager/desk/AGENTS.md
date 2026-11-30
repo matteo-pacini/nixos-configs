@@ -26,8 +26,8 @@ screen.
   secrets, PAM, and generates read-only data the shell shows. The
   wallpapers (`assets/wallpapers/` at the repo root) come from Nix too.
 - **Per-host values** (monitors, workspaces, wallpapers, which optional
-  panels run, the gaming, power-key and screenshot-key binds, rescue binds,
-  secrets) are `custom.desk` options, set by each host (BrightFalls:
+  panels run, the gaming, power-key, screenshot-key and brightness binds,
+  rescue binds, secrets) are `custom.desk` options, set by each host (BrightFalls:
   `hosts/BrightFalls/users/matteo/desk.nix`), and reach the shared trees
   through two generated files, `~/.local/share/desk/host.json` (QML,
   `Host.qml`) and `~/.local/share/desk/hypr/host.lua` (Lua). README: "Per-host
@@ -223,7 +223,7 @@ user as written.
 **Pure logic.** Decisions live in plain `.js` files that QML imports and node
 runs (see "Practices"). Run them with
 `nix shell nixpkgs#nodejs -c node <test.js> <library>`. Every check, what it
-covers and which run in CI: README, "Tests" (the 37 checks defined in
+covers and which run in CI: README, "Tests" (the 40 checks defined in
 `tests/default.nix`).
 One check: `nix build .#checks.x86_64-linux.<name>`; all but `hypr-config`:
 `nix build -L .#checks.x86_64-linux.brightfalls-tests`, which is what CI
@@ -374,7 +374,7 @@ Each was learned the hard way or is one mistake away.
   `user/hypr/bindings.lua`, so they appear on the cheat sheet. Check the key
   is free in `hyprctl binds` first. A bind only some hosts have stays at its
   place in the file inside `if <host.lua flag> then … end` (`panels.<name>`,
-  `gaming`, `powerKeyMenu`, `screenshotKeys`), so the cheat sheet's order
+  `gaming`, `powerKeyMenu`, `screenshotKeys`, `backlight`), so the cheat sheet's order
   is the same on every host that has it; a rescue bind goes in the host's
   `custom.desk.rescueBindings`.
 - **No host names in Lua or QML.** A value that differs between hosts is a
@@ -562,7 +562,7 @@ not.
 | `desk-nest.nix`, `desk-nest.sh` | `desk-nest`, the shell from a checkout in a sealed nested Hyprland (README, "desk-nest"): the host check, the sandbox, the detached supervisor holding one lock per nest name, the synced copy of the tree, fixtures, IPC and screenshots through `nsenter`, the lock's stand-in, `down`. Every program it runs, outside and inside, comes from the `.nix` |
 | `nest/` | desk-nest's harness, read from the checkout, never installed: `dev.qml` (the root: any subset of `shell.qml`'s components from `$NEST_STATE/harness.json`, loaded and unloaded in place; IPC `shell` and `harness`), `fakes/fakes.py` (every fake, stub and wrapper, chosen by the name it runs as; protocol in its docstring) and `fakes/bin/` (a link per name), `fixtures/` (`index`, the seed for the private homes, captured binds, network and notification samples), `hypr/nest.lua` (the nested compositor's config), `pam/` (the lock's stand-in check) |
 | `gen-emoji.py` | Generates `user/quickshell/launcher/emoji.txt` (not installed) |
-| `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-kvm/` (desk-kvm.sh against a fake `hyprctl`, `sleep` and sysfs), `desk-config-links.nix` (the config links and the reload hook, evaluated from each desk host's Home Manager configuration), `host-files/brightfalls/` (the frozen copies of BrightFalls' generated `host.lua`, `host.json` and hyprpaper config, the `host-files` check; `host-files/nightsprings-nixos/`, NightSprings-NixOS' `host.lua` and `host.json`), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `bar-workspaces/` (common/workspaces.js under node), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node; `test-mbp16.js`: mbp16.js, the `mbp16-machine` check; `test-profile.js`: profile.js, BrightFalls' recorded reads and NightSprings-NixOS' invented sysfs in `fixtures/`, the `system-profile` check), `display-layout/` (display-layout.sh against a fake hyprctl and BrightFalls' `host.lua`), `hypr/` (`run.sh verify`: the Lua with BrightFalls' and NightSprings-NixOS' `host.lua` through `Hyprland --verify-config`, the `hypr-config` check; `internal.lua`: `hypr/internal.lua` and `hypr/kvm.lua` against a model of Hyprland's monitor and workspace handling, the `hypr-internal` check; `input.lua`: `hypr/input.lua` with each host.lua and none, the `hypr-input` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `power-panel/` (power.js under node, hand-written helper lines in `fixtures/`), `power-helper/` (desk-power against a private D-Bus daemon and a fake hyprctl), `desk-nest/` (desk-nest.sh against fakes), `nest-fakes/` (the nest's fakes through the panels' `.js` under node), `nest-commands/` (every command the shell starts against the fakes and `allowlist`), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, and `--dev`: `nest/dev.qml` at the root of a copy, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `builtins.js` + `v4/`: calls to built-in methods Qt's JavaScript engine lacks, `allowlist`: accepted warnings with their causes) |
+| `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-kvm/` (desk-kvm.sh against a fake `hyprctl`, `sleep` and sysfs), `desk-config-links.nix` (the config links and the reload hook, evaluated from each desk host's Home Manager configuration), `host-files/brightfalls/` (the frozen copies of BrightFalls' generated `host.lua`, `host.json` and hyprpaper config, the `host-files` check; `host-files/nightsprings-nixos/`, NightSprings-NixOS' `host.lua` and `host.json`), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `bar-workspaces/` (common/workspaces.js under node), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node; `test-mbp16.js`: mbp16.js, the `mbp16-machine` check; `test-profile.js`: profile.js, BrightFalls' recorded reads and NightSprings-NixOS' invented sysfs in `fixtures/`, the `system-profile` check), `display-layout/` (display-layout.sh against a fake hyprctl and BrightFalls' `host.lua`), `hypr/` (`run.sh verify`: the Lua with BrightFalls' and NightSprings-NixOS' `host.lua` through `Hyprland --verify-config`, the `hypr-config` check; `internal.lua`: `hypr/internal.lua` and `hypr/kvm.lua` against a model of Hyprland's monitor and workspace handling, the `hypr-internal` check; `input.lua`: `hypr/input.lua` with each host.lua and none, the `hypr-input` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `power-panel/` (power.js under node, hand-written helper lines in `fixtures/`), `osd/` (osd/backlight.js under node, the `osd-brightness` check), `power-helper/` (desk-power against a private D-Bus daemon and a fake hyprctl), `desk-nest/` (desk-nest.sh against fakes), `nest-fakes/` (the nest's fakes through the panels' `.js` under node), `nest-commands/` (every command the shell starts against the fakes and `allowlist`), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, and `--dev`: `nest/dev.qml` at the root of a copy, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `builtins.js` + `v4/`: calls to built-in methods Qt's JavaScript engine lacks, `allowlist`: accepted warnings with their causes) |
 | `defaults/hypr/` | Read-only layer: `rescue.lua` (terminal, reload, exit, then the host's rescue binds from `host.lua`), `theme.lua`; the generated `host.lua` is installed beside them |
 | `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/users/matteo/gaming.nix`) |
 | `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, given to monitors by BrightFalls' `custom.desk.monitors` and matched by description (README, "Wallpaper") |
@@ -585,11 +585,11 @@ per file:
 | File | What |
 |------|------|
 | `Theme.qml` | Palette and fonts from `theme.json` (singleton) |
-| `Host.qml` | This host's part from `host.json` (singleton): `panels`, `shows()` for `shell.qml`'s loaders, `workspaceMonitors`, `internalOutput`, `weatherConfig`; not read by the lock, which imports only `Theme.qml` |
+| `Host.qml` | This host's part from `host.json` (singleton): `panels`, `shows()` for `shell.qml`'s loaders, `workspaceMonitors`, `internalOutput`, `backlight`, `weatherConfig`; not read by the lock, which imports only `Theme.qml` |
 | `Bar.qml` | The bar on every monitor; anchors each drop-down's bar item with `Dropdowns.anchor()` |
 | `Launcher.qml`, `Apps.qml` | Launcher and its app list and ranking (`Apps.rank`, also used for emoji) |
 | `Notifications.qml` | Notification server, the cards' windows (normal and critical), DND, IPC |
-| `Osd.qml` | The pill |
+| `Osd.qml` | The pill: volume, mute, output, Bluetooth, and brightness with `osd/backlight.js` (its decisions; node-tested) |
 | `Cheatsheet.qml` | Keybinding sheet from `hyprctl -j binds` |
 | `SessionMenu.qml`, `Polkit.qml` | Centred modals |
 | `Network.qml`, `Audio.qml`, `Calendar.qml`, `System.qml`, `BluetoothPanel.qml`, `Office.qml`, `Fleet.qml`, `Tailscale.qml`, `Tokens.qml`, `Weather.qml`, `Power.qml` | The eleven drop-down panels (each the biggest file of its feature) |
@@ -762,6 +762,16 @@ From the token panel's deploy, done or not by now, no report says:
 - NightSprings-NixOS' Super+Ctrl+3 to 6 (`custom.desk.screenshotKeys`):
   only a recorded Lua call trace and `hypr-config` accepting its `host.lua`;
   never pressed, nor seen on its cheat sheet.
+- NightSprings-NixOS' brightness keys and brightness OSD
+  (`custom.desk.backlight`): a recorded Lua call trace of `bindings.lua`
+  with its `host.lua` (the two binds, nothing else changed; BrightFalls'
+  trace unchanged), `hypr-config` accepting its `host.lua`, `host-files`,
+  `quickshell-lint`, and `osd/backlight.js` under node (`osd-brightness`).
+  Expected only, read in the kernel source at Aurora's pin: the backlight
+  core's inotify event on `actual_brightness` after every write, and
+  `brightness` holding the new level by then. Never pressed, never seen:
+  F1 and F2 sending the keysyms, brightnessctl through logind before the
+  udev rule has acted (before a reboot), the OSD on the machine.
 - The final lock build (self-release removed) locked for real; the lock
   before sleep; `desk-unlock`'s fallback for a hung lock process (simulated
   only, in the `desk-unlock` check).

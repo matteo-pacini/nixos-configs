@@ -60,6 +60,15 @@ bind("Audio and media", "XF86AudioRaiseVolume", "Volume up / down",
     hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
 bind("Audio and media", "XF86AudioLowerVolume", "Volume up / down",
     hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { locked = true, repeating = true })
+-- The built-in panel's backlight (custom.desk.backlight). -d, because
+-- brightnessctl's default device can be an LED.
+if host.backlight then
+    local brightness = "brightnessctl -d '" .. host.backlight:gsub("'", "'\\''") .. "' set "
+    bind("Audio and media", "XF86MonBrightnessUp", "Display brightness up / down",
+        hl.dsp.exec_cmd(brightness .. "5%+"), { locked = true, repeating = true })
+    bind("Audio and media", "XF86MonBrightnessDown", "Display brightness up / down",
+        hl.dsp.exec_cmd(brightness .. "5%-"), { locked = true, repeating = true })
+end
 bind("Audio and media", "XF86AudioMute", "Mute output / microphone",
     hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
 bind("Audio and media", "XF86AudioMicMute", "Mute output / microphone",

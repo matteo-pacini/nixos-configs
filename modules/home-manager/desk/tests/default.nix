@@ -214,6 +214,14 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # The brightness OSD's library (quickshell/osd/backlight.js) against
+  # backlight sysfs texts: the level, the first read and the settle period
+  # taken in silently, changes shown.
+  osd-brightness = pkgs.runCommand "osd-brightness-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node ${./osd/test-backlight.js} ${../user/quickshell/osd}
+    touch $out
+  '';
+
   # The fleet panel's library (quickshell/fleet/fleet.js) against desk-fleet
   # lines hand-written in the helper's format in fleet-panel/fixtures/, and
   # inline events.

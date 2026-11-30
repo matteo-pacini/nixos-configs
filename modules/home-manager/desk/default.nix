@@ -142,6 +142,8 @@ let
     }${
       lib.optionalString (cfg.kvm.hub != null)
         "    kvm = { ${lib.concatMapStringsSep ", " luaValue kvmOutputs} },\n"
+    }${
+      lib.optionalString (cfg.backlight != null) "    backlight = ${luaValue cfg.backlight},\n"
     }${lib.optionalString cfg.power.enable "    power = true,\n"}${lib.optionalString cfg.screenshotKeys "    screenshotKeys = true,\n"}${lib.optionalString cfg.naturalScroll "    naturalScroll = true,\n"}    monitors = function()
     ${
       lib.concatMapStrings (l: "        ${l}\n") (
@@ -163,6 +165,7 @@ let
     inherit (cfg) system;
   }
   // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; }
+  // lib.optionalAttrs (cfg.backlight != null) { inherit (cfg) backlight; }
   // lib.optionalAttrs cfg.power.enable {
     power = { inherit (cfg.power) low critical efficientRefresh; };
   };
@@ -356,6 +359,13 @@ in
       default = null;
       example = "eDP-1";
       description = "The built-in panel's connector: Hyprland turns it on while no other monitor is on and off while one is, live as monitors come and go. Its entry in `monitors` gives its mode; the bar shows every workspace on it. null: no built-in panel.";
+    };
+
+    backlight = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "apple-panel-bl";
+      description = "The built-in panel's backlight, its device name under /sys/class/backlight: the display brightness keys set it through brightnessctl, and the OSD shows its level when it changes. The user needs write access to it, or a logind session brightnessctl can reach. null: no brightness keys and no brightness OSD.";
     };
 
     kvm.hub = lib.mkOption {
@@ -737,6 +747,7 @@ in
       ++ lib.optional cfg.panels.audio (callPackage ../../nixos/desk-audio/audio-output-cycle.nix { })
       ++ [ (callPackage ./bt-agent.nix { }) ]
       ++ lib.optional cfg.power.enable (callPackage ./desk-power.nix { })
+      ++ lib.optional (cfg.backlight != null) brightnessctl
       ++ lib.optional cfg.panels.office (
         callPackage ./desk-mqtt.nix { configFile = secretPath cfg.secrets.officeMqtt; }
       )

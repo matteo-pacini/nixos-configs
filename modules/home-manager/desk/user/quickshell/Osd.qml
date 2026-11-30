@@ -2,15 +2,19 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Services.Pipewire
 import Quickshell.Wayland
 import qs.bluetooth
 import qs.common
+import "osd/backlight.js" as Backlight
 
 // The volume OSD: a pill under the bar on the focused monitor. Shows on a
 // change to the default output's volume, mute or device, to the default
-// input's mute, or to Bluetooth power from its bind (or a failure to change
-// it), and hides 1.2 s after the last change. Clicks pass through.
+// input's mute, to the built-in panel's brightness on a host with a
+// backlight (Host.backlight), or to Bluetooth power from its bind (or a
+// failure to change it), and hides 1.2 s after the last change. Clicks pass
+// through.
 Scope {
     id: root
 
@@ -30,6 +34,10 @@ Scope {
     property bool muted: false
     // Non-empty shows this name in place of the track and percentage.
     property string device: ""
+
+    // The backlight's sysfs directory, "" on a host without one.
+    readonly property string backlightDir: Host.backlight === "" ? "" : "/sys/class/backlight/" + Host.backlight
+    property var backlightState: Backlight.initial()
 
     function show() {
         if (!window.visible) {
@@ -51,6 +59,14 @@ Scope {
             glyph = "\u{f0581}";
         else
             glyph = volume < 1 / 3 ? "\u{f057f}" : volume < 2 / 3 ? "\u{f0580}" : "\u{f057e}";
+        device = "";
+        show();
+    }
+
+    function showBrightness(lvl) {
+        muted = false;
+        level = lvl;
+        glyph = Backlight.glyph(lvl);
         device = "";
         show();
     }
@@ -137,6 +153,39 @@ Scope {
         function onMutedChanged() {
             if (root.source === root.armedSource)
                 root.showVolume(root.source, false);
+        }
+    }
+
+    // After a write the backlight core signals a change on
+    // actual_brightness, not on brightness. The level comes from
+    // brightness, the level last set:
+    // actual_brightness is the level the panel shows, which can still be the
+    // old one, or partway through a fade, when the signal comes.
+    FileView {
+        path: root.backlightDir === "" ? "" : root.backlightDir + "/actual_brightness"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: brightnessFile.reload()
+    }
+
+    FileView {
+        id: maxBrightnessFile
+
+        path: root.backlightDir === "" ? "" : root.backlightDir + "/max_brightness"
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: brightnessFile
+
+        path: root.backlightDir === "" ? "" : root.backlightDir + "/brightness"
+        printErrors: false
+        onLoaded: {
+            const r = Backlight.read(root.backlightState, text(), maxBrightnessFile.text(), Date.now());
+            root.backlightState = r.st;
+            if (r.show !== null)
+                root.showBrightness(r.show);
         }
     }
 

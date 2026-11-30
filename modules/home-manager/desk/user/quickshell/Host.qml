@@ -22,6 +22,9 @@ Singleton {
     readonly property var workspaceMonitors: file.workspaceMonitors ?? ({})
     // The built-in panel's connector, "" on a host without one.
     readonly property string internalOutput: file.internalOutput ?? ""
+    // The built-in panel's backlight, its name under /sys/class/backlight;
+    // "" on a host without one.
+    readonly property string backlight: file.backlight ?? ""
     // The weather helper's config file (an agenix secret's path).
     readonly property string weatherConfig: file.weatherConfig ?? ""
     // The hardware the system panel reads (custom.desk.system; read by
