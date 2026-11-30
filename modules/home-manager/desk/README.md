@@ -1697,7 +1697,9 @@ as long as the shell does on that host; the panel sends it only `profile
   No line under the control says what each preset does: nothing generates
   one from the system's profiles yet. Then `CHARGE`: a meter with the limit
   tick (the part past the limit cyan while topping up), the limit and
-  restart percents, cycles and health from UPower, and the button:
+  restart percents, the capacity from UPower (`82.8 Wh of 99.1 Wh · 83%`:
+  full now, full when new, their ratio; left out unless both are known)
+  and the cycle count, and the button:
   `Charge to 100% once` (F) on AC, `Cancel` (F) while topping up, greyed
   `Plug in to charge to 100% once` on battery (a root service turns the
   limit back on at unplug), greyed after a top-up has reached 100 with a

@@ -143,7 +143,8 @@ def battery(**more):
         "WarningLevel": Variant("u", 1), "ChargeThresholdSupported": Variant("b", True),
         "ChargeThresholdEnabled": Variant("b", True), "ChargeStartThreshold": Variant("u", 75),
         "ChargeEndThreshold": Variant("u", 80), "ChargeCycles": Variant("i", 123),
-        "Capacity": Variant("d", 91.25),
+        "Capacity": Variant("d", 91.25), "EnergyFull": Variant("d", 45.5),
+        "EnergyFullDesign": Variant("d", 50.0),
     }
     props.update(more)
     return props
@@ -213,6 +214,7 @@ class Helper:
 SNAP = {"ok": True, "error": None, "onBattery": False, "percent": 79.5, "state": "pending-charge",
         "timeToEmpty": 0, "timeToFull": 0, "warningLevel": "none", "thresholdSupported": True,
         "limited": True, "endThreshold": 80, "startThreshold": 75, "cycles": 123, "capacity": 91.25,
+        "energyFull": 45.5, "energyFullDesign": 50.0,
         "profile": "balanced", "profiles": ["power-saver", "balanced", "performance"]}
 
 
@@ -240,6 +242,10 @@ async def services(address):
 
     await upower.change(BAT, DEVICE, {"Percentage": Variant("d", 79.0)})
     check("percentage changes", snap(percent=79.0), await helper.line())
+    await upower.change(BAT, DEVICE, {"EnergyFull": Variant("d", 45.25)})
+    check("full energy changes", snap(percent=79.0, energyFull=45.25), await helper.line())
+    await upower.change(BAT, DEVICE, {"EnergyFull": Variant("d", 45.5)})
+    check("full energy back", snap(percent=79.0), await helper.line())
     await upower.change(BAT, DEVICE, {"Percentage": Variant("d", 79.0)})
     await upower.change(UPOWER_PATH, UPOWER, {"OnBattery": Variant("b", True)})
     await upower.change(BAT, DEVICE, {"State": Variant("u", 2), "TimeToEmpty": Variant("x", 0),
@@ -313,9 +319,12 @@ async def services(address):
           await helper.line())
     upower = await start_upower(address, {AC: line_power()})
     check("UPower back with no battery", {"ok": False, "error": "UPower lists no battery"}, await helper.line())
-    upower.objects[BAT] = {DEVICE: battery(ChargeCycles=Variant("i", -1))}
+    added = battery(ChargeCycles=Variant("i", -1))
+    del added["EnergyFull"], added["EnergyFullDesign"]
+    upower.objects[BAT] = {DEVICE: added}
     await upower.signal(UPOWER_PATH, UPOWER, "DeviceAdded", "o", [BAT])
-    check("battery added", snap(cycles=-1), await helper.line())
+    check("battery added, with no cycle count and no energy figures",
+          snap(cycles=-1, energyFull=0.0, energyFullDesign=0.0), await helper.line())
 
     rest, code = await helper.close()
     check("stdin closed: nothing more printed", None, rest)

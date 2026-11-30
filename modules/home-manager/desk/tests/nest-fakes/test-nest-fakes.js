@@ -264,8 +264,8 @@ const names = p => (index[p] || []).map(e => e.name);
     // ---- power ---------------------------------------------------------------
     // Every key of desk-power's snapshot (desk-power.py's docstring).
     const powerKeys = ["ok", "error", "onBattery", "percent", "state", "timeToEmpty", "timeToFull", "warningLevel",
-        "thresholdSupported", "limited", "endThreshold", "startThreshold", "cycles", "capacity", "profile",
-        "profiles"].sort().join(" ");
+        "thresholdSupported", "limited", "endThreshold", "startThreshold", "cycles", "capacity", "energyFull",
+        "energyFullDesign", "profile", "profiles"].sort().join(" ");
     const powerFiles = fs.readdirSync(path.join(tests, "power-panel/fixtures")).filter(f => f.endsWith(".jsonl")).map(f => f.slice(0, -6));
     check("index lists every power-panel fixture, and 10-helper-missing, and only those",
           JSON.stringify([...powerFiles, "10-helper-missing"].sort()) === JSON.stringify([...names("power")].sort()));

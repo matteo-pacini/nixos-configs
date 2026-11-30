@@ -19,6 +19,8 @@ stdout: one JSON object per line, a full snapshot every time one changes:
    "endThreshold": %, "startThreshold": %,
    "cycles": n,                  ChargeCycles, -1 unknown
    "capacity": float,            battery health in %
+   "energyFull": Wh,             what the battery holds when full now; 0 unknown
+   "energyFullDesign": Wh,       what it held new; 0 unknown
    "profile": str | null,        ActiveProfile; null with no profiles service
    "profiles": [str]}            the service's profile names; [] with none
   With no UPower or no battery: {"ok": false, "error": "<why>"} and nothing
@@ -158,6 +160,8 @@ class Power:
             "startThreshold": d.get("ChargeStartThreshold", 0),
             "cycles": d.get("ChargeCycles", -1),
             "capacity": d.get("Capacity", 0.0),
+            "energyFull": d.get("EnergyFull", 0.0),
+            "energyFullDesign": d.get("EnergyFullDesign", 0.0),
             "profile": self.ppd.get("ActiveProfile") if self.service else None,
             "profiles": [p.value for p in profiles],
         }

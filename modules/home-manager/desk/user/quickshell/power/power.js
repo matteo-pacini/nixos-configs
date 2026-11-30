@@ -225,13 +225,16 @@ function charge(snap, limits) {
     };
 }
 
-// The figures under the meter: [label, value] pairs.
+// The figures under the meter: [label, value] pairs. Capacity, now against
+// design, only when both are known; its percent is their ratio, so it
+// always agrees with the two figures shown beside it.
 function stats(snap) {
     const rows = [];
+    const now = snap.energyFull, design = snap.energyFullDesign;
+    if (typeof now === "number" && now > 0 && typeof design === "number" && design > 0)
+        rows.push(["capacity", `${now.toFixed(1)} Wh of ${design.toFixed(1)} Wh · ${Math.round(now / design * 100)}%`]);
     if (typeof snap.cycles === "number" && snap.cycles >= 0)
         rows.push(["cycles", String(snap.cycles)]);
-    if (typeof snap.capacity === "number" && snap.capacity > 0)
-        rows.push(["health", `${Math.round(snap.capacity)}% of design`]);
     return rows;
 }
 

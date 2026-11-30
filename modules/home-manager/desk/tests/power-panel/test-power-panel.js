@@ -146,9 +146,40 @@ t("charge button: idle and held, on battery, topping up, done, refused", () => {
 });
 
 t("figures: the grid's cells, label then value", () => {
-    assert.deepEqual(P.view(fixture("05-limited"), LIMITS).figures, ["limit", "80% · charging restarts under 75%", "cycles", "182", "health", "84% of design"]);
-    assert.deepEqual(P.view(fixture("01-battery"), LIMITS).figures.slice(2), ["cycles", "182", "health", "84% of design"]);
-    assert.deepEqual(P.view({ ...fixture("01-battery"), snap: snapWith({ thresholdSupported: false, cycles: -1, capacity: 0 }) }, LIMITS).figures, []);
+    assert.deepEqual(P.view(fixture("05-limited"), LIMITS).figures, ["limit", "80% · charging restarts under 75%", "capacity", "82.9 Wh of 99.1 Wh · 84%", "cycles", "182"]);
+    assert.deepEqual(P.view(fixture("01-battery"), LIMITS).figures.slice(2), ["capacity", "82.9 Wh of 99.1 Wh · 84%", "cycles", "182"]);
+    assert.deepEqual(P.view({ ...fixture("01-battery"), snap: snapWith({ thresholdSupported: false, cycles: -1, energyFull: 0, energyFullDesign: 0 }) }, LIMITS).figures, []);
+});
+
+t("capacity: Wh to one decimal, the percent their ratio, whole", () => {
+    const cap = changes => P.stats(snapWith(changes)).find(r => r[0] === "capacity");
+    // NightSprings' battery on 2026-11-30: 83.49% rounds down.
+    assert.deepEqual(cap({ energyFull: 82.75, energyFullDesign: 99.11 }), ["capacity", "82.8 Wh of 99.1 Wh · 83%"]);
+    assert.deepEqual(cap({ energyFull: 83.0262, energyFullDesign: 99.1116 }), ["capacity", "83.0 Wh of 99.1 Wh · 84%"]);
+    // Not UPower's Capacity: the percent follows the two Wh shown.
+    assert.deepEqual(cap({ energyFull: 49.5, energyFullDesign: 99, capacity: 83.6 }), ["capacity", "49.5 Wh of 99.0 Wh · 50%"]);
+    // Above design, as a new cell can read: shown as it is.
+    assert.deepEqual(cap({ energyFull: 100.4, energyFullDesign: 99.11 }), ["capacity", "100.4 Wh of 99.1 Wh · 101%"]);
+});
+
+t("capacity: left out unless both Wh are known", () => {
+    const labels = changes => P.stats(snapWith(changes)).map(r => r[0]);
+    assert.deepEqual(labels({}), ["capacity", "cycles"]);
+    assert.deepEqual(labels({ energyFull: 0 }), ["cycles"]);
+    assert.deepEqual(labels({ energyFullDesign: 0 }), ["cycles"]);
+    assert.deepEqual(labels({ energyFull: undefined, energyFullDesign: undefined }), ["cycles"]);
+    assert.deepEqual(labels({ energyFull: "82.75" }), ["cycles"]);
+    assert.deepEqual(labels({ energyFull: 0, energyFullDesign: 0, cycles: -1 }), []);
+    // A helper older than the energy fields: its health figure is not shown alone.
+    const old = snapWith({});
+    delete old.energyFull;
+    delete old.energyFullDesign;
+    assert.deepEqual(P.stats(old), [["cycles", "182"]]);
+});
+
+t("capacity: every fixture with a battery carries it", () => {
+    for (const name of ["01-battery", "01b-estimating", "02-low", "03-critical", "04-charging", "05-limited", "06-topping-up", "07-full", "08-ac-desktop", "11-call-refused"])
+        assert.deepEqual(P.stats(fixture(name).snap)[0], ["capacity", "82.9 Wh of 99.1 Wh · 84%"], name);
 });
 
 t("keys", () => {

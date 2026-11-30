@@ -425,7 +425,7 @@ Scope {
                             }
                         }
 
-                        // limit, cycles, health.
+                        // limit, capacity, cycles.
                         Grid {
                             readonly property var cells: root.shown ? root.v.figures : []
 
