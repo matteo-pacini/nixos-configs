@@ -19,6 +19,7 @@ import qs.tailscale
 import qs.tokens
 import qs.tray
 import qs.weather
+import "common/workspaces.js" as Workspaces
 import "fleet/fleet.js" as FleetView
 import "office/office.js" as OfficeView
 import "tailscale/tailscale.js" as TailscaleView
@@ -62,7 +63,7 @@ Scope {
     readonly property int iconSize: 18
     readonly property int gap: 12
     // Each monitor's own workspaces, from the same custom.desk.monitors as the
-    // workspace rules in hypr/monitors.lua.
+    // workspace rules in hypr/monitors.lua (common/workspaces.js).
     readonly property var workspaceMonitors: Host.workspaceMonitors
     readonly property color soft: Style.soft
 
@@ -164,7 +165,7 @@ Scope {
             // This monitor's own workspaces, and any other existing normal
             // workspace on it (named and special ones have ids below 1).
             readonly property var workspaceIds: {
-                const ids = new Set(root.workspaceMonitors[modelData.name] ?? []);
+                const ids = new Set(Workspaces.own(root.workspaceMonitors, modelData.name, monitor?.description ?? "", Host.internalOutput));
                 for (const w of Hyprland.workspaces.values)
                     if (w.id > 0 && w.monitor === monitor)
                         ids.add(w.id);

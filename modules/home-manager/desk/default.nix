@@ -126,7 +126,9 @@ let
         panels = { ${luaFields (lib.mapAttrsToList lib.nameValuePair cfg.panels)} },
         gaming = ${luaValue cfg.gaming},
         powerKeyMenu = ${luaValue cfg.powerKeyMenu},
-        monitors = function()
+    ${
+      lib.optionalString (cfg.internalOutput != null) "    internal = ${luaValue cfg.internalOutput},\n"
+    }    monitors = function()
     ${
       lib.concatMapStrings (l: "        ${l}\n") (
         map monitorRule cfg.monitors ++ lib.concatMap workspaceRules cfg.monitors
@@ -144,7 +146,8 @@ let
       map (m: lib.nameValuePair m.output m.workspaces) (lib.filter (m: m.workspaces != [ ]) cfg.monitors)
     );
     weatherConfig = if cfg.panels.weather then secretPath cfg.secrets.weather else null;
-  };
+  }
+  // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; };
 
   secretPath = name: osConfig.age.secrets.${name}.path;
 
@@ -262,6 +265,13 @@ in
       name: lib.mkEnableOption "the ${name} panel, its bar item, its binds and the helpers it runs"
     );
 
+    internalOutput = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "eDP-1";
+      description = "The built-in panel's connector: Hyprland turns it on while no other monitor is on and off while one is, live as monitors come and go. Its entry in `monitors` gives its mode; the bar shows every workspace on it. null: no built-in panel.";
+    };
+
     gaming = lib.mkEnableOption "the gaming binds (Steam, game mode) and the games window rule";
     powerKeyMenu = lib.mkEnableOption "the session menu on the power key (logind must ignore a short press)";
 
@@ -309,6 +319,12 @@ in
       {
         assertion = cfg.panels.office -> cfg.secrets.officeMqtt != null;
         message = "custom.desk.panels.office needs custom.desk.secrets.officeMqtt.";
+      }
+      {
+        assertion =
+          cfg.internalOutput != null
+          -> lib.any (m: m.output == cfg.internalOutput && !m.disabled) cfg.monitors;
+        message = "custom.desk.internalOutput needs an entry in custom.desk.monitors with that output, not disabled.";
       }
     ];
 

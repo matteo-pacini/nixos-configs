@@ -17,8 +17,11 @@ Singleton {
     // The optional panels this host runs, by name: audio, calendar, office,
     // system, weather. Every other component is always on.
     readonly property var panels: file.panels ?? ({})
-    // Each monitor's own workspaces, by connector name.
+    // Each monitor's own workspaces, by its match in custom.desk.monitors: a
+    // connector name or "desc:" and the start of its description.
     readonly property var workspaceMonitors: file.workspaceMonitors ?? ({})
+    // The built-in panel's connector, "" on a host without one.
+    readonly property string internalOutput: file.internalOutput ?? ""
     // The weather helper's config file (an agenix secret's path).
     readonly property string weatherConfig: file.weatherConfig ?? ""
 

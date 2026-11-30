@@ -1,0 +1,27 @@
+{
+  "internalOutput": "eDP-1",
+  "panels": {
+    "audio": true,
+    "calendar": true,
+    "office": false,
+    "system": false,
+    "weather": true
+  },
+  "weatherConfig": "/run/agenix/shared/weather",
+  "workspaceMonitors": {
+    "desc:ASUSTek COMPUTER INC ROG PG278QR #ASO0f7HLJ+Pd": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "desc:Dell Inc. DELL U2719D 7CGY223": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ]
+  }
+}

@@ -124,7 +124,8 @@ the trees stay one link each and no Lua or QML tests a host name:
 
 | Option | What it sets | BrightFalls | NightSprings-NixOS |
 |--------|--------------|-------------|--------------------|
-| `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` | eDP-1 off, the ASUS and the Dell by `desc:`, the catch-all with `cm = "srgb"`; 1–5 and 6–10; `left.png`, `right.png` |
+| `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` | eDP-1 (preferred mode, `cm = "srgb"`), the ASUS and the Dell by `desc:`, the catch-all with `cm = "srgb"`; 1–5 and 6–10; `left.png` (eDP-1 and the ASUS), `right.png` |
+| `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
 | `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
@@ -140,7 +141,8 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 `hosts/NightSprings/desktop.nix`.
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
-  `gaming`, `powerKeyMenu`, `monitors()` (the `hl.monitor` and
+  `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
+  `monitors()` (the `hl.monitor` and
   `hl.workspace_rule` calls) and `rescue(rescue)`. `monitors.lua`,
   `bindings.lua`, `rules.lua` and `rescue.lua` each load it by absolute path
   inside `pcall`, as `theme.lua` is loaded. Missing, or failing to run (which
@@ -149,7 +151,8 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   optional panel's binds, no gaming bind or rule. Hyprland reads it at its
   next reload, never on its own.
 - **`~/.local/share/desk/host.json`** is read by `quickshell/Host.qml`
-  (singleton): `panels`, `workspaceMonitors` (by connector name),
+  (singleton): `panels`, `workspaceMonitors` (keyed by each monitor's
+  `output`: a connector name or `desc:…`), `internalOutput` (only when set),
   `weatherConfig` (the weather secret's path, null while
   the panel is off). Missing or unparsable: every optional panel off, no
   workspace bound. A switch that changes it
@@ -158,12 +161,47 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   `active: Host.shows(…)`; the bar hides their items; `OfficeShared` and
   `WeatherShared` run their helper only while their panel is on. New keys
   (the System panel's profile) go into the same object.
-- The bar matches its workspaces by connector name, so a monitor given by
-  `desc:` has no workspaces of its own on the bar.
+- The bar finds a monitor's own workspaces in `workspaceMonitors`
+  (`common/workspaces.js`): by its connector name first, else by a `desc:`
+  key whose text starts the monitor's description (Hyprland's `make model
+  serial`, the same prefix match as Hyprland's rules). The built-in panel
+  shows every workspace in the map. Each bar also shows any other workspace
+  that exists on its monitor.
 - The `host-files` check compares BrightFalls' generated `host.lua`,
   `host.json` and hyprpaper config with frozen copies in
-  `tests/host-files/brightfalls/`; desk-nest's private home gets the same
-  `host.json` (`nest/fixtures/home/data/desk/host.json` links to it).
+  `tests/host-files/brightfalls/`, and NightSprings-NixOS' `host.lua` and
+  `host.json` with `tests/host-files/nightsprings-nixos/`; desk-nest's
+  private home gets BrightFalls' `host.json`
+  (`nest/fixtures/home/data/desk/host.json` links to it).
+
+### Built-in panel
+
+With `internalOutput` set (NightSprings-NixOS: eDP-1), `monitors.lua` runs
+`hypr/internal.lua` after the host's rules. Its `follow()` reads Hyprland's
+monitors (`hl.get_monitors({ all = true })`) when the config runs, and
+again on every `monitor.added` and `monitor.removed` (`hl.on`, Hyprland
+0.57's Lua events): the panel is on when no other monitor is on, and off
+when one is. Hyprland's own stand-in output, `FALLBACK`, does not count. It
+changes only the `disabled` key of the panel's rule (`hl.monitor` with the
+same `output` keeps the rule's other keys), and only when the answer
+changes; Hyprland applies the rule at its next frame. No process runs for
+it, and the lid is not read.
+
+- **At login** the config runs before any output exists, so the panel's
+  rule is on; it lights, then goes off when an external comes up. **At a
+  reload** the config runs with the monitors there are, so the rule is
+  right at once. The handlers are Hyprland's, dropped and set again at every
+  reload.
+- **Workspaces** move by Hyprland's own rules, with nothing done here (read
+  in Hyprland 0.57's `state/workspace/LifecyclePolicy.cpp` and
+  `PlacementController.cpp`): a monitor turned off or unplugged hands its
+  workspaces to the first monitor left, or, with none left, to `FALLBACK`
+  until a monitor comes on; a monitor that comes on takes back the
+  workspaces its workspace rules bind to it (by `desc:` on
+  NightSprings-NixOS).
+- **The bar** shows all ten workspaces on the panel while it is on.
+- Checks: `hypr-internal` (the decisions against a model of Hyprland's
+  events), `hypr-config` (Hyprland accepts NightSprings-NixOS' `host.lua`).
 
 ## Activation
 
@@ -2103,8 +2141,10 @@ config on GitHub's runners, cause not known.
 
 - `nix build .#checks.x86_64-linux.host-files`: BrightFalls' generated
   `host.lua` (as text), `host.json` (as JSON) and hyprpaper config (store
-  paths written `@store@`) against `tests/host-files/brightfalls/`
-  ([Per-host data](#per-host-data)); a change to BrightFalls' values or to
+  paths written `@store@`) against `tests/host-files/brightfalls/`, and
+  NightSprings-NixOS' `host.lua` and `host.json` against
+  `tests/host-files/nightsprings-nixos/`
+  ([Per-host data](#per-host-data)); a change to either host's values or to
   the generators fails it until the copies are updated. Under 1 s.
 - `nix build .#checks.x86_64-linux.desk-reload`: runs
   `tests/desk-reload/run.sh` against a fake `qs`: the exact call; answered
@@ -2301,13 +2341,27 @@ config on GitHub's runners, cause not known.
   About 1 s.
 - `nix build .#checks.x86_64-linux.hypr-config`: lays `user/hypr/`,
   `user/desk/`, `defaults/hypr/` and BrightFalls' generated `host.lua` out
-  as installed and runs `Hyprland --verify-config` on `hyprland.lua` and on
+  as installed, then again with NightSprings-NixOS' (which loads
+  `internal.lua`), and runs `Hyprland --verify-config` on `hyprland.lua` and on
   `rescue.lua` and `theme.lua` alone, checks that `hyprland.lua` reaches
   those three at their installed paths (it loads them through `pcall`, so a
   missing one is silent), and that it is accepted without `host.lua`
   (`tests/hypr/run.sh verify`). A misspelt key name in a bind
   fails it (`Unknown key`); a mouse button code out of range does not.
   About 1 s once Hyprland is in the store. Not in CI (see above).
+- `nix build .#checks.x86_64-linux.hypr-internal`: runs `hypr/internal.lua`
+  under Lua 5.5 against a model of Hyprland 0.57's monitor handling (a
+  removed monitor still listed but off, a rule applied at the next frame,
+  `FALLBACK` with no monitor on, a reload) through hotplug cases: login
+  docked and undocked, the KVM taking both externals at once, one at a time,
+  an external back while the panel is on, only the Dell, only the ASUS, the
+  dock unplugged, a reload docked and undocked, an unplug before a rule took
+  effect. Each case checks the rule changes made and the monitors left on
+  (`tests/hypr/internal.lua`). Under 1 s.
+- `nix build .#checks.x86_64-linux.bar-workspaces`: `common/workspaces.js`
+  under node: workspaces by connector, by `desc:` prefix, a connector key
+  first, none without a description, all of them on the built-in panel
+  (`tests/bar-workspaces/`). Under 1 s.
 - `nix build .#checks.x86_64-linux.hypr-theme`: runs `theme.lua` under Lua
   5.5, with no Hyprland, against the shipped `theme.json` and broken ones
   (alpha, short and named colours, blank fonts, unknown keys, an escaped

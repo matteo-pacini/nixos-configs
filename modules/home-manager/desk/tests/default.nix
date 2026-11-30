@@ -4,13 +4,19 @@
 #   nix build -L .#checks.x86_64-linux.brightfalls-tests
 # homes: every desk host's Home Manager configuration for its desk user, by
 # host name; desk-config-links reads each, and the checks of the Hyprland
-# config and the generated per-host files read BrightFalls'.
+# config and the generated per-host files read BrightFalls' and
+# NightSprings-NixOS'.
 { pkgs, homes }:
 let
   bf = homes.BrightFalls;
   # BrightFalls' generated host.lua (custom.desk), laid out by the checks
   # beside rescue.lua.
   bfHostLua = bf.xdg.dataFile."desk/hypr/host.lua".source;
+  # NightSprings-NixOS' generated files, written again from their text: its
+  # own copies are aarch64 derivations, which this system cannot build.
+  ns = homes."NightSprings-NixOS";
+  nsHostLua = pkgs.writeText "host.lua" ns.xdg.dataFile."desk/hypr/host.lua".text;
+  nsHostJson = pkgs.writeText "host.json" ns.xdg.dataFile."desk/host.json".text;
   calendarExport = import ../calendar-export.nix { inherit pkgs; };
   # The work directory is only known at build time; substituted below.
   khalConfig = calendarExport.khalConfig {
@@ -158,6 +164,13 @@ pkgs.lib.fix (self: {
 
   # The tray menu's library (quickshell/tray/menu.js): the header's name and
   # the entries' marks, by the installed Quickshell's button-type values.
+  # The bar's workspaces per monitor (quickshell/common/workspaces.js): by
+  # connector, by description, and every one on a built-in panel.
+  bar-workspaces = pkgs.runCommand "bar-workspaces-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node ${./bar-workspaces/test-workspaces.js} ${../user/quickshell/common}
+    touch $out
+  '';
+
   tray-panel = pkgs.runCommand "tray-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
     node ${./tray/test-tray.js} ${../user/quickshell/tray} \
       ${pkgs.quickshell}/lib/qt-6/qml/Quickshell/quickshell-core.qmltypes
@@ -229,11 +242,22 @@ pkgs.lib.fix (self: {
         touch $out
       '';
 
-  # The Hyprland config with BrightFalls' generated host.lua, laid out as
-  # installed, through Hyprland --verify-config.
+  # The Hyprland config with BrightFalls' and NightSprings-NixOS' generated
+  # host.lua, laid out as installed, through Hyprland --verify-config.
   hypr-config = pkgs.runCommand "hypr-config-tests" { } ''
-    bash ${./hypr/run.sh} verify ${pkgs.lib.getExe' pkgs.hyprland "Hyprland"} \
-      ${../user} ${../defaults} ${bfHostLua}
+    for hostLua in ${bfHostLua} ${nsHostLua}; do
+      echo "with $hostLua"
+      bash ${./hypr/run.sh} verify ${pkgs.lib.getExe' pkgs.hyprland "Hyprland"} \
+        ${../user} ${../defaults} "$hostLua"
+    done
+    touch $out
+  '';
+
+  # The built-in panel's handler (hypr/internal.lua) under the Lua Hyprland
+  # embeds, against a model of Hyprland's monitor events: hotplug and reload
+  # cases, the rule changes it makes and the monitors left on.
+  hypr-internal = pkgs.runCommand "hypr-internal-tests" { } ''
+    ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/internal.lua} ${../user/hypr}
     touch $out
   '';
 
@@ -241,6 +265,9 @@ pkgs.lib.fix (self: {
   # host-files/brightfalls/: host.lua as text, host.json as JSON, and the
   # hyprpaper config with store paths written as @store@. A change to
   # custom.desk's generators or to BrightFalls' values must update them.
+  # NightSprings-NixOS' host.lua and host.json likewise, in
+  # host-files/nightsprings-nixos/ (its hyprpaper config is an aarch64
+  # derivation, not read here).
   host-files =
     pkgs.runCommand "host-files-tests"
       {
@@ -259,6 +286,9 @@ pkgs.lib.fix (self: {
         same host.json <(jq -S . $want/host.json) <(jq -S . ${bf.xdg.dataFile."desk/host.json".source})
         same hyprpaper.conf $want/hyprpaper.conf \
           <(sed -E 's#/nix/store/[a-z0-9]{32}-#@store@/#' ${pkgs.lib.last (pkgs.lib.splitString " " (toString bf.systemd.user.services.hyprpaper.Service.ExecStart))})
+        ns=${./host-files/nightsprings-nixos}
+        same "NightSprings-NixOS host.lua" $ns/host.lua ${nsHostLua}
+        same "NightSprings-NixOS host.json" <(jq -S . $ns/host.json) <(jq -S . ${nsHostJson})
         [ "$failed" = 0 ]
         touch $out
       '';
