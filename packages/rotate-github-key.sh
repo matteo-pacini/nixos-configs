@@ -64,15 +64,12 @@ case "${name,,}" in
     NIXFILE="hosts/BrightFalls/users/matteo/git.nix"
     ;;
   nightsprings)
-    # The flake has no darwinConfigurations.NightSprings: this NIXFILE is
-    # NightSprings-NixOS' git.nix, which this case commits the macOS key into
-    # and pushes before its darwin-rebuild fails.
     FLAKE_HOST=NightSprings
     NIXFILE="hosts/NightSprings/users/matteo/git.nix"
     ;;
   nightsprings-nixos)
     FLAKE_HOST=NightSprings-NixOS
-    NIXFILE="hosts/NightSprings/users/matteo/git.nix"
+    NIXFILE="hosts/NightSprings-NixOS/users/matteo/git.nix"
     ;;
   worklaptop)
     FLAKE_HOST=WorkLaptop

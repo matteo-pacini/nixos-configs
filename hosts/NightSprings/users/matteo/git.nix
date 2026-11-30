@@ -6,7 +6,7 @@
     signing = {
       enable = true;
       allowedSignersContent = ''
-        * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILrPevTuRCf6Vv3a4G5WFxU/mFVuern2+pTQbneg3KNB
+        * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDrJTfkpn4k43/HcSuhM71ciHXAwjMphCxZXRR3zLhPG
       '';
     };
     includes = [
@@ -16,7 +16,7 @@
             email = "matteo.pacini@transreport.co.uk";
           };
         };
-        condition = "gitdir:/home/matteo/Work/";
+        condition = "gitdir:/Users/matteo/Work/";
       }
     ];
   };
@@ -25,7 +25,7 @@
     enable = true;
     addKeysToAgent = "yes";
     mesh.enable = true;
-    mesh.host = "NightSprings-NixOS";
+    mesh.host = "NightSprings";
     brightfalls.initrd = true;
     github.enable = true;
     extraSettings."fpnas" = {

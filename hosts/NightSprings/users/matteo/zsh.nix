@@ -3,6 +3,7 @@
   custom.zsh = {
     enable = true;
     suggestionAliases = true;
+    darwinAliases = true;
   };
 
   custom.shell-tools = {

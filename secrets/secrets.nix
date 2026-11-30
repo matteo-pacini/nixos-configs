@@ -33,6 +33,7 @@ in
   "nexus/janitor.env.age".publicKeys = [
     nexus
     brightfalls
+    nightsprings
     nightspringsNixos
     cauldronlake
   ];
@@ -60,6 +61,7 @@ in
   "shared/openrouter.env.age".publicKeys = [
     brightfalls
     nexus
+    nightsprings
     nightspringsNixos
     worklaptop
   ];
