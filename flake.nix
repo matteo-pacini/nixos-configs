@@ -353,6 +353,24 @@
               file = ./secrets/shared/openrouter.env.age;
               owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
             };
+            # Read by the calendar-sync user service and the Quickshell panel.
+            age.secrets."shared/caldav-url" = {
+              file = ./secrets/shared/caldav-url.age;
+              owner = "matteo";
+            };
+            age.secrets."shared/caldav-user" = {
+              file = ./secrets/shared/caldav-user.age;
+              owner = "matteo";
+            };
+            age.secrets."shared/caldav-password" = {
+              file = ./secrets/shared/caldav-password.age;
+              owner = "matteo";
+            };
+            # Read by desk-weather, which the Quickshell weather panel runs.
+            age.secrets."shared/weather" = {
+              file = ./secrets/shared/weather.age;
+              owner = "matteo";
+            };
           }
         ];
       };
@@ -448,6 +466,8 @@
           import ./modules/home-manager/desk/tests {
             pkgs = inputs.nixpkgs.legacyPackages.${system};
             homes.BrightFalls = self.nixosConfigurations.BrightFalls.config.home-manager.users.matteo;
+            homes."NightSprings-NixOS" =
+              self.nixosConfigurations."NightSprings-NixOS".config.home-manager.users.matteo;
           }
           // import ./modules/home-manager/herdr/tests/headless.nix {
             pkgs = inputs.nixpkgs.legacyPackages.${system};

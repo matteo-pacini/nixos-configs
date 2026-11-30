@@ -237,7 +237,10 @@ let
     };
 in
 {
-  imports = [ ./calendar.nix ];
+  imports = [
+    ./calendar.nix
+    ./desktop.nix
+  ];
 
   options.custom.desk = {
     enable = lib.mkEnableOption "the desk: the Hyprland session's config and its Quickshell desktop shell";

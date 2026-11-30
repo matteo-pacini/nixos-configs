@@ -1,25 +1,9 @@
+# NightSprings-NixOS' part of the desk's system half (modules/nixos/desk.nix):
+# Hyprland under UWSM, greetd with autologin at the first login of a boot,
+# and the services its shell uses. The user side is users/matteo/desk.nix.
 {
-  config,
-  lib,
-  pkgs,
-  ...
-}:
-{
-  programs.hyprland = {
+  custom.desk = {
     enable = true;
-    withUWSM = true;
+    user = "matteo";
   };
-
-  services.greetd = {
-    enable = true;
-    useTextGreeter = true;
-    settings.default_session.command =
-      let
-        # The Exec line of hyprland-uwsm.desktop.
-        session = "${lib.getExe config.programs.uwsm.package} start -e -D Hyprland hyprland.desktop";
-      in
-      "${lib.getExe pkgs.tuigreet} --time --remember --cmd '${session}'";
-  };
-
-  programs.dconf.enable = true;
 }

@@ -28,8 +28,9 @@ PR merged ─► master ─► build.yml builds 4 configs, pushes closures to at
 | BrightFalls | `boot` | yes | As the mode says (below) | Desktop: reboot required |
 | CauldronLake | `boot` | no | Next reboot. A merge made while it is off or asleep is staged once it is back online. | Desktop: reboot required |
 | WorkLaptop | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
+| NightSprings-NixOS | `boot` | yes | Only after `comin fetch` on the host (`poll = false`, below), then as the mode says | None |
 
-NightSprings-NixOS is not enrolled: it has no `custom.autoDeploy` and is not in `build.yml`.
+NightSprings-NixOS is not in `build.yml`, so attic has no closure for it at a `deploy` commit: after a fetch its comin builds what no cache holds on the Mac itself (`nix.distributedBuilds` is off there).
 
 Deploys send no messages: the herdr Deploy panel shows each host's state (held, staged, reboot pending, failed). Elsewhere, `comin status` on the host.
 

@@ -58,6 +58,21 @@
     host = "NightSprings-NixOS";
   };
 
+  # The resolver Mullvad's module asks for (by mkDefault), and the one
+  # tailscaled then sets MagicDNS through, on tailscale0 only, instead of
+  # rewriting resolv.conf through resolvconf. NetworkManager follows it.
+  services.resolved.enable = true;
+  services.mullvad-vpn.enable = true;
+  services.mullvad-vpn.gui.enable = true;
+
+  # Polls nothing: comin fetches, builds and holds a commit only after
+  # `comin fetch` here, and the desk's fleet panel releases it.
+  custom.autoDeploy = {
+    enable = true;
+    confirm = true;
+    poll = false;
+  };
+
   # Aurora keeps sshd off at boot unless this is set.
   aurora.openssh.startAtBoot = true;
 
@@ -91,7 +106,31 @@
     AllowSuspendThenHibernate = "no";
   };
 
-  environment.systemPackages = [ pkgs.nix-output-monitor ];
+  programs.mosh.enable = true;
+
+  services.printing.enable = true;
+  services.printing.drivers = [ pkgs.brlaser ];
+  # Its D-Bus service and udev rules set up USB printers; the program is the
+  # printer settings window.
+  services.system-config-printer.enable = true;
+  programs.system-config-printer.enable = true;
+  # mDNS, for the driverless queues cups-browsed creates for network printers.
+  services.avahi.enable = true;
+
+  # Force-installs the Claude in Chrome extension into Chromium. Chromium
+  # reads managed policy only from compiled-in /etc paths, so this cannot
+  # live next to custom.claude-code.chrome.enable in Home Manager.
+  programs.chromium = {
+    enable = true;
+    extensions = [ "fcoeoabgfenejglbffodgkkbkcdhcgfn" ];
+  };
+
+  boot.tmp.cleanOnBoot = true;
+
+  environment.systemPackages = with pkgs; [
+    nix-output-monitor
+    sshfs
+  ];
 
   system.stateVersion = "26.05";
 }

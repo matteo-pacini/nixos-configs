@@ -54,7 +54,7 @@ with `NoDisplay` so no session chooser offers it
 file that sets `AQ_DRM_DEVICES` from `custom.desk.drmDevices` when a host
 gives it (BrightFalls: the udev links `/dev/dri/dgpu` and `/dev/dri/igpu`),
 and sets `XCURSOR_THEME` and `XCURSOR_SIZE` from
-`home.pointerCursor` (`hosts/BrightFalls/users/matteo/desktop.nix`): UWSM sources only
+`home.pointerCursor` (`desktop.nix`): UWSM sources only
 `/etc/profile` and `~/.profile`, so Home Manager's session variables never
 reach the session.
 
@@ -66,7 +66,7 @@ and settings, `gnome-keyring` for secrets), and the apps that stay:
 Nautilus, Loupe, Papers, File Roller, Seahorse. GTK and Qt look, the
 cursor (Dracula, XCursor only, 24 px), the dark
 colour scheme and the default apps (`mimeapps.list`, a read-only link) are
-in `hosts/BrightFalls/users/matteo/desktop.nix`.
+in `desktop.nix`, on every desk host.
 
 - Workspaces 1 to 5 belong to DP-1 and 6 to 10 to DP-2 on BrightFalls
   (`custom.desk.monitors`, see [Per-host data](#per-host-data): the workspace
@@ -122,20 +122,22 @@ the host's `custom.desk` options (Home Manager, `default.nix`; the system
 side's in `modules/nixos/desk.nix`) through two generated read-only files, so
 the trees stay one link each and no Lua or QML tests a host name:
 
-| Option | What it sets | BrightFalls |
-|--------|--------------|-------------|
-| `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` |
-| `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on |
-| `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on |
-| `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on |
-| `rescueBindings` | Lua run at the end of `rescue.lua` with its `rescue()` helper | Super+Shift+D |
-| `drmDevices` | `AQ_DRM_DEVICES`, or nothing when null | `/dev/dri/dgpu`, `/dev/dri/igpu` |
-| `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` |
-| `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default |
-| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue |
+| Option | What it sets | BrightFalls | NightSprings-NixOS |
+|--------|--------------|-------------|--------------------|
+| `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` | eDP-1 off, the ASUS and the Dell by `desc:`, the catch-all with `cm = "srgb"`; 1–5 and 6–10; `left.png`, `right.png` |
+| `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
+| `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
+| `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
+| `rescueBindings` | Lua run at the end of `rescue.lua` with its `rescue()` helper | Super+Shift+D | none |
+| `drmDevices` | `AQ_DRM_DEVICES`, or nothing when null | `/dev/dri/dgpu`, `/dev/dri/igpu` | null |
+| `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
+| `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default | the default |
+| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue | `matteo`; none |
 
 BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
-`hosts/BrightFalls/desktop-hyprland.nix`.
+`hosts/BrightFalls/desktop-hyprland.nix`, NightSprings-NixOS in
+`hosts/NightSprings/users/matteo/desk.nix` and
+`hosts/NightSprings/desktop.nix`.
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `monitors()` (the `hl.monitor` and
@@ -2112,7 +2114,7 @@ config on GitHub's runners, cause not known.
   exit 0); no argument (usage, exit 2).
 - `nix build .#checks.x86_64-linux.desk-config-links`: evaluation only,
   from each desk host's Home Manager configuration (passed in by `flake.nix`
-  as `homes`, by host name; BrightFalls today), each failure prefixed with
+  as `homes`, by host name: BrightFalls and NightSprings-NixOS), each failure prefixed with
   its host: `~/.config/quickshell`, `hypr` and `desk` are each one link to
   `user/<dir>` (not `recursive`), with the reload flag in `onChange` on
   `quickshell` and `desk` only; no other file is linked inside them;
