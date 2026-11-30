@@ -135,6 +135,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
 | `screenshotKeys` | Super+Ctrl+3, 4, 5 and 6 beside Shift+Print, Print, Super+Print and Super+Shift+Print: screenshot the monitor, a region, edit a region and edit the monitor in Satty, each on its Print key's cheat-sheet row. The Print binds stay on every host | off | on (no Print key on the MacBook or the ALT keyboard) |
+| `naturalScroll` | Natural (macOS-style) scrolling on touchpads (`input.touchpad.natural_scroll`): the content follows the fingers. Mice keep `input.natural_scroll` at Hyprland's default, off | off | on (the built-in trackpad) |
 | `rescueBindings` | Lua run at the end of `rescue.lua` with its `rescue()` helper | Super+Shift+D | none |
 | `drmDevices` | `AQ_DRM_DEVICES`, or nothing when null | `/dev/dri/dgpu`, `/dev/dri/igpu` | null |
 | `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
@@ -154,14 +155,15 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   `kvm` (the `kvm` monitors' outputs, only with `kvm.hub` set),
   `power = true` (only with `power.enable`),
   `screenshotKeys = true` (only when set),
+  `naturalScroll = true` (only when set),
   `monitors()` (the `hl.monitor` and
   `hl.workspace_rule` calls) and `rescue(rescue)`. `monitors.lua`,
-  `bindings.lua`, `rules.lua` and `rescue.lua` each load it by absolute path
+  `bindings.lua`, `rules.lua`, `input.lua` and `rescue.lua` each load it by absolute path
   inside `pcall`, as `theme.lua` is loaded. Missing, or failing to run (which
   Hyprland's `require` turns into an empty table and a config error): every
   monitor at its preferred mode, the binds every host has plus rescue's, no
   optional panel's binds, no gaming bind or rule, no Super+Ctrl+digit
-  screenshot bind. Hyprland reads it at its next reload, never on its own.
+  screenshot bind, traditional scrolling on touchpads. Hyprland reads it at its next reload, never on its own.
 - **`~/.local/share/desk/host.json`** is read by `quickshell/Host.qml`
   (singleton): `panels`, `workspaceMonitors` (keyed by each monitor's
   `output`: a connector name or `desc:…`), `internalOutput` (only when set),

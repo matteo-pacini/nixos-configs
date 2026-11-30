@@ -310,6 +310,13 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # input.lua's touchpad scroll direction (custom.desk.naturalScroll) with
+  # BrightFalls' and NightSprings-NixOS' host.lua and with none.
+  hypr-input = pkgs.runCommand "hypr-input-tests" { } ''
+    ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/input.lua} ${../user/hypr} ${bfHostLua} ${nsHostLua}
+    touch $out
+  '';
+
   # BrightFalls' generated per-host files against the frozen copies in
   # host-files/brightfalls/: host.lua as text, host.json as JSON, and the
   # hyprpaper config with store paths written as @store@. A change to

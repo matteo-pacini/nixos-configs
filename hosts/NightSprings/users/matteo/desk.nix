@@ -86,6 +86,9 @@
     # The MacBook keyboard and the ALT keyboard have no Print key.
     screenshotKeys = true;
 
+    # Scroll on the trackpad as macOS does: the content follows the fingers.
+    naturalScroll = true;
+
     panels = {
       audio = true;
       calendar = true;
