@@ -133,12 +133,14 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `drmDevices` | `AQ_DRM_DEVICES`, or nothing when null | `/dev/dri/dgpu`, `/dev/dri/igpu` | null |
 | `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
 | `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default | the default |
-| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue | `matteo`; none |
+| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue | `matteo`; the Modi, the Blue |
+| NixOS `audio.dock.enable`, `audio.dock.surround` | The dock's Modi 2 and Blue microphone rules, and the two HRIR surround sinks on the Modi (`modules/nixos/desk-audio/`, [Audio panel](#audio-panel)) | both | `enable` only |
 
 BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
-`hosts/BrightFalls/desktop-hyprland.nix`, NightSprings-NixOS in
-`hosts/NightSprings/users/matteo/desk.nix` and
-`hosts/NightSprings/desktop.nix`.
+`hosts/BrightFalls/desktop-hyprland.nix` (`audio.dock` in
+`hosts/BrightFalls/audio/default.nix`), NightSprings-NixOS in
+`hosts/NightSprings/users/matteo/desk.nix`,
+`hosts/NightSprings/desktop.nix` and `hosts/NightSprings/audio.nix`.
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
@@ -842,6 +844,34 @@ check.
   resample in the client; that is why the row says "daemon" and the details
   show each stream's own quality.
 
+**The dock's devices** (`modules/nixos/desk-audio/`, `custom.desk.audio.dock`)
+follow the desk dock's KVM to either host: the Modi's S24LE format, rates
+and profile set, the Blue's profile set and its 3000 session priority (above
+the dock's webcam microphone), and `audio-output-cycle`. The graph's rates,
+quantum, resampler quality and the Bluetooth codecs are each host's own
+(`hosts/BrightFalls/audio/default.nix`; Aurora's `99-asahi.conf` on
+NightSprings-NixOS). The surround sinks (`surround.nix`, `dock.surround`)
+are BrightFalls only: they exist without the Modi, and WirePlumber keeps a
+default picked by hand for as long as that node exists, so after undocking
+NightSprings-NixOS would stay on a surround sink that feeds nothing instead
+of its speakers. Super+Shift+O skips sinks that are not there, and without
+the Modi only says so.
+
+**Default devices on NightSprings-NixOS** (`hosts/NightSprings/audio.nix`):
+WirePlumber 0.5 makes the current pick by hand the default while it exists
+(`find-selected-default-node.lua`), then the newest earlier pick that exists
+(`state-default-nodes.lua`), and only then the highest `priority.session`;
+an output whose only route is unplugged is not a candidate. With no pick
+present the ranking is the Modi (1109, WirePlumber's own value for a USB analog
+output) over Aurora's speakers (`audio_effect.j316-convolver`, 850) over the
+DisplayPort sinks (lowered to 800 from 1009), with the headphone jack (1009)
+only while plugged in; inputs: the Blue (3000) over Aurora's microphone
+(`effect_output.j316-mic`, 2005). Aurora's speaker and microphone filter
+chains and rules are left as they are. A pick of the Modi (Super+Shift+O,
+or Enter in this panel) comes back with the dock; a pick of the speakers or
+a monitor outranks the Modi until it is removed from
+`~/.local/state/wireplumber/default-nodes`.
+
 ### Calendar panel
 
 `Calendar.qml` (parts in `calendar/`), a 360 px card under the bar's clock.
@@ -1081,8 +1111,8 @@ device reports under 15%.
   the shell turns it off again. It stays on for pairings started here too:
   with it off, the kernel still pairs as initiator but without bonding, so
   nothing would be stored (`net/bluetooth/hci_event.c`, `smp.c`).
-- **Codecs**: WirePlumber offers only SBC, SBC XQ and AAC over Bluetooth, for
-  every device (`hosts/BrightFalls/audio/default.nix`): with LDAC, A2DP from
+- **Codecs**: on BrightFalls WirePlumber offers only SBC, SBC XQ and AAC over
+  Bluetooth, for every device (`hosts/BrightFalls/audio/default.nix`): with LDAC, A2DP from
   a phone never settled against BlueZ 5.87.
 - **Low battery**: one critical notification per device each time it drops
   under 15% (`bluetooth/BluetoothShared.qml`); remembered across reloads, not restarts.
@@ -2471,7 +2501,7 @@ config on GitHub's runners, cause not known.
   `exit`). Under 1 s.
 - `nix build .#checks.x86_64-linux.audio-output-cycle`: builds
   `audio-output-cycle` (Super+Shift+O,
-  `hosts/BrightFalls/users/matteo/audio-output-cycle.nix`) against
+  `modules/nixos/desk-audio/audio-output-cycle.nix`) against
   fake `pw-dump`, `wpctl` and `notify-send` and runs it
   (`tests/audio-output-cycle/run.sh`): the order stereo, surround A,
   surround B and back, a default outside the cycle, a missing surround sink

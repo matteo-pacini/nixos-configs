@@ -564,7 +564,9 @@ not.
 | `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/users/matteo/gaming.nix`) |
 | `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, given to monitors by BrightFalls' `custom.desk.monitors` and matched by description (README, "Wallpaper") |
 | `user/desk/theme.json` | The palette |
-| `../../../hosts/BrightFalls/audio/` | PipeWire and WirePlumber settings the audio panel reports, Bluetooth codecs |
+| `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel") |
+| `../../../hosts/BrightFalls/audio/` | BrightFalls' PipeWire settings the audio panel reports (rates, quantum, resampler), its GPU audio turned off, Bluetooth codecs |
+| `../../../hosts/NightSprings/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and its `audio.output`/`audio.input` |
 
 **Hyprland** (`user/hypr/`): `hyprland.lua` (entry, requires the rest, then
 `rescue.lua`), `monitors.lua` (the host's outputs and workspace rules from `host.lua`, else a catch-all), `internal.lua` (the built-in panel on only while no other monitor is: `hl.on` monitor events, for a host with `internalOutput`), `input.lua`,
@@ -976,8 +978,8 @@ to change once the bug is fixed):
   power is cut (replug); no host-side fix exists upstream. The audio panel
   flags it.
 - With LDAC, phone audio over A2DP never settled against BlueZ 5.87, so
-  WirePlumber offers only SBC, SBC XQ and AAC, for every device
-  (`hosts/BrightFalls/audio/default.nix`).
+  BrightFalls' WirePlumber offers only SBC, SBC XQ and AAC, for every
+  device (`hosts/BrightFalls/audio/default.nix`).
 - `resample.quality` in the PipeWire daemon config does not reach client
   streams, which resample in the client (quality 4).
 - Notification bodies without line breaks show two lines.
