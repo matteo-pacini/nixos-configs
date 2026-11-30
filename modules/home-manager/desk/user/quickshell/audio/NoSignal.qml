@@ -28,7 +28,7 @@ Singleton {
     property string statusRoot: "/proc/asound"
 
     // Node ids of the inputs with no signal.
-    readonly property var ids: Array.from(watches.instances).filter(w => w.verdict === "none").map(w => w.node.id)
+    readonly property var ids: Array.from(watches.instances).filter(w => w.verdict === "none" && w.node !== null).map(w => w.node.id)
     readonly property bool any: ids.length > 0
 
     readonly property var sources: Pipewire.nodes.values.filter(n => n.type === PwNodeType.AudioSource)
@@ -88,8 +88,10 @@ Singleton {
         id: watch
 
         required property PwNode modelData
+        // null once the input goes away: Variants deletes this delegate
+        // later, and its bindings run again before then.
         readonly property PwNode node: modelData
-        readonly property string statusPath: `${root.statusRoot}/card${node.properties["alsa.card"]}/pcm${node.properties["alsa.device"] ?? 0}c/sub${node.properties["alsa.subdevice"] ?? 0}/status`
+        readonly property string statusPath: node === null ? "" : `${root.statusRoot}/card${node.properties["alsa.card"]}/pcm${node.properties["alsa.device"] ?? 0}c/sub${node.properties["alsa.subdevice"] ?? 0}/status`
         // Level monitors included: they run the device as much as a program.
         readonly property var links: Pipewire.linkGroups.values.filter(g => g.source === node)
         readonly property bool running: links.some(g => g.state === PwLinkState.Active)
