@@ -124,9 +124,10 @@ let
     if allowed == null then [ ] else lib.sort lib.lessThan allowed;
   minQuantum = pwProperty "default.clock.min-quantum";
   quality = pwProperty "resample.quality";
-  # Node names as ALSA gives them, to find the rules that apply.
-  modi = propsFor "alsa_output.usb-Schiit_Audio_USB_Modi_Device-00.analog-stereo";
-  blue = propsFor "alsa_input.usb-Generic_Blue_Microphones-00.analog-stereo";
+  cfg = config.custom.desk;
+  # The rules that apply to the named output and input, {} when unnamed.
+  dacProps = if cfg.audio.output == null then { } else propsFor cfg.audio.output.node;
+  micProps = if cfg.audio.input == null then { } else propsFor cfg.audio.input.node;
 
   # The audio panel's "Set in Nix" rows
   # (modules/home-manager/desk/user/quickshell/Audio.qml), on the same terms
@@ -138,9 +139,9 @@ let
       label = "Rates ${khz (lib.head rates)} to ${khz (lib.last rates)} kHz, following the program";
       file = pwFile "default.clock.allowed-rates";
     }
-    ++ lib.optional (lib.hasPrefix "S24" (modi."audio.format" or "")) {
+    ++ lib.optional (lib.hasPrefix "S24" (dacProps."audio.format" or "")) {
       id = "format";
-      label = "Modi opened as 24 bit";
+      label = "${cfg.audio.output.label} opened as 24 bit";
       file = wpFile "audio.format";
     }
     # resample.quality in pipewire.conf reaches the daemon's own nodes, not
@@ -153,9 +154,9 @@ let
       file = pwFile "default.clock.min-quantum";
     }
     # ALSA inputs get 2000 plus their profile's priority (2009 and 2109 here).
-    ++ lib.optional ((blue."priority.session" or 0) >= 3000) {
+    ++ lib.optional ((micProps."priority.session" or 0) >= 3000) {
       id = "input";
-      label = "Blue Microphones ranked first among inputs";
+      label = "${cfg.audio.input.label} ranked first among inputs";
       file = wpFile "priority.session";
     };
 
@@ -189,7 +190,38 @@ let
       };
 in
 {
-  options.custom.desk.enable = lib.mkEnableOption "the desk's system half: Hyprland under UWSM, greetd, and the services its shell uses";
+  options.custom.desk =
+    let
+      device =
+        kind:
+        lib.mkOption {
+          type = lib.types.nullOr (
+            lib.types.submodule {
+              options = {
+                node = lib.mkOption {
+                  type = lib.types.str;
+                  description = "The ALSA ${kind}'s PipeWire node name, as WirePlumber's rules match it.";
+                };
+                label = lib.mkOption {
+                  type = lib.types.str;
+                  description = "Its name in the audio panel's \"Set in Nix\" rows.";
+                };
+              };
+            }
+          );
+          default = null;
+          description = "The ${kind} whose WirePlumber rules the audio panel reports; null for none.";
+        };
+    in
+    {
+      enable = lib.mkEnableOption "the desk's system half: Hyprland under UWSM, greetd, and the services its shell uses";
+      user = lib.mkOption {
+        type = lib.types.str;
+        description = "The desk's user: greetd logs them in at the first login of a boot, and their Home Manager configuration gets the generated locked.json files.";
+      };
+      audio.output = device "output";
+      audio.input = device "input";
+    };
 
   # The Hyprland block comes first: the order of custom.fonts.extraPackages
   # (fira-sans, then adwaita-fonts) is part of the font derivations, so
@@ -197,11 +229,12 @@ in
   config = lib.mkIf config.custom.desk.enable (
     lib.mkMerge [
       {
-        home-manager.users.matteo.xdg.dataFile."desk/network/locked.json".text = builtins.toJSON lockedRows;
-        home-manager.users.matteo.xdg.dataFile."desk/audio/locked.json".text = builtins.toJSON audioRows;
-        home-manager.users.matteo.xdg.dataFile."desk/system/locked.json".text = builtins.toJSON systemRows;
-        home-manager.users.matteo.xdg.dataFile."desk/bluetooth/locked.json".text =
-          builtins.toJSON bluetoothRows;
+        home-manager.users.${cfg.user}.xdg.dataFile = {
+          "desk/network/locked.json".text = builtins.toJSON lockedRows;
+          "desk/audio/locked.json".text = builtins.toJSON audioRows;
+          "desk/system/locked.json".text = builtins.toJSON systemRows;
+          "desk/bluetooth/locked.json".text = builtins.toJSON bluetoothRows;
+        };
 
         programs.hyprland = {
           enable = true;
@@ -263,7 +296,7 @@ in
             in
             {
               initial_session = {
-                user = "matteo";
+                inherit (cfg) user;
                 command = session;
               };
               default_session.command = "${lib.getExe pkgs.tuigreet} --time --remember --cmd '${session}'";

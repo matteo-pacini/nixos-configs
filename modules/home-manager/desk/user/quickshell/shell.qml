@@ -1,7 +1,8 @@
 // The desktop shell: one Quickshell process. Each component is a file in
-// this directory and one line below. The installed copy is read-only; a
+// this directory and one line below, in a loader when it belongs to a panel
+// a host can turn off (Host.qml). The installed copy is read-only; a
 // switch that changes it reloads the shell through the "shell" target below.
-// See hosts/BrightFalls/users/matteo/hyprland/README.md in nixos-configs.
+// See modules/home-manager/desk/README.md in nixos-configs.
 
 // Read at startup only, so a change needs a restart. Sets the icon theme
 // here rather than leaving it to Qt's platform theme, whose answer depends on
@@ -35,17 +36,38 @@ ShellRoot {
     SessionMenu {}
     Polkit {}
     Network {}
-    Audio {}
-    Calendar {}
-    CalendarFull {}
-    System {}
+    LazyLoader {
+        active: Host.shows("Audio")
+        Audio {}
+    }
+    LazyLoader {
+        active: Host.shows("Calendar")
+        Calendar {}
+    }
+    LazyLoader {
+        active: Host.shows("CalendarFull")
+        CalendarFull {}
+    }
+    LazyLoader {
+        active: Host.shows("System")
+        System {}
+    }
     BluetoothPanel {}
-    Office {}
+    LazyLoader {
+        active: Host.shows("Office")
+        Office {}
+    }
     Fleet {}
     Tailscale {}
     Tokens {}
-    Weather {}
+    LazyLoader {
+        active: Host.shows("Weather")
+        Weather {}
+    }
     TrayMenu {}
-    Reminders {}
+    LazyLoader {
+        active: Host.shows("Reminders")
+        Reminders {}
+    }
     Lockscreen {}
 }

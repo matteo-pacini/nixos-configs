@@ -14,7 +14,7 @@ require("autostart")
 
 -- Last, so it rebinds its keys even when bindings.lua fails or drops them.
 -- It is the read-only copy under ~/.local/share/desk (see
--- hosts/BrightFalls/users/matteo/hyprland/README.md in nixos-configs),
+-- modules/home-manager/desk/README.md in nixos-configs),
 -- outside ~/.config/hypr, so it goes by absolute path, which Hyprland's
 -- require() resolves as a file. pcall: a missing file would raise here.
 local data = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")

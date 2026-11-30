@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs
 import "weather.js" as W
 
 // What Bar.qml and Weather.qml share: where the panel is open, the weather
@@ -30,7 +31,7 @@ Singleton {
     // The generated coast file's rings, [] until it loads.
     property var coast: []
 
-    readonly property string configPath: "/run/agenix/shared/weather"
+    readonly property string configPath: Host.weatherConfig
     readonly property string coastPath: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/desk/weather/coast.json"
 
     // The current helper process has started.
@@ -114,7 +115,8 @@ Singleton {
         id: proc
 
         command: ["desk-weather", "--config", root.configPath]
-        running: true
+        // Never on a host without the weather panel (Host.qml).
+        running: Host.panels.weather === true
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => root.handle(line)
@@ -138,7 +140,7 @@ Singleton {
         onExited: code => console.warn("weather helper exited with", code)
         // Without `started` first, the binary could not be run.
         onRunningChanged: {
-            if (running)
+            if (running || Host.panels.weather !== true)
                 return;
             const why = root.started ? "stopped" : "missing";
             root.started = false;

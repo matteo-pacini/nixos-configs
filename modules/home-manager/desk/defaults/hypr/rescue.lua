@@ -16,8 +16,13 @@ rescue("Session", "SUPER + SHIFT + R", "Reload config", hl.dsp.reload_config())
 -- UWSM stops the session's units in order; exiting Hyprland directly would
 -- pull the compositor out from under them.
 rescue("Session", "SUPER + SHIFT + ESCAPE", "Exit session", hl.dsp.exec_cmd("uwsm stop"))
--- DP-1 and DP-2 back as declared if single-monitor left DP-2 off
--- (hosts/BrightFalls/display-layout.sh). Works while locked too, since the
--- lock may be on a monitor nobody can see.
-rescue("Session", "SUPER + SHIFT + D", "Restore monitors", hl.dsp.exec_cmd("display-layout restore"),
-    { locked = true })
+-- This host's own rescue binds (custom.desk.rescueBindings), from the
+-- generated host.lua beside this file. pcall: the file may be missing, and a
+-- host.lua that fails to run loads as an empty table. An error in the binds
+-- themselves is listed by `hyprctl configerrors`; the binds above are
+-- already in place by then.
+local data = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")
+local ok, host = pcall(require, data .. "/desk/hypr/host.lua")
+if ok and type(host) == "table" and type(host.rescue) == "function" then
+    host.rescue(rescue)
+end

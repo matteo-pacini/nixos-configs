@@ -78,7 +78,7 @@ jobs:
             .#checks.x86_64-linux.herdr-scripts \
             .#checks.x86_64-linux.herdr-headless
 
-  # hosts/BrightFalls/users/matteo/hyprland/tests: needs only cache.nixos.org, so no tailnet.
+  # modules/home-manager/desk/tests: needs only cache.nixos.org, so no tailnet.
   brightfalls-tests:
     runs-on: ubuntu-24.04
     steps:

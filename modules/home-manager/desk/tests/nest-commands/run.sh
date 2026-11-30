@@ -53,6 +53,6 @@ plant "a non-literal command site" 'Launcher.qml:[0-9]+: command from "cmd" is n
 plant "a dispatch that execs" 'Bar.qml:[0-9]+: a Hyprland dispatch runs a command' qs/Bar.qml 's/hl\.dsp\.focus(/hl.dsp.exec_cmd(/'
 plant "a fake removed from bin" '^FAIL nmcli \(Network.qml' nest/fakes/bin/nmcli rm
 plant "a component missing from dev.qml" "dev.qml's loaders" nest/dev.qml '/root\.want("Weather")/,+1d'
-plant "a component added to shell.qml" "is not shell.qml's components" qs/shell.qml 's/^    Weather {}$/    Weather {}\n    Clock {}/'
+plant "a component added to shell.qml" "is not shell.qml's components" qs/shell.qml 's/^    Tokens {}$/    Tokens {}\n    Clock {}/'
 
 exit "$failed"

@@ -1,0 +1,64 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+// This host's part of the shell, from ~/.local/share/desk/host.json, which
+// Home Manager generates from custom.desk (README.md, "Per-host data"). Read
+// once, when first used; a switch that changes the file reloads the shell. A
+// missing or unparsable file, or a missing key, gives the value below: every
+// optional panel off, no workspace bound to a monitor, the lock preview on
+// the first screen.
+Singleton {
+    id: root
+
+    property var file: ({})
+
+    // The optional panels this host runs, by name: audio, calendar, office,
+    // system, weather. Every other component is always on.
+    readonly property var panels: file.panels ?? ({})
+    // Each monitor's own workspaces, by connector name.
+    readonly property var workspaceMonitors: file.workspaceMonitors ?? ({})
+    // The monitor the lock's preview opens on, by connector name; "" for the
+    // first screen.
+    readonly property string lockPreviewScreen: file.lockPreviewScreen ?? ""
+    // The weather helper's config file (an agenix secret's path).
+    readonly property string weatherConfig: file.weatherConfig ?? ""
+
+    // shell.qml's components that belong to an optional panel.
+    readonly property var componentPanels: ({
+            Audio: "audio",
+            Calendar: "calendar",
+            CalendarFull: "calendar",
+            Reminders: "calendar",
+            System: "system",
+            Office: "office",
+            Weather: "weather"
+        })
+
+    // Whether shell.qml's component `name` runs on this host.
+    function shows(name: string): bool {
+        const panel = componentPanels[name];
+        return panel === undefined || panels[panel] === true;
+    }
+
+    FileView {
+        path: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/desk/host.json"
+        printErrors: false
+        blockLoading: true
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                root.file = parsed !== null && typeof parsed === "object" ? parsed : {};
+            } catch (e) {
+                console.warn("host.json:", e.message);
+                root.file = {};
+            }
+        }
+        onLoadFailed: {
+            console.warn("host.json: not readable; optional panels off");
+            root.file = {};
+        }
+    }
+}

@@ -6,7 +6,8 @@
 //
 // Which components load comes from $NEST_STATE/harness.json:
 //   {"components": ["Bar", "Weather", ...]}
-// Missing, unreadable or without a list: every component in `safe`. The
+// Missing, unreadable or without a list: every component in `safe`. Either
+// way, a component the nest's host.json turns off does not load. The
 // file is watched; a change loads and unloads components in place, without
 // a reload. A singleton stays once something has used it, so a helper it
 // runs (desk-weather, desk-mqtt, desk-fleet) keeps running after its panel
@@ -38,8 +39,9 @@ ShellRoot {
     // be unloaded a moment later.
     property var chosen: []
 
+    // A component the host turns off (host.json, Host.qml) stays off here too.
     function want(name: string): bool {
-        return chosen.includes(name);
+        return chosen.includes(name) && Host.shows(name);
     }
 
     // The same target and answer as shell.qml's.

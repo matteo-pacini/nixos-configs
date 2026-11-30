@@ -3,13 +3,14 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs
 import "office.js" as O
 
 // What Bar.qml and Office.qml share: where the panel is open, and the office
 // devices as `desk-mqtt` reports them (desk-mqtt.py in nixos-configs
-// describes the protocol). The helper runs for as long as the shell does and
-// is started again if it exits; `office` is office.js's state, rebuilt from
-// its events.
+// describes the protocol). On a host with the office panel (Host.qml) the
+// helper runs for as long as the shell does and is started again if it exits;
+// `office` is office.js's state, rebuilt from its events.
 Singleton {
     id: root
 
@@ -72,7 +73,8 @@ Singleton {
         id: proc
 
         command: root.readOnly ? ["desk-mqtt", "--read-only"] : ["desk-mqtt"]
-        running: true
+        // Never on a host without the office panel (Host.qml).
+        running: Host.panels.office === true
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => root.handle(line)
@@ -84,7 +86,7 @@ Singleton {
         // Also the only signal when it fails to start (no binary).
         onRunningChanged: {
             root.office = O.initial(running);
-            if (running)
+            if (running || Host.panels.office !== true)
                 return;
             restart.start();
         }

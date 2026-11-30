@@ -12,6 +12,7 @@
     ./browser.nix
     ./services.nix
     ./gaming.nix
+    ./desk.nix
   ];
 
   home.username = "matteo";
@@ -65,7 +66,6 @@
   custom.herdr.workbench.enable = true;
   custom.herdr.workbench.nixpkgsPrs.enable = true;
   custom.hex.enable = true;
-  custom.desk.enable = true;
   custom.phone.scrcpy.enable = true;
   custom.mpv.enable = true;
   custom.mpv.jellyfinShim.enable = true;

@@ -61,12 +61,9 @@ Scope {
     readonly property int fontSize: 16
     readonly property int iconSize: 18
     readonly property int gap: 12
-    // Each monitor's own workspaces. Must match the workspace rules in
-    // hypr/monitors.lua.
-    readonly property var workspaceMonitors: ({
-            "DP-1": [1, 2, 3, 4, 5],
-            "DP-2": [6, 7, 8, 9, 10]
-        })
+    // Each monitor's own workspaces, from the same custom.desk.monitors as the
+    // workspace rules in hypr/monitors.lua.
+    readonly property var workspaceMonitors: Host.workspaceMonitors
     readonly property color soft: Style.soft
 
     // Game mode (Super+Ctrl+G in hypr/bindings.lua) is the only thing that
@@ -434,7 +431,8 @@ Scope {
 
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: CalendarPanel.toggleRequested(bar.modelData.name)
+                        onClicked: if (Host.panels.calendar === true)
+                            CalendarPanel.toggleRequested(bar.modelData.name)
                     }
                 }
 
@@ -507,6 +505,7 @@ Scope {
                         readonly property bool panelOpen: WeatherShared.screen === bar.modelData.name
                         readonly property var shown: WeatherView.barView(WeatherShared.st, WeatherShared.now)
 
+                        visible: Host.panels.weather === true
                         width: weatherRow.implicitWidth
                         height: parent.height
 
@@ -696,6 +695,7 @@ Scope {
                         readonly property bool panelOpen: OfficeShared.screen === bar.modelData.name
                         readonly property var shown: OfficeView.barView(OfficeShared.office, Date.now())
 
+                        visible: Host.panels.office === true
                         width: officeRow.implicitWidth
                         height: parent.height
 
@@ -759,6 +759,7 @@ Scope {
                         // closed (level 0 sources).
                         readonly property var temps: [[s.cpuTemp, Sensors.heat("cpu", s.cpuTemp)], [s.egpuPresent && s.egpuAwake ? s.egpuJunction : null, Sensors.heat("junction", s.egpuJunction)]].filter(t => t[0] !== null && t[0] !== undefined)
 
+                        visible: Host.panels.system === true
                         width: systemRow.implicitWidth
                         height: parent.height
 
@@ -1003,6 +1004,7 @@ Scope {
                             return description.match(/\(([^)]+)\)\s*$/)?.[1] ?? description;
                         }
 
+                        visible: Host.panels.audio === true
                         width: audioRow.implicitWidth
                         height: parent.height
 

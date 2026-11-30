@@ -1,0 +1,27 @@
+{
+  "lockPreviewScreen": "DP-2",
+  "panels": {
+    "audio": true,
+    "calendar": true,
+    "office": true,
+    "system": true,
+    "weather": true
+  },
+  "weatherConfig": "/run/agenix/shared/weather",
+  "workspaceMonitors": {
+    "DP-1": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "DP-2": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ]
+  }
+}

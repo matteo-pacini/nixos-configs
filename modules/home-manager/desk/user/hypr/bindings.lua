@@ -15,12 +15,23 @@ local function launch(cmd)
     return hl.dsp.exec_cmd("uwsm app -- " .. cmd)
 end
 
+-- This host's panels and binds (custom.desk) from the generated host.lua,
+-- loaded as in monitors.lua. Without it, only the binds every host has.
+local data = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")
+local ok, host = pcall(require, data .. "/desk/hypr/host.lua")
+if not ok or type(host) ~= "table" then
+    host = {}
+end
+local panels = type(host.panels) == "table" and host.panels or {}
+
 -- Super+Return (terminal), Super+Shift+R (reload) and Super+Shift+Escape
 -- (exit) are in rescue.lua.
 bind("Apps", "SUPER + SPACE", "App launcher", hl.dsp.exec_cmd("qs ipc call launcher toggle"))
 bind("Apps", "SUPER + CTRL + RETURN", "Herdr", launch("herdr-app"))
 bind("Apps", "SUPER + SHIFT + B", "Firefox", launch("firefox"))
-bind("Apps", "SUPER + SHIFT + S", "Steam", launch("steam"))
+if host.gaming then
+    bind("Apps", "SUPER + SHIFT + S", "Steam", launch("steam"))
+end
 
 bind("Windows", "SUPER + W", "Close window", hl.dsp.window.close())
 bind("Windows", "SUPER + F", "Fullscreen", hl.dsp.window.fullscreen({ mode = "fullscreen" }))
@@ -34,7 +45,7 @@ end
 bind("Windows", "SUPER + mouse:272", "Move window", hl.dsp.window.drag(), { mouse = true })
 bind("Windows", "SUPER + mouse:273", "Resize window", hl.dsp.window.resize(), { mouse = true })
 
--- Workspaces 1-5 are on DP-1, 6-10 on DP-2 (monitors.lua).
+-- Which monitor each workspace is on: custom.desk.monitors (monitors.lua).
 for i = 1, 10 do
     bind("Workspaces", "SUPER + " .. i % 10, "Go to workspace 1 to 10", hl.dsp.focus({ workspace = i }))
 end
@@ -42,7 +53,9 @@ for i = 1, 10 do
     bind("Workspaces", "SUPER + SHIFT + " .. i % 10, "Move window to workspace", hl.dsp.window.move({ workspace = i }))
 end
 
-bind("Audio and media", "SUPER + SHIFT + O", "Cycle audio output", hl.dsp.exec_cmd("audio-output-cycle"))
+if panels.audio then
+    bind("Audio and media", "SUPER + SHIFT + O", "Cycle audio output", hl.dsp.exec_cmd("audio-output-cycle"))
+end
 bind("Audio and media", "XF86AudioRaiseVolume", "Volume up / down",
     hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
 bind("Audio and media", "XF86AudioLowerVolume", "Volume up / down",
@@ -90,19 +103,21 @@ bind("Notifications", "SUPER + SHIFT + COMMA", "Dismiss all", hl.dsp.exec_cmd("q
 -- Critical notifications still show.
 bind("Notifications", "SUPER + CTRL + COMMA", "Do not disturb", hl.dsp.exec_cmd("qs ipc call notifications toggleDnd"))
 
--- DP-2 off, no animations or blur; again to undo. Turning it off reloads the
--- config, which brings back DP-2, animations and blur from the other files
--- and resets this flag with the rest of Lua state.
-local gameMode = false
-bind("Session", "SUPER + CTRL + G", "Game mode", function()
-    if gameMode then
-        hl.dispatch(hl.dsp.reload_config())
-        return
-    end
-    gameMode = true
-    hl.monitor({ output = "DP-2", disabled = true })
-    hl.config({ animations = { enabled = false }, decoration = { blur = { enabled = false } } })
-end)
+if host.gaming then
+    -- DP-2 off, no animations or blur; again to undo. Turning it off reloads the
+    -- config, which brings back DP-2, animations and blur from the other files
+    -- and resets this flag with the rest of Lua state.
+    local gameMode = false
+    bind("Session", "SUPER + CTRL + G", "Game mode", function()
+        if gameMode then
+            hl.dispatch(hl.dsp.reload_config())
+            return
+        end
+        gameMode = true
+        hl.monitor({ output = "DP-2", disabled = true })
+        hl.config({ animations = { enabled = false }, decoration = { blur = { enabled = false } } })
+    end)
+end
 bind("Session", "SUPER + K", "Keybindings", hl.dsp.exec_cmd("qs ipc call cheatsheet toggle"))
 bind("Session", "SUPER + ESCAPE", "Session menu", hl.dsp.exec_cmd("qs ipc call session toggle"))
 -- The command in quickshell/LockState.qml, run here directly so the key locks
@@ -111,19 +126,31 @@ local config = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
 bind("Session", "SUPER + L", "Lock", hl.dsp.exec_cmd("systemd-run --user --unit=desk-lock --collect --quiet qs -n -p "
     .. config .. "/quickshell/lock.qml"))
 bind("Session", "SUPER + N", "Network", hl.dsp.exec_cmd("qs ipc call network toggle"))
-bind("Session", "SUPER + A", "Audio", hl.dsp.exec_cmd("qs ipc call audio toggle"))
-bind("Session", "SUPER + C", "Calendar", hl.dsp.exec_cmd("qs ipc call calendar toggle"))
-bind("Session", "SUPER + SHIFT + C", "Calendar, full screen", hl.dsp.exec_cmd("qs ipc call calendarfull toggle"))
-bind("Session", "SUPER + Y", "System", hl.dsp.exec_cmd("qs ipc call system toggle"))
+if panels.audio then
+    bind("Session", "SUPER + A", "Audio", hl.dsp.exec_cmd("qs ipc call audio toggle"))
+end
+if panels.calendar then
+    bind("Session", "SUPER + C", "Calendar", hl.dsp.exec_cmd("qs ipc call calendar toggle"))
+    bind("Session", "SUPER + SHIFT + C", "Calendar, full screen", hl.dsp.exec_cmd("qs ipc call calendarfull toggle"))
+end
+if panels.system then
+    bind("Session", "SUPER + Y", "System", hl.dsp.exec_cmd("qs ipc call system toggle"))
+end
 bind("Session", "SUPER + B", "Bluetooth", hl.dsp.exec_cmd("qs ipc call bluetooth toggle"))
-bind("Session", "SUPER + O", "Office", hl.dsp.exec_cmd("qs ipc call office toggle"))
+if panels.office then
+    bind("Session", "SUPER + O", "Office", hl.dsp.exec_cmd("qs ipc call office toggle"))
+end
 -- Super+F is Fullscreen.
 bind("Session", "SUPER + G", "Fleet", hl.dsp.exec_cmd("qs ipc call fleet toggle"))
 bind("Session", "SUPER + V", "Tailscale", hl.dsp.exec_cmd("qs ipc call tailscale toggle"))
 bind("Session", "SUPER + U", "Tokens", hl.dsp.exec_cmd("qs ipc call tokens toggle"))
-bind("Session", "SUPER + H", "Weather", hl.dsp.exec_cmd("qs ipc call weather toggle"))
+if panels.weather then
+    bind("Session", "SUPER + H", "Weather", hl.dsp.exec_cmd("qs ipc call weather toggle"))
+end
 -- Super+Shift+B is Firefox.
 bind("Session", "SUPER + CTRL + B", "Bluetooth on/off", hl.dsp.exec_cmd("qs ipc call bluetooth power"))
--- logind must ignore a short press (HandlePowerKey in desktop-hyprland.nix),
--- or it powers off before the menu shows.
-bind("Session", "XF86PowerOff", "Session menu", hl.dsp.exec_cmd("qs ipc call session toggle"))
+-- logind must ignore a short press (HandlePowerKey), or it powers off before
+-- the menu shows.
+if host.powerKeyMenu then
+    bind("Session", "XF86PowerOff", "Session menu", hl.dsp.exec_cmd("qs ipc call session toggle"))
+end

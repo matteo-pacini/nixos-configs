@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # The Hyprland config as Home Manager installs it: user/hypr under
-# $XDG_CONFIG_HOME/hypr, defaults/hypr under $XDG_DATA_HOME/desk/hypr,
-# theme.json under $XDG_CONFIG_HOME/desk.
+# $XDG_CONFIG_HOME/hypr, defaults/hypr and a host's generated host.lua under
+# $XDG_DATA_HOME/desk/hypr, theme.json under $XDG_CONFIG_HOME/desk.
 #   verify: Hyprland --verify-config must accept the entry point and the two
-#     read-only files on their own, and the entry point must reach those two
-#     at their installed paths: it loads them through pcall, so a missing one
-#     is not an error.
+#     read-only files on their own, and the entry point must reach those and
+#     host.lua at their installed paths: it loads them through pcall, so a
+#     missing one is not an error, and without host.lua the config is still
+#     accepted.
 #   theme: theme.lua's reading of theme.json, run under the Lua Hyprland
 #     embeds; needs no Hyprland.
-# Usage: run.sh verify <Hyprland> <user dir> <defaults dir>
+# Usage: run.sh verify <Hyprland> <user dir> <defaults dir> <host.lua>
 #        run.sh theme <lua> <user dir> <defaults dir>
 #   (needs bash, coreutils, grep and sed on PATH, and jq for theme)
 set -euo pipefail
@@ -27,6 +28,10 @@ mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME/desk" "$XDG_RUNTIME_DIR"
 cp -r "$user/hypr" "$user/desk" "$XDG_CONFIG_HOME/"
 cp -r "$defaults/hypr" "$XDG_DATA_HOME/desk/"
 chmod -R u+w "$work"
+if [ "$mode" = verify ]; then
+  cp "$5" "$XDG_DATA_HOME/desk/hypr/host.lua"
+  chmod u+w "$XDG_DATA_HOME/desk/hypr/host.lua"
+fi
 
 failed=0
 check() { # name expected actual
@@ -64,7 +69,7 @@ if [ "$mode" = verify ]; then
   cp "$work/input.lua" "$XDG_CONFIG_HOME/hypr/input.lua"
 
   # An error planted in each read-only file shows that hyprland.lua loads it.
-  for f in rescue theme; do
+  for f in rescue theme host; do
     cp "$XDG_DATA_HOME/desk/hypr/$f.lua" "$work/$f.lua"
     sed -i '1i error("planted")' "$XDG_DATA_HOME/desk/hypr/$f.lua"
     verify "$XDG_CONFIG_HOME/hypr/hyprland.lua"
@@ -72,6 +77,12 @@ if [ "$mode" = verify ]; then
       "$rc $(grep -c "$f.lua:[0-9]*: planted" <<<"$out")"
     cp "$work/$f.lua" "$XDG_DATA_HOME/desk/hypr/$f.lua"
   done
+
+  # Without host.lua: the fallback monitor rule and no host binds.
+  mv "$XDG_DATA_HOME/desk/hypr/host.lua" "$work/host.lua"
+  verify "$XDG_CONFIG_HOME/hypr/hyprland.lua"
+  check "hyprland.lua without host.lua" "0 config ok" "$rc $out"
+  mv "$work/host.lua" "$XDG_DATA_HOME/desk/hypr/host.lua"
   exit "$failed"
 fi
 

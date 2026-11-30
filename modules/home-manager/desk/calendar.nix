@@ -9,7 +9,8 @@
   ...
 }:
 let
-  secret = name: osConfig.age.secrets."shared/caldav-${name}".path;
+  cfg = config.custom.desk;
+  secret = name: osConfig.age.secrets.${cfg.secrets."caldav${name}"}.path;
   catSecret = name: "cmd ${lib.getExe' pkgs.coreutils "cat"} ${secret name}";
 
   vdir = "${config.xdg.dataHome}/calendars";
@@ -23,7 +24,7 @@ let
   };
 in
 {
-  config = lib.mkIf config.custom.desk.enable {
+  config = lib.mkIf (cfg.enable && cfg.panels.calendar) {
     # Nothing is ever written to the server: `read_only` makes pimsync refuse
     # any write to it, and `one_way` plans none (local edits are reverted
     # instead). `on_empty sync` lets a calendar emptied on the server empty
@@ -42,14 +43,14 @@ in
       storage remote {
       	type caldav
       	url {
-      		${catSecret "url"}
+      		${catSecret "Url"}
       	}
       	discovery principal
       	username {
-      		${catSecret "user"}
+      		${catSecret "User"}
       	}
       	password {
-      		${catSecret "password"}
+      		${catSecret "Password"}
       	}
       	read_only
       	interval 0
@@ -65,7 +66,7 @@ in
     # Lets the panel open the web calendar without the address being in the
     # repository or in QML: it reads the decrypted file at run time.
     xdg.dataFile."desk/calendar/source.json".text = builtins.toJSON {
-      url_file = secret "url";
+      url_file = secret "Url";
     };
 
     systemd.user.services.calendar-sync = {

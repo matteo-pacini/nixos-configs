@@ -447,7 +447,7 @@
         // inputs.nixpkgs.lib.optionalAttrs (system == "x86_64-linux") (
           import ./modules/home-manager/desk/tests {
             pkgs = inputs.nixpkgs.legacyPackages.${system};
-            home = self.nixosConfigurations.BrightFalls.config.home-manager.users.matteo;
+            homes.BrightFalls = self.nixosConfigurations.BrightFalls.config.home-manager.users.matteo;
           }
           // import ./modules/home-manager/herdr/tests/headless.nix {
             pkgs = inputs.nixpkgs.legacyPackages.${system};

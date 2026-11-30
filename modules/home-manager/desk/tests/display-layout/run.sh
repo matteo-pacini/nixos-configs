@@ -2,13 +2,13 @@
 # Tests for hosts/BrightFalls/display-layout.sh (single-monitor and the
 # restore behind Super+Shift+D) against a fake hyprctl, run with errexit,
 # nounset and pipefail as writeShellApplication runs it.
-# Usage: run.sh <display-layout.sh> <monitors.lua>
+# Usage: run.sh <display-layout.sh> <host.lua>
 #   (needs bash, coreutils, jq, grep and sed on PATH)
 #
 # The fake keeps the active monitors in $fake/monitors, one
 # "<name> <workspace> <focused>" line each, applies hl.monitor rules from
 # `eval` at once, logs every call to $fake/log, and does on `reload` what
-# $fake/reload says: "good" (monitors.lua: DP-1 and DP-2) or "noop" (a
+# $fake/reload says: "good" (host.lua: DP-1 and DP-2) or "noop" (a
 # config that does not parse).
 set -euo pipefail
 
@@ -126,7 +126,7 @@ lua=$2
 for o in DP-1 DP-2; do
   want=$(grep -o "hl.monitor({ output = \"$o\", mode = [^)]*)" "$lua" | sed 's/, mode/, disabled = false, mode/')
   got=$(grep -o "hl.monitor({ output = \"$o\", disabled = false, [^)]*)" "$script")
-  check "$o rule as in monitors.lua" "$want" "$got"
+  check "$o rule as in host.lua" "$want" "$got"
 done
 
 setup stopped good

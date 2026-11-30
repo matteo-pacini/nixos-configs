@@ -3,7 +3,8 @@
 # (ipc.js), then the same on copies with one fault planted each, which must
 # fail with a message naming the fault.
 # Usage: run.sh [--dev <dev.qml>] <quickshell dir> <bindings.lua> <rescue.lua>
-#     <qml import dir>...
+#     <host.lua> <qml import dir>...
+#   host.lua: a host's generated one, for its rescue binds.
 #   (needs qmllint, jq, node and coreutils on PATH; ipc.js and allowlist are
 #   read from this script's directory)
 #   --dev: also desk-nest's root (nest/dev.qml), linted at the root of a
@@ -40,7 +41,8 @@ fi
 src=$(realpath "$1")
 bindings=$(realpath "$2")
 rescue=$(realpath "$3")
-shift 3
+hostlua=$(realpath "$4")
+shift 4
 imports=()
 for dir in "$@"; do imports+=(-I "$dir"); done
 work=$(mktemp -d)
@@ -116,7 +118,7 @@ if lint "$work/tree" 1 "${files[@]}"; then
 else
   failed=1
 fi
-ipc "$work/tree" "$bindings" "$rescue" || failed=1
+ipc "$work/tree" "$bindings" "$rescue" "$hostlua" || failed=1
 if [ -n "$dev" ]; then
   prepare "$work/nest"
   cp "$dev" "$work/nest/qs/dev.qml"
@@ -136,7 +138,7 @@ plant() { # name, pattern, file in the tree (or bindings.lua, dev.qml), sed scri
   if [ "$3" = bindings.lua ]; then
     cp "$bindings" "$dir/bindings.lua"
     sed -i "$4" "$dir/bindings.lua"
-    out=$(ipc "$dir" "$dir/bindings.lua" "$rescue") || rc=$?
+    out=$(ipc "$dir" "$dir/bindings.lua" "$rescue" "$hostlua") || rc=$?
   elif [ "$3" = dev.qml ]; then
     cp "$dev" "$dir/qs/dev.qml"
     sed -i "$4" "$dir/qs/dev.qml"
@@ -144,7 +146,7 @@ plant() { # name, pattern, file in the tree (or bindings.lua, dev.qml), sed scri
   else
     sed -i "$4" "$dir/qs/$3"
     cmp -s "$src/$3" "$dir/qs/$3" && { echo "FAIL $1: the plant changed nothing"; failed=1; return; }
-    out=$(lint "$dir" 0 "$dir/qs/$3" && ipc "$dir" "$bindings" "$rescue") || rc=$?
+    out=$(lint "$dir" 0 "$dir/qs/$3" && ipc "$dir" "$bindings" "$rescue" "$hostlua") || rc=$?
   fi
   if [ "$rc" != 0 ] && grep -qE -- "$2" <<<"$out"; then
     echo "ok   $1: $(grep -m1 -E -- "$2" <<<"$out")"

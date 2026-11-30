@@ -11,6 +11,8 @@ work) is in [AGENTS.md](AGENTS.md).
 
 - [The session](#the-session)
 - [Two layers](#two-layers)
+- [Per-host data](#per-host-data) (the `custom.desk` options, `host.json`,
+  `host.lua`)
 - [Activation](#activation)
 - [Deploying a change](#deploying-a-change)
 - [desk-nest](#desk-nest) (the shell in a sealed nested Hyprland, on
@@ -49,8 +51,9 @@ session ends, tuigreet asks for the password on VT 1 and starts the same
 session. The plain `hyprland.desktop` stays installed for `uwsm start`,
 with `NoDisplay` so no session chooser offers it
 (`modules/nixos/desk.nix`). `~/.config/uwsm/env-hyprland` is a read-only Nix-managed
-file that points `AQ_DRM_DEVICES` at the udev links `/dev/dri/dgpu` and
-`/dev/dri/igpu`, and sets `XCURSOR_THEME` and `XCURSOR_SIZE` from
+file that sets `AQ_DRM_DEVICES` from `custom.desk.drmDevices` when a host
+gives it (BrightFalls: the udev links `/dev/dri/dgpu` and `/dev/dri/igpu`),
+and sets `XCURSOR_THEME` and `XCURSOR_SIZE` from
 `home.pointerCursor` (`hosts/BrightFalls/users/matteo/desktop.nix`): UWSM sources only
 `/etc/profile` and `~/.profile`, so Home Manager's session variables never
 reach the session.
@@ -65,27 +68,31 @@ cursor (Dracula, XCursor only, 24 px), the dark
 colour scheme and the default apps (`mimeapps.list`, a read-only link) are
 in `hosts/BrightFalls/users/matteo/desktop.nix`.
 
-- Workspaces 1 to 5 belong to DP-1 and 6 to 10 to DP-2 (`hypr/monitors.lua`,
-  matched by `workspaceMonitors` in `quickshell/Bar.qml`); Super+1 … Super+0
+- Workspaces 1 to 5 belong to DP-1 and 6 to 10 to DP-2 on BrightFalls
+  (`custom.desk.monitors`, see [Per-host data](#per-host-data): the workspace
+  rules in `host.lua`, and the bar's `workspaceMonitors` from `host.json`); Super+1 … Super+0
   focus them, Super+Shift+1 … 0 move a window there. A config reload does not
   move existing workspaces; a login or a monitor reconnect does.
-- Game mode, Super+Ctrl+G: DP-2 off, no animations or blur; again to undo
+- Game mode, Super+Ctrl+G (`custom.desk.gaming`, BrightFalls only): DP-2 off, no animations or blur; again to undo
   (that reloads the config). Workspaces 6 to 10 sit on DP-1 meanwhile.
-- Games (`steam_app_<id>` or `*.exe` classes, `hypr/rules.lua`) go real
+- Games (`steam_app_<id>` or `*.exe` classes, `hypr/rules.lua`, with
+  `custom.desk.gaming`) go real
   fullscreen on DP-1 with tearing allowed, the game content type (direct
   scanout) and the pointer confined.
 - `defaults/hypr/rescue.lua` keeps Super+Return (terminal), Super+Shift+R
-  (reload), Super+Shift+Escape (exit, `uwsm stop`) and Super+Shift+D
-  (restore the monitors, see [single-monitor](#single-monitor)) bound even
-  when `bindings.lua` is broken.
-- logind ignores the sleep key and a short press of the power key, which
-  opens the session menu instead; a long press still powers off.
+  (reload), Super+Shift+Escape (exit, `uwsm stop`) and the host's
+  `custom.desk.rescueBindings` (BrightFalls: Super+Shift+D, restore the
+  monitors, see [single-monitor](#single-monitor)) bound even when
+  `bindings.lua` is broken.
+- On BrightFalls logind ignores the sleep key and a short press of the power
+  key, which opens the session menu instead (`custom.desk.powerKeyMenu`); a
+  long press still powers off.
 
 ## Two layers
 
 | Directory | Installed at | How |
 |-----------|--------------|-----|
-| `defaults/` | `~/.local/share/desk/` | Read-only links into the store, one per file (`xdg.dataFile`). Holds what a broken file under `user/` must not be able to take down: `hypr/rescue.lua` (terminal, reload, exit and restore-monitors binds) and `hypr/theme.lua` (reads the palette, with built-in fallbacks). `hypr-config`, the check that runs the Lua through Hyprland, is not in CI (see [Tests](#tests)), so a deployed `bindings.lua` can fail at run time. |
+| `defaults/` | `~/.local/share/desk/` | Read-only links into the store, one per file (`xdg.dataFile`). Holds what a broken file under `user/` must not be able to take down: `hypr/rescue.lua` (terminal, reload, exit and the host's rescue binds) and `hypr/theme.lua` (reads the palette, with built-in fallbacks). The generated `hypr/host.lua` sits beside them ([Per-host data](#per-host-data)). `hypr-config`, the check that runs the Lua through Hyprland, is not in CI (see [Tests](#tests)), so a deployed `bindings.lua` can fail at run time. |
 | `user/` | `~/.config/` | One read-only link per directory (`xdg.configFile`): `~/.config/quickshell`, `~/.config/hypr` and `~/.config/desk` each point at that directory in the store. Add a file here and it is installed, with no list to update in `default.nix`; remove one and it is gone after the next switch. Nothing else can be put in those three directories. |
 
 `user/hypr/hyprland.lua` loads each user file with `require`, which Hyprland
@@ -105,7 +112,56 @@ Nix also generates read-only data the shell shows, under
 `default.nix`): `network/`, `audio/`, `system/` and `bluetooth/locked.json`
 (values set in Nix, shown greyed with a `nix` tag), `calendar/source.json`
 and `tailscale/hosts.json` (see [Tailscale: status and mesh
-hosts](#tailscale-status-and-mesh-hosts)).
+hosts](#tailscale-status-and-mesh-hosts)), and the per-host `host.json` and
+`hypr/host.lua` below.
+
+## Per-host data
+
+`user/` and `defaults/` are the same on every host. What differs comes from
+the host's `custom.desk` options (Home Manager, `default.nix`; the system
+side's in `modules/nixos/desk.nix`) through two generated read-only files, so
+the trees stay one link each and no Lua or QML tests a host name:
+
+| Option | What it sets | BrightFalls |
+|--------|--------------|-------------|
+| `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor, and the lock preview's screen: the first enabled connector not at 0x0 | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` |
+| `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on |
+| `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on |
+| `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on |
+| `rescueBindings` | Lua run at the end of `rescue.lua` with its `rescue()` helper | Super+Shift+D |
+| `drmDevices` | `AQ_DRM_DEVICES`, or nothing when null | `/dev/dri/dgpu`, `/dev/dri/igpu` |
+| `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` |
+| `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default |
+| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue |
+
+BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
+`hosts/BrightFalls/desktop-hyprland.nix`.
+
+- **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
+  `gaming`, `powerKeyMenu`, `monitors()` (the `hl.monitor` and
+  `hl.workspace_rule` calls) and `rescue(rescue)`. `monitors.lua`,
+  `bindings.lua`, `rules.lua` and `rescue.lua` each load it by absolute path
+  inside `pcall`, as `theme.lua` is loaded. Missing, or failing to run (which
+  Hyprland's `require` turns into an empty table and a config error): every
+  monitor at its preferred mode, the binds every host has plus rescue's, no
+  optional panel's binds, no gaming bind or rule. Hyprland reads it at its
+  next reload, never on its own.
+- **`~/.local/share/desk/host.json`** is read by `quickshell/Host.qml`
+  (singleton): `panels`, `workspaceMonitors` (by connector name),
+  `lockPreviewScreen`, `weatherConfig` (the weather secret's path, null while
+  the panel is off). Missing or unparsable: every optional panel off, no
+  workspace bound, the preview on the first screen. A switch that changes it
+  reloads the shell, as one that changes `quickshell/` does. `shell.qml`
+  wraps each optional panel's components in a `LazyLoader` with
+  `active: Host.shows(…)`; the bar hides their items; `OfficeShared` and
+  `WeatherShared` run their helper only while their panel is on. New keys
+  (the System panel's profile) go into the same object.
+- The bar matches its workspaces by connector name, so a monitor given by
+  `desc:` has no workspaces of its own on the bar.
+- The `host-files` check compares BrightFalls' generated `host.lua`,
+  `host.json` and hyprpaper config with frozen copies in
+  `tests/host-files/brightfalls/`; desk-nest's private home gets the same
+  `host.json` (`nest/fixtures/home/data/desk/host.json` links to it).
 
 ## Activation
 
@@ -1391,13 +1447,14 @@ pictures on the same monitors (`modules/home-manager/darwin/desk-wallpaper/READM
   a prefix of the description. A `#` in a serial is written `##` (in
   hyprpaper's config a single `#` starts a comment). A monitor with no match
   shows `misc.background_color`.
-- **The config** is generated in `default.nix` and passed to hyprpaper by
+- **The config** is generated in `default.nix` from `custom.desk.monitors`
+  (each monitor with a `wallpaper`) and passed to hyprpaper by
   store path (`-c`); nothing is written under `~/.config/hypr`, which is the
   linked `user/hypr`. Splash text and hyprpaper's IPC are off.
 - **To change a picture**, replace the PNG in `assets/wallpapers/` (same
   size, or the crop changes), rebuild and switch: the new store path changes
   the unit, and the switch restarts it. WorkLaptop picks up the same file. A new monitor needs its description copied into
-  `default.nix`.
+  its entry in `custom.desk.monitors` ([Per-host data](#per-host-data)).
 - **At login** the first frames show `misc.background_color` (Dracula
   background, `looknfeel.lua`) until hyprpaper starts with the graphical
   session and draws the pictures. Game mode and `single-monitor` turn DP-2
@@ -1413,7 +1470,7 @@ side in the shell).
 
 - **Look.** Both monitors go dark with the clock, the week dots and the date.
   The password field is only on the main monitor: the one at the layout's
-  origin (DP-1 at 0x0 in `hypr/monitors.lua`), else the first one Quickshell
+  origin (DP-1 at 0x0 on BrightFalls, `custom.desk.monitors`), else the first one Quickshell
   lists, picked when the lock starts, so a monitor plugged in while locked
   shows only the clock. The main monitor also shows "N notifications" at the
   bottom right while any are waiting, never their content.
@@ -1460,7 +1517,8 @@ side in the shell).
   the shell's log. Untested on this machine, whose eGPU does not come back
   from sleep.
 - **Preview.** With `DESK_LOCK_PREVIEW=1` in its environment, `lock.qml`
-  shows the same faces as an overlay on DP-2, with no session lock and no
+  shows the same faces as an overlay on `host.json`'s `lockPreviewScreen`
+  (DP-2 on BrightFalls; else the first screen), with no session lock and no
   keyboard, driven by its IPC preview functions.
 
 ### If the lock screen dies
@@ -1493,7 +1551,7 @@ layout back when it ends, by exit, crash or signal (`display-layout`,
   created on DP-1. Workspaces 1 to 5 are untouched.
 - **When it ends**, `display-layout restore`: DP-2 back on, which returns
   workspaces 6 to 10 to it (including any created meanwhile, by their rule in
-  `monitors.lua`); then `hyprctl reload`, which drops the rule
+  `host.lua`); then `hyprctl reload`, which drops the rule
   `single-monitor` set. Each monitor then shows the workspace it showed
   before. The reload also ends game mode.
 - A second `single-monitor` started inside the first only runs its command.
@@ -1504,17 +1562,18 @@ layout back when it ends, by exit, crash or signal (`display-layout`,
 
 **Restoring by hand**, if DP-2 stays off:
 
-- **Super+Shift+D** runs `display-layout restore`. It is in `rescue.lua`, out
+- **Super+Shift+D** runs `display-layout restore`. It is BrightFalls'
+  `custom.desk.rescueBindings`, run by `rescue.lua`, out
   of reach of a broken `bindings.lua`, and works while locked. With nothing to restore it
   changes nothing; if the config reload fails, it sets the layout directly.
-- **Super+Shift+R** (reload) applies `monitors.lua`, as long as the config
-  parses.
-- A new session always starts with `monitors.lua`'s layout.
+- **Super+Shift+R** (reload) applies the monitor rules in `host.lua`, as long
+  as the config parses.
+- A new session always starts with `host.lua`'s layout.
 - From a text console (Ctrl+Alt+F4, log in as matteo) or over SSH:
   `display-layout restore` or `hyprctl --instance 0 reload`, then `exit` and
   Ctrl+Alt+F1.
 
-`HDMI-A-1` in `monitors.lua` is a 4K dummy plug on the eGPU, declared disabled
+`HDMI-A-1` in BrightFalls' `custom.desk.monitors` is a 4K dummy plug on the eGPU, declared disabled
 so it never takes part in the layout.
 
 ## Calendar events
@@ -1741,7 +1800,7 @@ The repository holds only ids, kinds and labels (`desk-mqtt.nix`: `light`,
 `blind`, and sockets `pc`, `egpu`, `desk1` to `desk3`). The broker and the
 Zigbee2MQTT names are in `secrets/brightfalls/office-mqtt.age`, encrypted to
 the BrightFalls host key and decrypted to `/run/agenix/brightfalls/office-mqtt`
-(owner `matteo`):
+(owner `matteo`), named by BrightFalls' `custom.desk.secrets.officeMqtt`:
 
 ```json
 {"host": "<broker>", "port": 1883, "base": "zigbee2mqtt",
@@ -2041,6 +2100,11 @@ merging into `master`. `hypr-config` is run by hand before a change to the
 Hyprland config, not in CI: Hyprland's verify crashes (exit 139) on the full
 config on GitHub's runners, cause not known.
 
+- `nix build .#checks.x86_64-linux.host-files`: BrightFalls' generated
+  `host.lua` (as text), `host.json` (as JSON) and hyprpaper config (store
+  paths written `@store@`) against `tests/host-files/brightfalls/`
+  ([Per-host data](#per-host-data)); a change to BrightFalls' values or to
+  the generators fails it until the copies are updated. Under 1 s.
 - `nix build .#checks.x86_64-linux.desk-reload`: runs
   `tests/desk-reload/run.sh` against a fake `qs`: the exact call; answered
   at once (one call); no shell (one call, said, exit 0); a hung shell (cut
@@ -2048,8 +2112,9 @@ config on GitHub's runners, cause not known.
   reloaded on the third call; refused throughout (20 calls, `not reloaded`,
   exit 0); no argument (usage, exit 2).
 - `nix build .#checks.x86_64-linux.desk-config-links`: evaluation only,
-  from BrightFalls' Home Manager configuration (passed in by `flake.nix` as
-  `home`): `~/.config/quickshell`, `hypr` and `desk` are each one link to
+  from each desk host's Home Manager configuration (passed in by `flake.nix`
+  as `homes`, by host name; BrightFalls today), each failure prefixed with
+  its host: `~/.config/quickshell`, `hypr` and `desk` are each one link to
   `user/<dir>` (not `recursive`), with the reload flag in `onChange` on
   `quickshell` and `desk` only; no other file is linked inside them;
   `deskReloadShell` runs after `onFilesChange`. Builds nothing of the
@@ -2226,7 +2291,7 @@ config on GitHub's runners, cause not known.
 - `nix build .#checks.x86_64-linux.display-layout`: runs
   `hosts/BrightFalls/display-layout.sh` against a fake `hyprctl`
   (`tests/display-layout/run.sh`): usage, the DP-1 and DP-2 rules matching
-  `monitors.lua`, restore with nothing to do, after a lost monitor, with the
+  BrightFalls' generated `host.lua`, restore with nothing to do, after a lost monitor, with the
   capture card on, after a reload that does not parse (direct rules) and
   when nothing comes back (exit 1, layout kept), an eval error, and
   `single`: the command's arguments and status, DP-2 off while it runs, the
@@ -2234,11 +2299,12 @@ config on GitHub's runners, cause not known.
   single-monitor itself is terminated, a nested call, and no Hyprland.
   About 1 s.
 - `nix build .#checks.x86_64-linux.hypr-config`: lays `user/hypr/`,
-  `user/desk/` and `defaults/hypr/` out as installed and runs
-  `Hyprland --verify-config` on `hyprland.lua` and on `rescue.lua` and
-  `theme.lua` alone, checks that `hyprland.lua` reaches both of those at
-  their installed paths (it loads them through `pcall`, so a missing one is
-  silent) (`tests/hypr/run.sh verify`). A misspelt key name in a bind
+  `user/desk/`, `defaults/hypr/` and BrightFalls' generated `host.lua` out
+  as installed and runs `Hyprland --verify-config` on `hyprland.lua` and on
+  `rescue.lua` and `theme.lua` alone, checks that `hyprland.lua` reaches
+  those three at their installed paths (it loads them through `pcall`, so a
+  missing one is silent), and that it is accepted without `host.lua`
+  (`tests/hypr/run.sh verify`). A misspelt key name in a bind
   fails it (`Unknown key`); a mouse button code out of range does not.
   About 1 s once Hyprland is in the store. Not in CI (see above).
 - `nix build .#checks.x86_64-linux.hypr-theme`: runs `theme.lua` under Lua
@@ -2253,7 +2319,7 @@ config on GitHub's runners, cause not known.
   Quickshell's installed type files, and desk-nest's `nest/dev.qml` at the
   root of a separate copy of the tree (`run.sh --dev`; kept out of the IPC
   part, since it declares `shell` a second time); then checks every `qs ipc call` in
-  `bindings.lua`, `rescue.lua` and the QML against the `IpcHandler`s (the
+  `bindings.lua`, `rescue.lua`, BrightFalls' generated `host.lua` and the QML against the `IpcHandler`s (the
   target and function exist, the argument count matches, every handler
   parameter has a type Quickshell carries, no target is declared twice);
   then plants fifteen faults in copies and fails if any of them passes.

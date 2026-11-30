@@ -222,7 +222,8 @@ for (const name of harmless.keys())
 
 // ---- dev.qml against shell.qml --------------------------------------------
 const shell = fs.readFileSync(path.join(qs, "shell.qml"), "utf8");
-const want = [...shell.matchAll(/^ {4}([A-Z]\w*) \{\}$/gm)].map(m => m[1]);
+// One per line, or alone in a LazyLoader one level in.
+const want = [...shell.matchAll(/^ {4}(?: {4})?([A-Z]\w*) \{\}$/gm)].map(m => m[1]);
 const dev = fs.readFileSync(path.join(nest, "dev.qml"), "utf8");
 const all = strings((/property list<string> all: (\[[^\]]*\])/.exec(dev) || [, ""])[1]);
 const loaders = [...dev.matchAll(/active: root\.want\("(\w+)"\)\s*\n\s*(\w+) \{\}/g)];

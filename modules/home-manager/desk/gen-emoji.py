@@ -3,7 +3,7 @@
 # sequences with a skin-tone modifier (U+1F3FB..U+1F3FF).
 #
 # Regenerate from the pinned unicode-emoji package, at the repository root:
-#   d=hosts/BrightFalls/users/matteo/hyprland
+#   d=modules/home-manager/desk
 #   nix shell nixpkgs#python3 -c python3 -I $d/gen-emoji.py \
 #     "$(nix eval --raw .#nixosConfigurations.BrightFalls.pkgs.unicode-emoji.outPath)/share/unicode/emoji/emoji-test.txt" \
 #     $d/user/quickshell/launcher/emoji.txt

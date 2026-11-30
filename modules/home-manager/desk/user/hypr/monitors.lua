@@ -1,20 +1,13 @@
--- Names are the kernel's connector names (/sys/class/drm).
-
--- No vrr: the PG278QR has a G-Sync module and no adaptive sync, so Hyprland
--- reports it as not VRR-capable on this AMD GPU.
-hl.monitor({ output = "DP-1", mode = "2560x1440@144", position = "0x0", scale = 1 })
-hl.monitor({ output = "DP-2", mode = "2560x1440@60", position = "2560x0", scale = 1 })
-
--- Capture card.
-hl.monitor({ output = "HDMI-A-1", disabled = true })
-
-hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
-
--- Five workspaces per display. Must match the `workspaceMonitors` mapping in
--- quickshell/Bar.qml. While a monitor is off (game mode turns DP-2 off) its
--- workspaces move to, and are created on, the remaining one; when it comes
--- back, Hyprland moves every bound workspace back to its monitor.
-for i = 1, 10 do
-    local output = i <= 5 and "DP-1" or "DP-2"
-    hl.workspace_rule({ workspace = tostring(i), monitor = output, default = i == 1 or i == 6 })
+-- This host's monitor rules and the workspaces bound to them come from the
+-- generated host.lua (custom.desk.monitors), read-only under
+-- ~/.local/share/desk like theme.lua and by absolute path for the same
+-- reason (see hyprland.lua). pcall: the file is missing if that directory
+-- is, and a host.lua that fails to run loads as an empty table; either way
+-- every monitor gets its preferred mode.
+local data = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")
+local ok, host = pcall(require, data .. "/desk/hypr/host.lua")
+if ok and type(host) == "table" and type(host.monitors) == "function" then
+    host.monitors()
+else
+    hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 end

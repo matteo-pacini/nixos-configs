@@ -1,11 +1,16 @@
-# The BrightFalls desktop's tests, as flake checks; each says below what it
+# The desk's tests, as flake checks; each says below what it
 # covers. One check: nix build .#checks.x86_64-linux.<name>
 # All but hypr-config, through one attribute (what CI builds):
 #   nix build -L .#checks.x86_64-linux.brightfalls-tests
-# home: BrightFalls' Home Manager configuration for matteo, read only by
-# desk-config-links.
-{ pkgs, home }:
+# homes: every desk host's Home Manager configuration for its desk user, by
+# host name; desk-config-links reads each, and the checks of the Hyprland
+# config and the generated per-host files read BrightFalls'.
+{ pkgs, homes }:
 let
+  bf = homes.BrightFalls;
+  # BrightFalls' generated host.lua (custom.desk), laid out by the checks
+  # beside rescue.lua.
+  bfHostLua = bf.xdg.dataFile."desk/hypr/host.lua".source;
   calendarExport = import ../calendar-export.nix { inherit pkgs; };
   # The work directory is only known at build time; substituted below.
   khalConfig = calendarExport.khalConfig {
@@ -220,17 +225,43 @@ pkgs.lib.fix (self: {
       }
       ''
         bash ${./display-layout/run.sh} ${../../../../hosts/BrightFalls/display-layout.sh} \
-          ${../user/hypr/monitors.lua}
+          ${bfHostLua}
         touch $out
       '';
 
-  # The Hyprland config, laid out as installed, through Hyprland
-  # --verify-config.
+  # The Hyprland config with BrightFalls' generated host.lua, laid out as
+  # installed, through Hyprland --verify-config.
   hypr-config = pkgs.runCommand "hypr-config-tests" { } ''
     bash ${./hypr/run.sh} verify ${pkgs.lib.getExe' pkgs.hyprland "Hyprland"} \
-      ${../user} ${../defaults}
+      ${../user} ${../defaults} ${bfHostLua}
     touch $out
   '';
+
+  # BrightFalls' generated per-host files against the frozen copies in
+  # host-files/brightfalls/: host.lua as text, host.json as JSON, and the
+  # hyprpaper config with store paths written as @store@. A change to
+  # custom.desk's generators or to BrightFalls' values must update them.
+  host-files =
+    pkgs.runCommand "host-files-tests"
+      {
+        nativeBuildInputs = [
+          pkgs.diffutils
+          pkgs.jq
+        ];
+      }
+      ''
+        want=${./host-files/brightfalls}
+        failed=0
+        same() { # name, expected, actual
+          if diff -u "$2" "$3"; then echo "ok   $1"; else echo "FAIL $1"; failed=1; fi
+        }
+        same host.lua $want/host.lua ${bfHostLua}
+        same host.json <(jq -S . $want/host.json) <(jq -S . ${bf.xdg.dataFile."desk/host.json".source})
+        same hyprpaper.conf $want/hyprpaper.conf \
+          <(sed -E 's#/nix/store/[a-z0-9]{32}-#@store@/#' ${pkgs.lib.last (pkgs.lib.splitString " " (toString bf.systemd.user.services.hyprpaper.Service.ExecStart))})
+        [ "$failed" = 0 ]
+        touch $out
+      '';
 
   # theme.lua's reading of theme.json, under Lua alone (no Hyprland).
   hypr-theme = pkgs.runCommand "hypr-theme-tests" { nativeBuildInputs = [ pkgs.jq ]; } ''
@@ -445,9 +476,12 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
-  # The config links and the reload hook, read from BrightFalls' Home Manager
-  # configuration at evaluation; builds nothing of the system.
-  desk-config-links = import ./desk-config-links.nix { inherit pkgs home; };
+  # The config links and the reload hook, read from every desk host's Home
+  # Manager configuration at evaluation; builds nothing of the system.
+  desk-config-links = import ./desk-config-links.nix { inherit pkgs homes; };
 
-  quickshell-lint = import ./quickshell-lint { inherit pkgs; };
+  quickshell-lint = import ./quickshell-lint {
+    inherit pkgs;
+    hostLua = bfHostLua;
+  };
 })
