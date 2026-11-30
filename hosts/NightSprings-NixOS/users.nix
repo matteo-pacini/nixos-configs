@@ -14,6 +14,7 @@
       "audio"
       "video"
       "input"
+      "gamemode"
     ];
     shell = pkgs.zsh;
     # Written by Aurora's first boot; keeps the hash out of the Nix store.
