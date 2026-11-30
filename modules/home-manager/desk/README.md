@@ -124,7 +124,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 
 | Option | What it sets | BrightFalls |
 |--------|--------------|-------------|
-| `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor, and the lock preview's screen: the first enabled connector not at 0x0 | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` |
+| `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on |
 | `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on |
@@ -148,9 +148,9 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   next reload, never on its own.
 - **`~/.local/share/desk/host.json`** is read by `quickshell/Host.qml`
   (singleton): `panels`, `workspaceMonitors` (by connector name),
-  `lockPreviewScreen`, `weatherConfig` (the weather secret's path, null while
+  `weatherConfig` (the weather secret's path, null while
   the panel is off). Missing or unparsable: every optional panel off, no
-  workspace bound, the preview on the first screen. A switch that changes it
+  workspace bound. A switch that changes it
   reloads the shell, as one that changes `quickshell/` does. `shell.qml`
   wraps each optional panel's components in a `LazyLoader` with
   `active: Host.shows(…)`; the bar hides their items; `OfficeShared` and
@@ -1517,8 +1517,7 @@ side in the shell).
   the shell's log. Untested on this machine, whose eGPU does not come back
   from sleep.
 - **Preview.** With `DESK_LOCK_PREVIEW=1` in its environment, `lock.qml`
-  shows the same faces as an overlay on `host.json`'s `lockPreviewScreen`
-  (DP-2 on BrightFalls; else the first screen), with no session lock and no
+  shows the same faces as an overlay on DP-2, with no session lock and no
   keyboard, driven by its IPC preview functions.
 
 ### If the lock screen dies

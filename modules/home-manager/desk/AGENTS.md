@@ -507,7 +507,7 @@ what a check catches if one is forgotten; nothing catches the rest.
   the panel is on; in `default.nix`, `panels.<name>` and its packages and
   units under it. Caught: nothing at run time; `quickshell-lint` and
   `nest-commands` only the names.
-- **Per-host value** (`lockPreviewScreen`): the option in `default.nix`
+- **Per-host value** (`weatherConfig`): the option in `default.nix`
   (or `modules/nixos/desk.nix`), its key in `hostLua` or `hostJson` there,
   its reader (`Host.qml`, or the `host.lua` table in the Lua that uses it,
   with a fallback for a missing file), BrightFalls' value, the frozen copy
@@ -579,7 +579,7 @@ per file:
 | File | What |
 |------|------|
 | `Theme.qml` | Palette and fonts from `theme.json` (singleton) |
-| `Host.qml` | This host's part from `host.json` (singleton): `panels`, `shows()` for `shell.qml`'s loaders, `workspaceMonitors`, `lockPreviewScreen`, `weatherConfig` |
+| `Host.qml` | This host's part from `host.json` (singleton): `panels`, `shows()` for `shell.qml`'s loaders, `workspaceMonitors`, `weatherConfig`; not read by the lock, which imports only `Theme.qml` |
 | `Bar.qml` | The bar on every monitor; anchors each drop-down's bar item with `Dropdowns.anchor()` |
 | `Launcher.qml`, `Apps.qml` | Launcher and its app list and ranking (`Apps.rank`, also used for emoji) |
 | `Notifications.qml` | Notification server, the cards' windows (normal and critical), DND, IPC |

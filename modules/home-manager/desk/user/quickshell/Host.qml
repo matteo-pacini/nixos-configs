@@ -8,8 +8,7 @@ import Quickshell.Io
 // Home Manager generates from custom.desk (README.md, "Per-host data"). Read
 // once, when first used; a switch that changes the file reloads the shell. A
 // missing or unparsable file, or a missing key, gives the value below: every
-// optional panel off, no workspace bound to a monitor, the lock preview on
-// the first screen.
+// optional panel off, no workspace bound to a monitor.
 Singleton {
     id: root
 
@@ -20,9 +19,6 @@ Singleton {
     readonly property var panels: file.panels ?? ({})
     // Each monitor's own workspaces, by connector name.
     readonly property var workspaceMonitors: file.workspaceMonitors ?? ({})
-    // The monitor the lock's preview opens on, by connector name; "" for the
-    // first screen.
-    readonly property string lockPreviewScreen: file.lockPreviewScreen ?? ""
     // The weather helper's config file (an agenix secret's path).
     readonly property string weatherConfig: file.weatherConfig ?? ""
 

@@ -143,12 +143,6 @@ let
     workspaceMonitors = lib.listToAttrs (
       map (m: lib.nameValuePair m.output m.workspaces) (lib.filter (m: m.workspaces != [ ]) cfg.monitors)
     );
-    # The lock preview goes beside the lock's main face, which is on the
-    # monitor at 0x0.
-    lockPreviewScreen =
-      (lib.findFirst (
-        m: !m.disabled && m.output != "" && !lib.hasPrefix "desc:" m.output && m.position != "0x0"
-      ) { output = ""; } cfg.monitors).output;
     weatherConfig = if cfg.panels.weather then secretPath cfg.secrets.weather else null;
   };
 

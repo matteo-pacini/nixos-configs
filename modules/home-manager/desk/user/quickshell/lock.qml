@@ -313,7 +313,7 @@ ShellRoot {
 
     PanelWindow {
         visible: root.preview && root.previewShown
-        screen: Array.from(Quickshell.screens).find(s => s.name === Host.lockPreviewScreen) ?? Quickshell.screens[0]
+        screen: Array.from(Quickshell.screens).find(s => s.name === "DP-2") ?? Quickshell.screens[0]
         color: "transparent"
         anchors {
             top: true
