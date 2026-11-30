@@ -234,14 +234,18 @@ in
   # swapping the blocks rebuilds them.
   config = lib.mkIf config.custom.desk.enable (
     lib.mkMerge [
-      {
+      # Every NixOS host imports this module, and mkIf still names the options
+      # it guards, so on a host without the Home Manager NixOS module (the
+      # installer ISO) the definition must not exist at all.
+      (lib.optionalAttrs (options ? home-manager) {
         home-manager.users.${cfg.user}.xdg.dataFile = {
           "desk/network/locked.json".text = builtins.toJSON lockedRows;
           "desk/audio/locked.json".text = builtins.toJSON audioRows;
           "desk/system/locked.json".text = builtins.toJSON systemRows;
           "desk/bluetooth/locked.json".text = builtins.toJSON bluetoothRows;
         };
-
+      })
+      {
         programs.hyprland = {
           enable = true;
           withUWSM = true;
