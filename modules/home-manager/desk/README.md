@@ -303,6 +303,74 @@ workaround for the switch, not an upstream bug; `WAIT-FOR manual` in
 - Checks: `hypr-internal` (kvm.lua with the model), `desk-kvm` (the script
   against fakes).
 
+### Held hot-plug
+
+With `kvm.typecReprobe` (NightSprings-NixOS), a root helper brings back a
+USB-C monitor that DRM reports `disconnected` while its Type-C port
+controller has DP connected and HPD high, however it went dark. Seen on the
+Dell: switched away, the KVM held HPD high, the display firmware hit DPTX
+`DEVICE_BUSY_TIMEOUT` and dropped the sink 9 s later; switched back, it
+stayed dark for hours until its controller was rebound. With kernel
+`9125b31`:
+
+- drm/apple relinks a dropped sink that still asserts HPD only within 10 s
+  of link-up (`dcp-relink.h:72-84`, `DCP_RELINK_LINKUP_MS`); a later drop is
+  handled as an unplug;
+- tipd reports DP state only on an interrupt, when the controller's data
+  status changes, and the display route ignores a state equal to the one it
+  last applied (`dcp-fabric.c:1870`), so an HPD that stays high never
+  reconnects;
+- unbinding the controller (`/sys/bus/i2c/drivers/tps6598x/unbind`) puts
+  its mux in SAFE; binding it attaches the port again with its current
+  state, which the route takes as new.
+
+A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
+`desk-typec-reprobe.sh` and `modules/nixos/desk.nix`.
+
+- **`desk-typec-reprobe`** (`desk-typec-reprobe.sh`, root, not on PATH)
+  maps each controller to its connector from the device tree, as drm/apple
+  numbers them: each display pipeline's `typec-routes` in order, the route's
+  endpoint to a `connector` node under a `tps6598x` controller, one
+  `cardN-DP-<i+1>` per port. Every pipeline must give the same list, the
+  card must have exactly that many DP connectors, and a connected
+  connector's port must have a Type-C partner; otherwise nothing is done.
+  On NightSprings-NixOS: `0-0038` DP-1, `0-003f` DP-2, `0-003b` DP-3;
+  `0-003a` (MagSafe) has no display route. It rebinds a controller only when
+  its connector is `disconnected`, its port has a partner, its own power
+  supply reads `online` 0 (never the port the Mac charges from; skipped if
+  unreadable), no USB device sits behind the USB controller its connector is
+  wired to (the KVM's hub is on `0-003b`; skipped if the wiring can't be
+  told), data status (debugfs `usb/tipd/<dev>/regs`, register `0x5f`) has
+  bit 8 and bit 15 set and still does 3 s later, and it was not rebound in
+  the last 2 minutes (`/run/desk-typec-reprobe/<dev>`). Then: unbind, 2 s,
+  bind, and up to 10 s for the connector to connect. Every decision is in
+  the journal: `journalctl -u 'desk-typec-*'`.
+- **Triggers.** `desk-typec-reprobe.service` (one pass, every port's state
+  logged) is started by `desk-kvm` between `back()` and `off()`, at a switch
+  back and at the session's start (`DESK_KVM_REPROBE` in its units).
+  `desk-typec-watch.service` runs a pass every 5 s and logs a port's state
+  when it changes; without a mapping (DRM not up yet) it exits 1 and
+  systemd tries again a minute later. There is no unlock trigger: the
+  shell's only unlock hook is `Lockscreen.qml`'s release watch, shared with
+  every desk host; the 5 s check covers an unlock.
+- **Privilege.** A polkit rule lets the desk user run exactly `systemctl
+  start desk-typec-reprobe.service`: no other verb or unit, and the unit
+  takes no arguments. A systemd unit rather than sudo: its environment and
+  command line are the unit's, so the user can't point it at other paths.
+- **Cost.** A pass reads each DP connector's DRM `status` (cached, no
+  hardware). Only for a disconnected connector whose port has a partner
+  does it read further: the power supply's `online` (cached in the driver),
+  the USB tree, then one I2C block read of 5 bytes for data status, under
+  the driver's lock. With every monitor lit, or no cable in, no I2C at all;
+  with a cable in and its monitor away, one read per 5 s for that port.
+- **A rebind's cost.** The port's USB and alt mode drop for about 3 s, and
+  the driver re-registers the Type-C port; a bind that fails leaves the
+  port without a driver until `echo <dev> > …/bind` or a reboot (logged).
+- **Off fast:** `sudo systemctl mask --runtime --now desk-typec-watch.service
+  desk-typec-reprobe.service` (until reboot; desk-kvm logs the masked unit
+  and goes on). For good: `kvm.typecReprobe = false`.
+- Check: `desk-typec-reprobe` (the script against a fake machine).
+
 ## Activation
 
 Home Manager puts the three links in place at every activation: at boot
@@ -2709,8 +2777,21 @@ config on GitHub's runners, cause not known.
   against a fake `hyprctl`, `sleep` and sysfs: `away` with the hub gone,
   there, or another device or product at its port; `back` in order (3 s,
   `back()`, 3 s, `off()`, 1 s, `on()`, each once), the hub gone again in
-  each wait, no Hyprland; `start` with and without the hub; usage. Under
-  1 s.
+  each wait, no Hyprland; `start` with and without the hub; with
+  `DESK_KVM_REPROBE`, the reprobe unit between `back()` and `off()` at
+  `back` and `start`, a failing unit logged, none once the hub is gone;
+  usage. Under 1 s.
+- `nix build .#checks.x86_64-linux.desk-typec-reprobe`: runs
+  `tests/desk-typec-reprobe/run.sh` against a fake sysfs, device tree, tipd
+  debugfs and `sleep` (three controllers, two display pipelines): a held
+  port rebound once; no rebind for an HPD rise the driver saw, HPD low, no
+  DP, no partner, the charger's port, a USB device behind the port, an
+  unreadable or missing power supply, unresolved USB wiring, unreadable
+  debugfs, within the rate limit; no mapping for a missing DP connector,
+  pipelines disagreeing, a missing endpoint, a connected connector without
+  a partner, misnumbered connectors; `watch` logging only changes. Then the
+  charger and rate-limit cases against copies without the power guard and
+  without the rate limit, which must fail.
 - `nix build .#checks.x86_64-linux.hypr-internal`: runs `hypr/internal.lua`
   under Lua 5.5 against a model of Hyprland 0.57's monitor and workspace
   handling (a removed monitor still listed but off, a rule applied at the

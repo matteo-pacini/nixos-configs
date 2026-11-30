@@ -61,7 +61,16 @@ if [ -e "\$FAKE/gone-after" ] && [ "\$(cat "\$FAKE/gone-after")" = "\$n" ]; then
   rm -rf "$hubdir"
 fi
 EOF
-chmod +x "$bin/hyprctl" "$bin/sleep"
+cat >"$bin/systemctl" <<EOF
+#!$BASH
+set -euo pipefail
+echo "systemctl \$*" >>"\$FAKE/log"
+if [ -e "\$FAKE/systemctl-fails" ]; then
+  echo "Unit not found."
+  exit 5
+fi
+EOF
+chmod +x "$bin/hyprctl" "$bin/sleep" "$bin/systemctl"
 export PATH=$bin:$PATH
 
 failed=0
@@ -148,6 +157,28 @@ check "start with the hub: 7 s, then as back without its first wait" \
   "sleep 7|$back|sleep 3|$off|sleep 1|$on" start "${hub[@]}"
 setup none
 check "start without the hub: 7 s, then away" "sleep 7|$away" start "${hub[@]}"
+
+# custom.desk.kvm.typecReprobe: the reprobe unit between back() and the
+# toggle, at a switch back and at the session's start.
+reprobe='systemctl start --no-ask-password desk-typec-reprobe.service'
+export DESK_KVM_REPROBE=desk-typec-reprobe.service
+setup 05e3:0610
+check "back with the reprobe: back(), 3 s, the reprobe, then the toggle" \
+  "sleep 3|$back|sleep 3|$reprobe|$off|sleep 1|$on" back "${hub[@]}"
+setup 05e3:0610
+check "start with the reprobe: as back" \
+  "sleep 7|$back|sleep 3|$reprobe|$off|sleep 1|$on" start "${hub[@]}"
+setup 05e3:0610
+touch "$fake/systemctl-fails"
+want_out="systemctl start desk-typec-reprobe.service: Unit not found." check \
+  "back, the reprobe unit failing: logged, the toggle still runs" \
+  "sleep 3|$back|sleep 3|$reprobe|$off|sleep 1|$on" back "${hub[@]}"
+setup 05e3:0610
+echo 2 >"$fake/gone-after"
+check "back with the reprobe, the hub gone before it: no reprobe" "sleep 3|$back|sleep 3" back "${hub[@]}"
+setup none
+check "start with the reprobe, no hub: away, no reprobe" "sleep 7|$away" start "${hub[@]}"
+unset DESK_KVM_REPROBE
 
 rc=0
 bash -euo pipefail "$script" back 05e3:0610 >/dev/null 2>&1 || rc=$?

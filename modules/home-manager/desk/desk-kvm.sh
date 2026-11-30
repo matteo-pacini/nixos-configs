@@ -9,6 +9,12 @@
 #   desk-kvm start VENDOR:PRODUCT PORT  the session has started: 7 s later,
 #       as `back` without its first wait with the hub there, else as `away`
 #
+# With DESK_KVM_REPROBE set (a system unit's name, desk-typec-reprobe.service:
+# custom.desk.kvm.typecReprobe), `back` and `start` start that unit between
+# back() and the dark monitors' toggle, and wait for it: it rebinds a Type-C
+# controller whose port has DP and hot-plug high while its connector is
+# disconnected (desk-typec-reprobe.sh). A failure is logged and ignored.
+#
 # PORT is the hub's USB device name (`5-1`). A missing Hyprland is logged and
 # ends it with 0. A running Hyprland without `desk_kvm` loaded its config
 # before kvm.lua was in it (activation never reloads Hyprland, README.md,
@@ -60,6 +66,16 @@ lua() {
   lua "$1"
 }
 
+reprobe() {
+  local out
+  [ -n "${DESK_KVM_REPROBE:-}" ] || return 0
+  if out=$(systemctl start --no-ask-password "$DESK_KVM_REPROBE" 2>&1); then
+    echo "desk-kvm: $DESK_KVM_REPROBE ran"
+  else
+    echo "desk-kvm: systemctl start $DESK_KVM_REPROBE: $out"
+  fi
+}
+
 recover() {
   lua 'desk_kvm.back()' || return 0
   sleep 3
@@ -67,6 +83,7 @@ recover() {
     echo "desk-kvm: the hub went again"
     return 0
   fi
+  reprobe
   lua 'desk_kvm.off()' || return 0
   sleep 1
   # off() turned nothing off if the hub has gone since: away() empties its

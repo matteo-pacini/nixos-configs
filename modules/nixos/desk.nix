@@ -370,6 +370,58 @@ in
           '';
         }
       )
+      (
+        let
+          reprobe = pkgs.writeShellApplication {
+            name = "desk-typec-reprobe";
+            runtimeInputs = with pkgs; [
+              coreutils
+              findutils
+              util-linux
+            ];
+            text = builtins.readFile ../home-manager/desk/desk-typec-reprobe.sh;
+          };
+        in
+        # The held hot-plug recovery (custom.desk.kvm.typecReprobe, Home Manager
+        # side; README.md, "Held hot-plug"). desk-typec-reprobe.service is one
+        # pass, which the desk user may start and nothing else: desk-kvm starts
+        # it. desk-typec-watch runs a pass every 5 s; without a mapping from
+        # controllers to connectors (DRM not up yet at boot) it exits 1 and is
+        # tried again a minute later.
+        # Until drm/apple reconnects a Type-C sink dropped after the relink
+        # window while its port still has HPD high (no upstream issue or PR yet):
+        # WAIT-FOR manual: none (checked 2026-11-30)
+        lib.mkIf config.home-manager.users.${cfg.user}.custom.desk.kvm.typecReprobe {
+          systemd.services.desk-typec-reprobe = {
+            description = "Rebind a Type-C controller whose port holds hot-plug for a disconnected display";
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = lib.getExe reprobe;
+            };
+          };
+          systemd.services.desk-typec-watch = {
+            description = "Check every 5 s for a Type-C port holding hot-plug for a disconnected display";
+            wantedBy = [ "multi-user.target" ];
+            serviceConfig = {
+              ExecStart = "${lib.getExe reprobe} watch";
+              Restart = "on-failure";
+              RestartSec = 60;
+            };
+          };
+          # Exactly `systemctl start desk-typec-reprobe.service`, for the desk
+          # user: no other verb, no other unit, and the unit takes no arguments.
+          security.polkit.extraConfig = ''
+            polkit.addRule(function (action, subject) {
+              if (action.id == "org.freedesktop.systemd1.manage-units" &&
+                  action.lookup("unit") == "desk-typec-reprobe.service" &&
+                  action.lookup("verb") == "start" &&
+                  subject.user == "${cfg.user}") {
+                return polkit.Result.YES;
+              }
+            });
+          '';
+        }
+      )
     ]
   );
 }

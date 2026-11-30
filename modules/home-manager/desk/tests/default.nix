@@ -297,6 +297,18 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # desk-typec-reprobe (the held hot-plug recovery) against a fake sysfs,
+  # device tree and tipd debugfs: which controller it rebinds and which it
+  # leaves alone (charger, USB device, unreadable guard, no mapping, rate
+  # limit); then, without the power guard and without the rate limit, those
+  # cases must fail.
+  desk-typec-reprobe =
+    pkgs.runCommand "desk-typec-reprobe-tests" { nativeBuildInputs = [ pkgs.util-linux ]; }
+      ''
+        bash ${./desk-typec-reprobe/run.sh} ${../desk-typec-reprobe.sh}
+        touch $out
+      '';
+
   # The Hyprland config with BrightFalls' and NightSprings-NixOS' generated
   # host.lua, laid out as installed, through Hyprland --verify-config.
   hypr-config = pkgs.runCommand "hypr-config-tests" { } ''

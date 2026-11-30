@@ -25,6 +25,7 @@ let
     runtimeInputs = with pkgs; [
       coreutils
       hyprland
+      systemd
     ];
     text = builtins.readFile ./desk-kvm.sh;
   };
@@ -175,6 +176,11 @@ let
   # The monitors behind the KVM switch, by their rule's output.
   kvmOutputs = map (m: m.output) (lib.filter (m: m.kvm) cfg.monitors);
   kvmArgs = "${cfg.kvm.hub.vendor}:${cfg.kvm.hub.product} ${cfg.kvm.hub.port}";
+  # desk-kvm starts this system unit (modules/nixos/desk.nix) at a switch back
+  # and at the session's start.
+  kvmReprobe = lib.optionalAttrs cfg.kvm.typecReprobe {
+    Environment = "DESK_KVM_REPROBE=desk-typec-reprobe.service";
+  };
 
   # Wallpapers by description where one is given: connector numbers are
   # shared between GPUs and follow probe order. hyprpaper compares `desc:` as
@@ -393,6 +399,8 @@ in
       default = null;
       description = "The USB hub of the KVM switch the `kvm` monitors come through. Its leaving turns them off in Hyprland, so the built-in panel can take over even while the switch keeps their hot-plug signal up; its return turns them on, and once more any left dark (README.md, \"KVM switch\"). The system side adds the udev rule. null: none of this.";
     };
+
+    kvm.typecReprobe = lib.mkEnableOption "the held hot-plug recovery for Apple silicon's Type-C ports (README.md, \"Held hot-plug\"): a root helper rebinds a Type-C port controller (tipd) whose port has DP and hot-plug high while its DRM connector is disconnected, from a 5 s check and from desk-kvm's switch back and session start. The system side adds the units and the polkit rule";
 
     power = {
       enable = lib.mkEnableOption "the power panel (Super+P) and the bar's battery item, through the `desk-power` helper (UPower and power-profiles over D-Bus)";
@@ -809,7 +817,8 @@ in
         RemainAfterExit = true;
         ExecStart = "-${lib.getExe deskKvm} back ${kvmArgs}";
         ExecStop = "${lib.getExe deskKvm} away ${kvmArgs}";
-      };
+      }
+      // kvmReprobe;
     };
     # The hub is already here when a session starts, or gone: its unit has no
     # event to act on.
@@ -822,7 +831,8 @@ in
       Service = {
         Type = "oneshot";
         ExecStart = "${lib.getExe deskKvm} start ${kvmArgs}";
-      };
+      }
+      // kvmReprobe;
       Install.WantedBy = [ "graphical-session.target" ];
     };
 
