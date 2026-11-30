@@ -12,7 +12,9 @@
 # exists. hyprctl reload removes $FAKE/nil unless $FAKE/nil-after-reload
 # exists (a config that still has no kvm.lua); hyprctl configerrors then
 # prints that file, and is not logged. sleep takes the hub away after the Nth
-# sleep when $FAKE/gone-after holds N.
+# sleep when $FAKE/gone-after holds N. systemctl and systemd-escape are
+# logged too; systemctl fails when $FAKE/systemctl-fails exists, and
+# systemd-escape prints desk-kvm@hub.service.
 #
 # The clock is fake too: $FAKE/now holds the epoch `date +%s` prints, and
 # each sleep adds its seconds. eval desk_kvm.away() and back() write and
@@ -83,6 +85,12 @@ if [ -e "\$FAKE/systemctl-fails" ]; then
   exit 5
 fi
 EOF
+cat >"$bin/systemd-escape" <<EOF
+#!$BASH
+set -euo pipefail
+echo "systemd-escape \$*" >>"\$FAKE/log"
+echo 'desk-kvm@hub.service'
+EOF
 cat >"$bin/date" <<EOF
 #!$BASH
 set -euo pipefail
@@ -95,7 +103,7 @@ set -euo pipefail
 shift
 exec "\$@"
 EOF
-chmod +x "$bin/hyprctl" "$bin/sleep" "$bin/systemctl" "$bin/date" "$bin/timeout"
+chmod +x "$bin/hyprctl" "$bin/sleep" "$bin/systemctl" "$bin/systemd-escape" "$bin/date" "$bin/timeout"
 export PATH=$bin:$PATH
 
 failed=0
@@ -117,15 +125,18 @@ check() {
     failed=1
   fi
 }
-# vendor:product at 5-1, or nothing for "none"
+# vendor:product at 5-1, or nothing for "none"; as in sysfs, 5-1 links to the
+# device under devices/ (NightSprings-NixOS' path).
 # The clock starts at 1000, the last away() 600 s before.
+devpath=devices/platform/soc/f02280000.usb/xhci-hcd.10.auto/usb5/5-1
 setup() {
   rm -rf "$fake" "$DESK_KVM_SYSFS" "$XDG_RUNTIME_DIR"
   mkdir -p "$fake" "$XDG_RUNTIME_DIR"
   echo 1000 >"$fake/now"
   touch -d @400 "$awayfile"
   if [ "$1" != none ]; then
-    mkdir -p "$hubdir"
+    mkdir -p "$DESK_KVM_SYSFS/$devpath" "${hubdir%/*}"
+    ln -s "$DESK_KVM_SYSFS/$devpath" "$hubdir"
     echo "${1%:*}" >"$hubdir/idVendor"
     echo "${1#*:}" >"$hubdir/idProduct"
   fi
@@ -180,22 +191,43 @@ want_rc=1 want_out="configerrors: monitors.lua:3: an error" check \
   "back, kvm.lua still not loaded after the reload: nothing more, exit 1" \
   "sleep 12|$back|reload|$back" back "${hub[@]}"
 
+# A session started with the hub there: the user manager started no
+# desk-kvm@ for it, so `start` restarts the instance and leaves back() to it.
+escape="systemd-escape --path --template=desk-kvm@.service /sys/$devpath"
+restart='systemctl --user restart --no-block desk-kvm@hub.service'
 setup 05e3:0610
-check "start with the hub: 7 s, then as back without its first wait" \
-  "sleep 7|$back|sleep 3|$off|sleep 1|$on" start "${hub[@]}"
+: >"$marker"
+check "start with the hub: the hub's desk-kvm@ restarted at once, no back() of its own" \
+  "$escape|$restart" start "${hub[@]}"
+if [ ! -e "$marker" ]; then echo "ok   …a stale desk-kvm-on removed"; else
+  echo "FAIL a stale desk-kvm-on left at start"
+  failed=1
+fi
+: >"$fake/log"
+check "…the instance's start (back): back() once" \
+  "sleep 12|$back|sleep 3|$off|sleep 1|$on" back "${hub[@]}"
+rm -rf "$hubdir"
+: >"$fake/log"
+check "…the hub gone, the instance's stop (away): away()" "$away" away "${hub[@]}"
+if [ ! -e "$marker" ] && [ -e "$awayfile" ]; then echo "ok   …desk-kvm-on gone, desk-kvm-away there"; else
+  echo "FAIL desk-kvm-on or desk-kvm-away after the instance's stop"
+  failed=1
+fi
+setup 05e3:0610
+touch "$fake/systemctl-fails"
+want_out="systemctl --user restart desk-kvm@hub.service: Unit not found." check \
+  "start with the hub, the restart failing: logged, exit 0" "$escape|$restart" start "${hub[@]}"
 setup none
 check "start without the hub: 7 s, then away" "sleep 7|$away" start "${hub[@]}"
 
 # custom.desk.kvm.typecReprobe: the reprobe unit between back() and the
-# toggle, at a switch back and at the session's start.
+# toggle, at a switch back (and so at the session's start, through the
+# instance's back).
 reprobe='systemctl start --no-ask-password desk-typec-reprobe.service'
 export DESK_KVM_REPROBE=desk-typec-reprobe.service
 setup 05e3:0610
 check "back with the reprobe: 12 s, back(), 3 s, the reprobe, then the toggle" \
   "sleep 12|$back|sleep 3|$reprobe|$off|sleep 1|$on" back "${hub[@]}"
-setup 05e3:0610
-check "start with the reprobe: as back" \
-  "sleep 7|$back|sleep 3|$reprobe|$off|sleep 1|$on" start "${hub[@]}"
 setup 05e3:0610
 touch "$fake/systemctl-fails"
 want_out="systemctl start desk-typec-reprobe.service: Unit not found." check \
@@ -231,6 +263,17 @@ if [ ! -e "$marker" ] && [ -e "$awayfile" ]; then echo "ok   …desk-kvm-on gone
   failed=1
 fi
 
+setup 05e3:0610
+touch -d @1005 "$awayfile"
+echo 2 >"$fake/gone-after"
+want_out="away() ran less than 12 s ago: 12 s more" check \
+  "back, away() 7 s before its wait ends: 12 s more; the hub gone in them: no back()" \
+  "sleep 12|sleep 12" back "${hub[@]}"
+if [ ! -e "$marker" ]; then echo "ok   …and no desk-kvm-on"; else
+  echo "FAIL desk-kvm-on without a back"
+  failed=1
+fi
+
 # A flap: the hub back at 1000 right after an away(), gone in the 12 s. On the
 # Mac the unit's stop kills this `back`; here it finds the hub gone.
 setup 05e3:0610
@@ -241,21 +284,6 @@ rm -f "$fake/log"
 check "…then the unit's stop: away(), the monitors stay off" "$away" away "${hub[@]}"
 if [ ! -e "$marker" ] && [ -e "$awayfile" ]; then echo "ok   …no desk-kvm-on, desk-kvm-away there"; else
   echo "FAIL the flap left desk-kvm-on or no desk-kvm-away"
-  failed=1
-fi
-
-setup 05e3:0610
-touch -d @1000 "$awayfile"
-want_out="away() ran less than 12 s ago: 12 s more" check \
-  "start 7 s after an away(): 12 s more before back()" \
-  "sleep 7|sleep 12|$back|sleep 3|$off|sleep 1|$on" start "${hub[@]}"
-setup 05e3:0610
-touch -d @1000 "$awayfile"
-echo 2 >"$fake/gone-after"
-check "start after a recent away(), the hub gone in the extra wait: no back()" \
-  "sleep 7|sleep 12" start "${hub[@]}"
-if [ ! -e "$marker" ]; then echo "ok   …and no desk-kvm-on"; else
-  echo "FAIL desk-kvm-on without a back"
   failed=1
 fi
 

@@ -6,28 +6,43 @@
 #   desk-kvm away  VENDOR:PRODUCT PORT  the hub is gone: the monitors off
 #   desk-kvm back  VENDOR:PRODUCT PORT  the hub is here: after 12 s the
 #       monitors on, 3 s later any left dark turned off, and on again 1 s later
-#   desk-kvm start VENDOR:PRODUCT PORT  the session has started: 7 s later,
-#       as `back` without its first wait with the hub there, else as `away`
+#   desk-kvm start VENDOR:PRODUCT PORT  the session has started: with the
+#       hub there, (re)starts the hub's desk-kvm@ instance, whose `back` does
+#       the rest; else 7 s later the same with the hub there by then, else
+#       as `away`
 #
 # `back` waits 12 s, not less: once, a switch back for 10 s lit the monitors,
 # taking them away again was followed by a DPTX link fault on the Dell's
 # port, its next return brought no hot-plug, and Hyprland hung in back()
 # (README.md, "KVM switch"). The unit `BindsTo` the hub, so a hub gone in that
 # wait stops it: `away` runs and this `back` is killed, and the monitors stay
-# off. Both `back` and `start` also wait another 12 s when away() ran less
-# than 12 s ago (the mtime of kvm.lua's desk-kvm-away).
+# off. `back` also waits another 12 s when away() ran less than 12 s ago (the
+# mtime of kvm.lua's desk-kvm-away).
 #
-# $XDG_RUNTIME_DIR/desk-kvm-on exists from the end of a switch back (or a
-# start with the hub) until the next `back`, `start` or `away` begins: the
+# `start` restarts desk-kvm@ rather than running `back` itself: the instance
+# then runs while the hub stays, so its stop runs `away` when the hub goes.
+# The hub's udev wants do not start it for a hub already there when the user
+# manager starts: device_catchup() queues the start, and the default target's
+# JOB_ISOLATE then queues a stop for every unit outside that target that is
+# active or has a job, which cancels it (systemd 262, do_queue_default_job,
+# transaction_add_isolate_jobs). A
+# restart, not a start, so an instance left running from an earlier session
+# runs `back` too; its stop finds the hub there and does nothing.
+#
+# $XDG_RUNTIME_DIR/desk-kvm-on exists from the end of a switch back until the
+# next `back`, `start` or `away` begins: the
 # monitors are meant to be on and desk-kvm is done with them.
 # desk-typec-reprobe's watch rebinds a port whose connector stays connected
 # with no CRTC only while it exists.
 #
 # With DESK_KVM_REPROBE set (a system unit's name, desk-typec-reprobe.service:
-# custom.desk.kvm.typecReprobe), `back` and `start` start that unit between
+# custom.desk.kvm.typecReprobe), `back` starts that unit between
 # back() and the dark monitors' toggle, and wait for it: it rebinds a Type-C
 # controller whose port has DP and hot-plug high while its connector is
 # disconnected (desk-typec-reprobe.sh). A failure is logged and ignored.
+#
+# The instance is named after the hub's sysfs path under /sys/devices, as
+# systemd names a template in SYSTEMD_USER_WANTS (device_add_udev_wants).
 #
 # PORT is the hub's USB device name (`5-1`). A missing Hyprland is logged and
 # ends it with 0. A running Hyprland without `desk_kvm` loaded its config
@@ -41,7 +56,8 @@ usage() {
 }
 [ $# = 3 ] || usage
 action=$1 hub=$2 port=$3
-device=${DESK_KVM_SYSFS:-/sys}/bus/usb/devices/$port
+sysfs=${DESK_KVM_SYSFS:-/sys}
+device=$sysfs/bus/usb/devices/$port
 debounce=12
 marker=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/desk-kvm-on}
 
@@ -96,6 +112,20 @@ reprobe() {
     echo "desk-kvm: $DESK_KVM_REPROBE ran"
   else
     echo "desk-kvm: systemctl start $DESK_KVM_REPROBE: $out"
+  fi
+}
+
+# The hub's desk-kvm@ instance restarted, not waited for: a device unit the
+# user manager has not seen yet holds the start job until it has.
+bind() {
+  local path unit out
+  path=$(realpath "$device")
+  path=/sys${path#"$(realpath "$sysfs")"}
+  unit=$(systemd-escape --path --template=desk-kvm@.service "$path")
+  if out=$(systemctl --user restart --no-block "$unit" 2>&1); then
+    echo "desk-kvm: $unit restarted"
+  else
+    echo "desk-kvm: systemctl --user restart $unit: $out"
   fi
 }
 
@@ -163,9 +193,9 @@ back)
   ;;
 start)
   unmark
-  sleep 7
+  present || sleep 7
   if present; then
-    settled_recover
+    bind
   else
     lua 'desk_kvm.away()' || true
   fi

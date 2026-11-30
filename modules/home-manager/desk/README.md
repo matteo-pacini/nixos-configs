@@ -254,8 +254,12 @@ workaround for the switch, not an upstream bug; `WAIT-FOR manual` in
   other ports): it tags it for systemd and sets
   `SYSTEMD_USER_WANTS=desk-kvm@.service`. Every running user manager then
   has the hub as a device unit and starts `desk-kvm@<its sysfs path>` when it
-  appears, also when the manager starts with the hub already there. A
-  device's wants act only when it appears; the unit's `BindsTo` its device
+  appears. Not when the manager starts with the hub already there: it queues
+  that start, and then starts its default target as an isolate, which stops
+  every unit outside that target that is active or has a job, and so
+  cancels it (systemd 262,
+  `do_queue_default_job`, `transaction_add_isolate_jobs`); `start` below
+  covers it. A device's wants act only when it appears; the unit's `BindsTo` its device
   stops it when the hub goes, and the stop runs `desk-kvm away`. `Type=exec`
   with `RemainAfterExit`, so a hub gone while `back` still waits runs the
   stop too (systemd skips `ExecStop` for a unit still starting).
@@ -271,15 +275,20 @@ workaround for the switch, not an upstream bug; `WAIT-FOR manual` in
     hot-plug at the next return, and Hyprland hanging in that `back()` (see
     [Held hot-plug](#held-hot-plug)). A hub gone in the wait stops the unit,
     which kills the waiting `back` after its `away`; the monitors stay off;
-  - `back` and `start` wait another 12 s if `away()` ran less than 12 s
-    before (the mtime of `desk-kvm-away`);
-  - after a `back` or `start` that ran `on()` with the hub there,
+  - `back` waits another 12 s if `away()` ran less than 12 s before (the
+    mtime of `desk-kvm-away`);
+  - after a `back` that ran `on()` with the hub there,
     `$XDG_RUNTIME_DIR/desk-kvm-on` exists, until the next `back`, `start`
     or `away` begins: the monitors are meant to be on and desk-kvm is done
     with them (read by the held hot-plug recovery);
-  - `start` (`desk-kvm-start.service`, with the graphical session): 7 s,
-    then as `back` without its first wait if the hub is there, else
-    `away()`. A hub there or gone at login has no event of its own.
+  - `start` (`desk-kvm-start.service`, with the graphical session): with
+    the hub there, restarts its `desk-kvm@` (named by `systemd-escape
+    --path` on the hub's `/sys/devices` path, as systemd names it), whose
+    `back` does the rest, so the instance runs and its stop runs `away`
+    when the hub goes; a restart, so an instance left from an earlier
+    session runs `back` too. Without the hub, 7 s, then the same if it is
+    there by then, else `away()`. A hub there or gone at login has no event
+    of its own.
 
   When the running Hyprland has no `desk_kvm` (its config was loaded
   before a switch brought `kvm.lua`; see [Activation](#activation)), it
@@ -401,7 +410,8 @@ A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
   hardware.**
 - **Triggers.** `desk-typec-reprobe.service` (one pass, every port's state
   logged) is started by `desk-kvm` between `back()` and `off()`, at a switch
-  back and at the session's start (`DESK_KVM_REPROBE` in its units).
+  back, also the one the session's start runs (`DESK_KVM_REPROBE` in
+  `desk-kvm@`).
   `desk-typec-watch.service` runs a pass every 5 s and logs a port's state
   when it changes; without a mapping (DRM not up yet) it exits 1 and
   systemd tries again a minute later. There is no unlock trigger: the
@@ -2833,10 +2843,11 @@ config on GitHub's runners, cause not known.
   against a fake `hyprctl`, `sleep` and sysfs: `away` with the hub gone,
   there, or another device or product at its port; `back` in order (3 s,
   `back()`, 3 s, `off()`, 1 s, `on()`, each once), the hub gone again in
-  each wait, no Hyprland; `start` with and without the hub; with
-  `DESK_KVM_REPROBE`, the reprobe unit between `back()` and `off()` at
-  `back` and `start`, a failing unit logged, none once the hub is gone;
-  usage. Under 1 s.
+  each wait, no Hyprland; `start` with the hub (the instance restarted, no
+  `back()` of its own, a stale `desk-kvm-on` removed; then the instance's
+  `back` and `away`) and without it; with `DESK_KVM_REPROBE`, the reprobe
+  unit between `back()` and `off()`, a failing unit logged, none once the
+  hub is gone; usage. Under 1 s.
 - `nix build .#checks.x86_64-linux.desk-typec-reprobe`: runs
   `tests/desk-typec-reprobe/run.sh` against a fake sysfs, device tree, tipd
   debugfs and `sleep` (three controllers, two display pipelines): a held

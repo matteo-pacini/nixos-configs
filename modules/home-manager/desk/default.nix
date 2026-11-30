@@ -820,8 +820,9 @@ in
       }
       // kvmReprobe;
     };
-    # The hub is already here when a session starts, or gone: its unit has no
-    # event to act on.
+    # The hub is already here when a session starts, or gone: no event, and a
+    # hub here before the user manager starts gets no desk-kvm@ from udev
+    # (desk-kvm.sh). With the hub, this restarts the hub's desk-kvm@.
     systemd.user.services.desk-kvm-start = lib.mkIf (cfg.kvm.hub != null) {
       Unit = {
         Description = "Monitors behind the KVM switch, at the session's start";
@@ -831,8 +832,7 @@ in
       Service = {
         Type = "oneshot";
         ExecStart = "${lib.getExe deskKvm} start ${kvmArgs}";
-      }
-      // kvmReprobe;
+      };
       Install.WantedBy = [ "graphical-session.target" ];
     };
 
