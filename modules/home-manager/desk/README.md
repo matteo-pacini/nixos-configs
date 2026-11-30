@@ -1040,10 +1040,10 @@ list of files to read with their levels and rates, the sections, the bar
 item's temperatures and the hover list (the `system-profile` check). With
 `panels.system` off, `Sensors.qml` starts nothing.
 
-- `machine`: the drawing (`um890-deg1`: `system/Machine.qml`). `System.qml`
-  picks it from its `machines` map through a `Loader`; a key with no drawing
-  there (`mbp16-m1max`, NightSprings-NixOS, until its drawing exists) draws
-  nothing. `System.qml` already computes what a laptop drawing takes:
+- `machine`: the drawing (`um890-deg1`: `system/Machine.qml`; `mbp16-m1max`:
+  `system/MachineMbp16.qml`). `System.qml` picks it from its `machines` map
+  through a `Loader`; a key with no drawing there draws nothing. What the
+  laptop drawing takes, computed in `System.qml`:
   `lidClosed` (UPower's LidIsClosed through `gdbus`, every 10 s while open,
   with `lid` on; Quickshell's UPower service has no lid), `panelOn` and
   `displays` (Wayland's outputs, the built-in one being `internalOutput`),
@@ -1082,8 +1082,18 @@ NightSprings-NixOS: the SoC Die Temperature in the bar; the E, P0 and P1
 cluster maxima, the GPU's (`GPU Tg*`) and the NVMe in the hover list; CPU,
 Memory (unified), GPU, Storage and network; its limits, 85 and 100 °C for
 every SMC temperature, are chosen with no source (the SMC reports none) and
-noted in `hosts/NightSprings/users/matteo/desk.nix`. What the panel shows
-there is not yet seen on the machine.
+noted in `hosts/NightSprings/users/matteo/desk.nix`. The drawing is the
+MacBook Pro 16 from the front (`system/MachineMbp16.qml`, its decisions and
+paths in `system/mbp16.js`): the lid open or shut (an unread lid draws open),
+the internal screen lit only while Wayland has eDP-1, up to two displays on
+purple cables to the right labelled by output name (more add "+N" to the
+second; none centres the MacBook), the charger cable while mains is online.
+The fans are inside the case, so a fan that turns shows as a pair of dashed
+wisps rising behind the machine, drifting at rpm / 250 drawing units a second
+on a 20 Hz timer, only while the panel is open; fan 1 is drawn on the left,
+which is not verified. The CPU section's temperature at warm or above makes
+the outline and the wisps pink. What the panel shows there is not yet seen on
+the machine.
 
 ### Bluetooth panel
 
@@ -2418,6 +2428,12 @@ config on GitHub's runners, cause not known.
   throttle word) and `/proc`, sysfs, `df` and LACT texts: CPU busy time,
   memory, the uplink and its bytes, disk counters and volumes, the PCIe link
   state, AER counts, the LACT fan line, heat levels and the figures' format.
+- `nix build .#checks.x86_64-linux.mbp16-machine`: runs
+  `user/quickshell/system/mbp16.js` under node
+  (`tests/system/test-mbp16.js`): which displays the MacBook Pro 16 drawing
+  draws and where, the "+N" label, the wisps' speed, drift and dash offset
+  (a 20 Hz step under half the dash period at 5776 rpm), and the paths as on
+  the options page. Under 1 s.
 - `nix build .#checks.x86_64-linux.system-profile`: runs
   `user/quickshell/system/profile.js` under node
   (`tests/system/test-profile.js`). BrightFalls' frozen description

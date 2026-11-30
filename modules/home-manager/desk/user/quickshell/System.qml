@@ -46,7 +46,8 @@ Scope {
 
     // The drawing for each `machine` key. A key not here draws nothing.
     readonly property var machines: ({
-            "um890-deg1": um890Deg1
+            "um890-deg1": um890Deg1,
+            "mbp16-m1max": mbp16M1max
         })
     property int current: 0
     property bool details: false
@@ -854,6 +855,30 @@ Scope {
                 egpu: root.s.egpuPresent ?? true
                 rpm: root.s.egpuAwake ? root.s.fanRpm ?? 0 : 0
                 hot: (root.s.egpuLoad ?? 0) > 60
+                running: root.open
+            }
+        }
+    }
+
+    Component {
+        id: mbp16M1max
+
+        Item {
+            implicitHeight: mbp16.height + 16
+
+            MachineMbp16 {
+                id: mbp16
+
+                x: 12
+                y: 12
+                width: parent.width - 24
+                height: implicitHeight * width / implicitWidth
+                lidClosed: root.lidClosed === true
+                panelOn: root.panelOn
+                displays: root.displays
+                rpm: root.rpm
+                hot: root.hot
+                ac: root.ac === true
                 running: root.open
             }
         }

@@ -234,6 +234,13 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # The MacBook Pro 16 drawing's library (quickshell/system/mbp16.js): which
+  # displays are drawn, the wisps' drift, the paths.
+  mbp16-machine = pkgs.runCommand "mbp16-machine-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node ${./system/test-mbp16.js} ${../user/quickshell/system}
+    touch $out
+  '';
+
   # display-layout (single-monitor and the restore bind) against a fake
   # hyprctl.
   display-layout =
