@@ -235,6 +235,17 @@ function stats(snap) {
     return rows;
 }
 
+// The figures under the meter as a two-column grid's cells, label then
+// value: the limit when `c` (charge()) is not null, then the `rows` of
+// stats().
+function figures(c, rows) {
+    // Not Array.prototype.flat: Qt's JavaScript engine does not have it.
+    const cells = c ? ["limit", c.limit] : [];
+    for (const [label, value] of rows)
+        cells.push(label, value);
+    return cells;
+}
+
 // The text about the last refused command, or "".
 function refusedText(st) {
     const r = st.refused;
@@ -246,7 +257,7 @@ function refusedText(st) {
 
 // The open panel: { single } with a text alone while there is no reading,
 // else { single: "", percent, status, fill, fillTone, bolt, picker, charge,
-// stats, refused }.
+// figures, refused }.
 function view(st, limits) {
     if (st.helper === "missing")
         return { single: "The power helper is not installed (desk-power is not on PATH)." };
@@ -258,6 +269,7 @@ function view(st, limits) {
         return { single: "Waiting for the power helper…" };
     const snap = st.snap;
     const b = bar(st, limits);
+    const c = charge(snap, limits);
     return {
         single: "",
         percent: b.text,
@@ -268,8 +280,8 @@ function view(st, limits) {
         tick: b.tick,
         tickDashed: b.tickDashed,
         picker: picker(snap),
-        charge: charge(snap, limits),
-        stats: stats(snap),
+        charge: c,
+        figures: figures(c, stats(snap)),
         refused: refusedText(st)
     };
 }
@@ -313,4 +325,4 @@ function hints(st, limits) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { PRESETS, initial, apply, healthy, helperLost, sent, level, kind, clock, duration, bar, status, picker, charge, stats, refusedText, view, key, hints };
+    module.exports = { PRESETS, initial, apply, healthy, helperLost, sent, level, kind, clock, duration, bar, status, picker, charge, stats, figures, refusedText, view, key, hints };

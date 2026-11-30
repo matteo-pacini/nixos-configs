@@ -427,16 +427,15 @@ Scope {
 
                         // limit, cycles, health.
                         Grid {
-                            readonly property var charge: chargeSection.charge
-                            readonly property var pairs: (charge ? [["limit", charge.limit]] : []).concat(root.shown ? root.v.stats : [])
+                            readonly property var cells: root.shown ? root.v.figures : []
 
-                            visible: pairs.length > 0
+                            visible: cells.length > 0
                             columns: 2
                             columnSpacing: 10
                             rowSpacing: 1
 
                             Repeater {
-                                model: parent.pairs.flat()
+                                model: parent.cells
 
                                 Text {
                                     required property var modelData

@@ -145,6 +145,12 @@ t("charge button: idle and held, on battery, topping up, done, refused", () => {
     assert.notEqual(P.apply(fixture("11-call-refused"), fixture("05-limited").snap).refused, null);
 });
 
+t("figures: the grid's cells, label then value", () => {
+    assert.deepEqual(P.view(fixture("05-limited"), LIMITS).figures, ["limit", "80% · charging restarts under 75%", "cycles", "182", "health", "84% of design"]);
+    assert.deepEqual(P.view(fixture("01-battery"), LIMITS).figures.slice(2), ["cycles", "182", "health", "84% of design"]);
+    assert.deepEqual(P.view({ ...fixture("01-battery"), snap: snapWith({ thresholdSupported: false, cycles: -1, capacity: 0 }) }, LIMITS).figures, []);
+});
+
 t("keys", () => {
     const k = (name, key, repeat) => P.key(fixture(name), LIMITS, key, repeat ?? false);
     assert.deepEqual(k("05-limited", "F"), { kind: "send", cmd: "topup on" });

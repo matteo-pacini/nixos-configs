@@ -2688,12 +2688,19 @@ config on GitHub's runners, cause not known.
   `bindings.lua`, `rescue.lua`, BrightFalls' generated `host.lua` and the QML against the `IpcHandler`s (the
   target and function exist, the argument count matches, every handler
   parameter has a type Quickshell carries, no target is declared twice);
-  then plants fifteen faults in copies and fails if any of them passes.
+  then checks every `.qml` and `.js` file and `dev.qml` for a call to a
+  built-in method that node has and Qt's JavaScript engine does not
+  (`builtins.js`: `Array.prototype.flat`, `.at`, `String.prototype.replaceAll`,
+  `Object.fromEntries` and the like, measured by running `v4/` through
+  `qmltestrunner`, not listed; a method name the files define as a function
+  themselves, `at` and `anchor` today, is not checked);
+  then plants sixteen faults in copies and fails if any of them passes.
   About 10 s.
   - Catches: syntax errors, an unknown `qs.` import, component or `.js`
     file, a misspelt id, Qt or Quickshell property or singleton member, a
     bind or QML call to a missing target or function or with an argument
-    too many, an untyped IPC parameter.
+    too many, an untyped IPC parameter, a built-in method Qt's JavaScript
+    lacks (which the panels' node tests cannot see).
   - Cannot catch: anything at run time (binding loops, JS errors inside
     functions, wrong values or logic, layout, a process that fails to
     start); members read through an outer id inside a delegate (the files

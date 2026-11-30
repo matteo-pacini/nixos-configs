@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# The shell's QML through qmllint, and its IPC calls against its IpcHandlers
-# (ipc.js), then the same on copies with one fault planted each, which must
-# fail with a message naming the fault.
+# The shell's QML through qmllint, its IPC calls against its IpcHandlers
+# (ipc.js), and its QML and JavaScript against the built-in methods this Qt's
+# JavaScript engine has (builtins.js, with v4/ run through qmltestrunner),
+# then the same on copies with one fault planted each, which must fail with a
+# message naming the fault.
 # Usage: run.sh [--dev <dev.qml>] <quickshell dir> <bindings.lua> <rescue.lua>
 #     <host.lua> <qml import dir>...
 #   host.lua: a host's generated one, for its rescue binds.
-#   (needs qmllint, jq, node and coreutils on PATH; ipc.js and allowlist are
+#   (needs qmllint, qmltestrunner, jq, node and coreutils on PATH, and Qt's
+#   offscreen platform plugin; ipc.js, builtins.js, v4/ and allowlist are
 #   read from this script's directory)
 #   --dev: also desk-nest's root (nest/dev.qml), linted at the root of a
 #   copy of the tree as desk-nest runs it, apart from the IPC check (it
@@ -110,6 +113,18 @@ ipc() { # dir, lua files...
   node "$here/ipc.js" "$dir/qs" "$@"
 }
 
+builtins() { # files...
+  node "$here/builtins.js" "$work/v4.json" "$@" | sed "s|^$work/[^/]*/qs/||"
+}
+
+QT_QPA_PLATFORM=offscreen qmltestrunner -input "$here/v4" >"$work/v4.out" 2>&1 || true
+sed -n 's/.*V4BUILTINS //p' "$work/v4.out" >"$work/v4.json"
+if [ ! -s "$work/v4.json" ]; then
+  echo "qmltestrunner printed no V4BUILTINS line:"
+  cat "$work/v4.out"
+  exit 1
+fi
+
 failed=0
 prepare "$work/tree"
 mapfile -t files < <(find "$work/tree/qs" -name '*.qml' | sort)
@@ -119,6 +134,12 @@ else
   failed=1
 fi
 ipc "$work/tree" "$bindings" "$rescue" "$hostlua" || failed=1
+mapfile -t scripts < <(find "$work/tree/qs" -name '*.qml' -o -name '*.js' | sort)
+if builtins "${scripts[@]}" ${dev:+"$dev"}; then
+  echo "builtins: ${#scripts[@]} files${dev:+ and dev.qml}, no method this Qt's JavaScript lacks"
+else
+  failed=1
+fi
 if [ -n "$dev" ]; then
   prepare "$work/nest"
   cp "$dev" "$work/nest/qs/dev.qml"
@@ -146,7 +167,7 @@ plant() { # name, pattern, file in the tree (or bindings.lua, dev.qml), sed scri
   else
     sed -i "$4" "$dir/qs/$3"
     cmp -s "$src/$3" "$dir/qs/$3" && { echo "FAIL $1: the plant changed nothing"; failed=1; return; }
-    out=$(lint "$dir" 0 "$dir/qs/$3" && ipc "$dir" "$bindings" "$rescue" "$hostlua") || rc=$?
+    out=$(lint "$dir" 0 "$dir/qs/$3" && ipc "$dir" "$bindings" "$rescue" "$hostlua" && builtins "$dir/qs/$3") || rc=$?
   fi
   if [ "$rc" != 0 ] && grep -qE -- "$2" <<<"$out"; then
     echo "ok   $1: $(grep -m1 -E -- "$2" <<<"$out")"
@@ -170,6 +191,7 @@ plant "bind to a missing function" 'IpcHandler "launcher" .* has no function "to
 plant "QML call to a missing function" 'Bar.qml:[0-9]+: .*has no function "toogle"' Bar.qml 's/"call", "launcher", "toggle"/"call", "launcher", "toogle"/'
 plant "bind with an argument too many" 'launcher.toggle .* takes 0 argument\(s\), the call passes 1' bindings.lua 's/qs ipc call launcher toggle/qs ipc call launcher toggle 1/'
 plant "IPC function with an untyped parameter" 'lockscreen.hold: parameter "pid" needs one of the types' Lockscreen.qml 's/function hold(pid: int)/function hold(pid)/'
+plant "built-in method V4 lacks" '^Power.qml:[0-9]+: Array.prototype.flat is not in' Power.qml 's/model: parent\.cells$/model: parent.cells.flat()/'
 plant "two handlers on one target" 'target "launcher" is also declared' Cheatsheet.qml 's/target: "cheatsheet"/target: "launcher"/'
 if [ -n "$dev" ]; then
   plant "unknown component in dev.qml" 'dev.qml:[0-9]+:.*Weathr' dev.qml 's/^        Weather {}$/        Weathr {}/'
