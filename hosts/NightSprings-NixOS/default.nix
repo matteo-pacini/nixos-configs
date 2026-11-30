@@ -13,6 +13,7 @@
     ./audio.nix
     ./power.nix
     ./gaming.nix
+    ./kvm-raw.nix
   ];
 
   aurora.desktop = "minimal";
