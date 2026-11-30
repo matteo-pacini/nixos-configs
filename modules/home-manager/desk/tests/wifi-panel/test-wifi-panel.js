@@ -633,6 +633,99 @@ t("details of the connected row", () => {
     assert.deepEqual(bare.map(d => d.label), ["security", "signal", "link"]);
 });
 
+t("band of a frequency, at every edge", () => {
+    const cases = [[2399, ""], [2400, "2.4"], [2500, "2.4"], [2501, ""], [5149, ""], [5150, "5"], [5895, "5"], [5896, ""],
+        [5924, ""], [5925, "6"], [7125, "6"], [7126, ""], [0, ""], [undefined, ""], [null, ""], [NaN, ""], [-5180, ""]];
+    for (const [mhz, want] of cases)
+        assert.equal(W.band(mhz), want, String(mhz));
+    assert.equal(W.bandWords([5180]), "5 GHz");
+    assert.equal(W.bandWords([2400]), "2.4 GHz");
+    assert.equal(W.bandWords([7125]), "6 GHz");
+    // Low to high, each band once, whatever the order seen.
+    assert.equal(W.bandWords([5180, 2412, 5500, 2437]), "2.4 / 5 GHz");
+    assert.equal(W.bandWords([6115, 5240, 5955]), "5 / 6 GHz");
+    assert.equal(W.bandWords([5955, 2412, 5180]), "2.4 / 5 / 6 GHz");
+    // Out of range or unknown: no band, and none guessed.
+    assert.equal(W.bandWords([5910, 0]), "");
+    assert.equal(W.bandWords([5910, 2462]), "2.4 GHz");
+    assert.equal(W.bandWords([]), "");
+    assert.equal(W.bandWords(undefined), "");
+});
+
+t("channel of a frequency, by the 802.11 formulas", () => {
+    const cases = [
+        // 2.4 GHz: 2407 + 5n for 1-13, 14 at 2484.
+        [2412, 1], [2417, 2], [2437, 6], [2472, 13], [2484, 14], [2477, 0], [2482, 0], [2400, 0], [2407, 0], [2500, 0], [2414, 0],
+        // 5 GHz: 5000 + 5n.
+        [5180, 36], [5150, 30], [5500, 100], [5745, 149], [5825, 165], [5885, 177], [5895, 179], [5182, 0],
+        // 6 GHz: 5950 + 5n for 1-233, channel 2 at 5935.
+        [5955, 1], [5935, 2], [6115, 33], [7115, 233], [5925, 0], [5950, 0], [7120, 0], [7125, 0], [5957, 0],
+        // Outside every band.
+        [2399, 0], [5149, 0], [5900, 0], [5924, 0], [7126, 0], [0, 0], [undefined, 0]
+    ];
+    for (const [mhz, want] of cases)
+        assert.equal(W.channel(mhz), want, String(mhz));
+});
+
+t("access points from nmcli's terse wifi list", () => {
+    const text = fs.readFileSync(path.join(__dirname, "fixtures", "nmcli-wifi-list.txt"), "utf8");
+    const b = W.scanBands(text);
+    assert.deepEqual({ ...b["Harbour Loft"] }, { freqs: [2417, 5180], active: 5180 });
+    assert.deepEqual({ ...b["Larkspur: Flat 2"] }, { freqs: [6115, 5240, 5955], active: 0 });
+    assert.deepEqual({ ...b["back\\slash"] }, { freqs: [2462], active: 0 });
+    assert.deepEqual({ ...b[""] }, { freqs: [0], active: 0 });
+    // Case matters: two networks.
+    assert.deepEqual([b.orchard.freqs, b.Orchard.freqs], [[2412], [5200]]);
+    // Not a frequency, a missing field, an SSID named like a prototype member.
+    assert.deepEqual(Object.keys(W.scanBands(" :5180:x\n :5180 MHz\n:abc MHz:y\n\n")), []);
+    assert.deepEqual({ ...W.scanBands(" :5180 MHz:constructor\n*:2412 MHz:__proto__").constructor }, { freqs: [5180], active: 0 });
+    assert.deepEqual({ ...W.scanBands("*:2412 MHz:__proto__")["__proto__"] }, { freqs: [2412], active: 2412 });
+    assert.deepEqual(Object.keys(W.scanBands("")), []);
+    assert.deepEqual(Object.keys(W.scanBands(undefined)), []);
+});
+
+t("rows: the band in the second line", () => {
+    const bands = W.scanBands(fs.readFileSync(path.join(__dirname, "fixtures", "nmcli-wifi-list.txt"), "utf8"));
+    const ctx = Object.assign({}, CTX, { bands });
+    const line = (r, m) => view([r], m, null, ctx).rows[0].line;
+    // Every band seen for the name; the connected row only the one in use.
+    assert.equal(line(net("Harbour Loft")), "WPA2 password · 2.4 / 5 GHz · saved");
+    assert.equal(line(net("Harbour Loft", { connected: true, state: "Connected" })), "WPA2 password · 5 GHz · saved");
+    assert.equal(line(net("Fernhill 5G")), "WPA3 password · 5 GHz · saved");
+    assert.equal(line(net("Cafe Meridian Guest")), "open · 2.4 GHz");
+    assert.equal(line(net("Northgate Staff")), "enterprise: not supported · 2.4 / 5 GHz");
+    assert.equal(line(net("Larkspur: Flat 2")), "WPA password · 5 / 6 GHz");
+    assert.equal(line(net("orchard")), "WPA2 password · 2.4 GHz");
+    assert.equal(line(net("Orchard")), "WPA2 password · 5 GHz");
+    // Out of range: nothing.
+    assert.equal(line(net("printer-setup-7F")), "WPA2 password");
+    // Connected, but nmcli marks no access point in use: nothing.
+    assert.equal(line(net("Fernhill 5G", { connected: true, state: "Connected" })), "WPA3 password · saved");
+    // Not in nmcli's list, or nmcli not answered yet: nothing.
+    assert.equal(line(net("Tea Room ☕"), null), "open, encrypted · 2.4 GHz");
+    assert.equal(view([net("Tea Room ☕", { name: "Gone" })], null, null, ctx).rows[0].line, "open, encrypted");
+    assert.equal(view([net("Harbour Loft")], null, null, Object.assign({}, CTX, { bands: null })).rows[0].line, "WPA2 password · saved");
+    // The red lines still take the place of the whole line.
+    assert.equal(line(net("Harbour Loft"), Object.assign(W.initial(), { armed: "Harbour Loft" })), W.TEXT.armed);
+    // A band read that changes what is drawn changes the key.
+    assert.notEqual(view([net("Harbour Loft")], null, null, ctx).key, view([net("Harbour Loft")], null, null, Object.assign({}, CTX, { bands: W.scanBands(" :2417 MHz:Harbour Loft") })).key);
+});
+
+t("details: the band line", () => {
+    const c = net("Harbour Loft", { connected: true, state: "Connected", signal: 0.78 });
+    const info = freq => ({ address: "", gateway: "", dns: "", mac: "", wiredRoute: false, freq });
+    const band = freq => W.details(c, info(freq)).find(d => d.label === "band");
+    assert.deepEqual(W.details(c, info(5180)).map(d => d.label), ["security", "band", "signal", "link"]);
+    assert.deepEqual(band(5180), { label: "band", value: "5 GHz · 5180 MHz · channel 36", tone: "" });
+    assert.equal(band(2484).value, "2.4 GHz · 2484 MHz · channel 14");
+    assert.equal(band(5955).value, "6 GHz · 5955 MHz · channel 1");
+    // In a band but no channel's centre: the channel is left out.
+    assert.equal(band(5182).value, "5 GHz · 5182 MHz");
+    // Out of range or unknown: no line.
+    for (const f of [5910, 7126, 0, undefined])
+        assert.equal(band(f), undefined, String(f));
+});
+
 t("bar: every combination", () => {
     for (const wired of [false, true])
         for (const wifi of [false, true])

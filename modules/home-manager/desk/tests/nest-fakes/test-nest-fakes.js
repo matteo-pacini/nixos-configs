@@ -241,6 +241,11 @@ const names = p => (index[p] || []).map(e => e.name);
     control("network", "none");
     const none = run("sh", ["-c", line]).stdout;
     check("network none: no device, no route", /^@route\n\[\]\n@duplex/.test(none), JSON.stringify(none));
+    const bandLine = (nq.match(/command: \[("nmcli", [^\]]*"wifi", "list"[^\]]*)\]/) || [])[1];
+    check("Network.qml's nmcli wifi list command found", !!bandLine);
+    control("network", "wired");
+    const listed = run("nmcli", JSON.parse(`[${bandLine}]`).slice(1));
+    check("network wired: nmcli wifi list answers with no access point", listed.status === 0 && listed.stdout === "", JSON.stringify(listed));
 
     // ---- bluetooth agent ----------------------------------------------------
     const bt = run("desk-bt-agent", [], { input: '{"answer":"yes"}\n' });

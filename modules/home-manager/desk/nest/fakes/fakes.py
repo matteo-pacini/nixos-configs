@@ -361,7 +361,8 @@ def tailscale():
 # ---- network: nmcli and ip --------------------------------------------------
 
 def nmcli():
-    if control("network") == "wired":
+    # No Wi-Fi in the nest: `device wifi list` lists nothing.
+    if ARGS[-2:] == ["device", "show"] and control("network") == "wired":
         with open(f"{FIXTURES}/network/nmcli-device-show.txt") as f:
             sys.stdout.write(f.read())
 

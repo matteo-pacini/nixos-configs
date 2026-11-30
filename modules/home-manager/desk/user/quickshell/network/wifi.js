@@ -1,8 +1,8 @@
 // The Wi-Fi section's decisions for the Network panel: the section's state,
 // the rows, their order, the join state machine, the password check, forget
-// arming, keys, footer hints, the details lines and the bar's look. Plain
-// JavaScript so node can run it too. No effects: the QML performs what step()
-// returns.
+// arming, keys, footer hints, the details lines, the Wi-Fi band and the
+// bar's look. Plain JavaScript so node can run it too. No effects: the QML
+// performs what step() returns.
 //
 // Everything here works on plain values. The QML converts Quickshell's
 // objects before calling: a network becomes a row
@@ -76,6 +76,83 @@ function joinable(row) {
     return j === "password" || j === "open" || row.known;
 }
 
+// The Wi-Fi band of a frequency in MHz: "2.4", "5", "6", or "" for a
+// frequency outside 2400-2500, 5150-5895 and 5925-7125 or not a number.
+function band(mhz) {
+    if (!(mhz > 0))
+        return "";
+    if (mhz >= 2400 && mhz <= 2500)
+        return "2.4";
+    if (mhz >= 5150 && mhz <= 5895)
+        return "5";
+    if (mhz >= 5925 && mhz <= 7125)
+        return "6";
+    return "";
+}
+
+// The 802.11 channel number of a frequency in MHz, or 0 when the frequency
+// is not a channel's centre: 2.4 GHz channels 1-13 from 2407 MHz in 5 MHz
+// steps and channel 14 at 2484; 5 GHz from 5000 MHz; 6 GHz from 5950 MHz,
+// channels 1-233, with channel 2 at 5935.
+function channel(mhz) {
+    const step = (base, lo, hi) => {
+        const n = (mhz - base) / 5;
+        return Number.isInteger(n) && n >= lo && n <= hi ? n : 0;
+    };
+    switch (band(mhz)) {
+    case "2.4":
+        return mhz === 2484 ? 14 : step(2407, 1, 13);
+    case "5":
+        return step(5000, 1, 200);
+    case "6":
+        return mhz === 5935 ? 2 : step(5950, 1, 233);
+    }
+    return 0;
+}
+
+// The bands of `freqs` (MHz) in words, low to high, each once:
+// "5 GHz", "2.4 / 5 GHz"; "" when none is in a band.
+function bandWords(freqs) {
+    const seen = [];
+    for (const f of freqs || []) {
+        const b = band(f);
+        if (b && !seen.includes(b))
+            seen.push(b);
+    }
+    return seen.length ? seen.sort((a, b) => Number(a) - Number(b)).join(" / ") + " GHz" : "";
+}
+
+// The access points from `nmcli -t -f IN-USE,FREQ,SSID device wifi list`:
+// SSID -> { freqs: [MHz of each access point], active: MHz of the one in
+// use, or 0 }. Terse mode escapes ":" and "\" in a field with "\". A line
+// whose frequency does not read as "<number> MHz" is skipped.
+function scanBands(text) {
+    // No prototype: an SSID may be "constructor".
+    const out = Object.create(null);
+    for (const line of String(text || "").split("\n")) {
+        const fields = [""];
+        for (let i = 0; i < line.length; i++) {
+            if (line[i] === "\\" && i + 1 < line.length)
+                fields[fields.length - 1] += line[++i];
+            else if (line[i] === ":")
+                fields.push("");
+            else
+                fields[fields.length - 1] += line[i];
+        }
+        if (fields.length !== 3)
+            continue;
+        const m = fields[1].match(/^(\d+) MHz$/);
+        if (!m)
+            continue;
+        const mhz = Number(m[1]);
+        const ap = out[fields[2]] || (out[fields[2]] = { freqs: [], active: 0 });
+        ap.freqs.push(mhz);
+        if (fields[0] === "*")
+            ap.active = mhz;
+    }
+    return out;
+}
+
 // Signal tier 1..4 for a signal of 0..1, with steps at 0.25, 0.5 and 0.75.
 function tier(signal) {
     return signal >= 0.75 ? 4 : signal >= 0.5 ? 3 : signal >= 0.25 ? 2 : 1;
@@ -138,19 +215,24 @@ function arrange(rows, previous, frozen) {
 
 // The rows as the view draws them, in order, and a key over all of it.
 //   rows: plain rows; m: the machine's state; previous: the last result's
-//   `names` (or null); ctx: { connectivity, wiredRoute } (the
-//   NetworkConnectivity name; whether the default route is wired).
+//   `names` (or null); ctx: { connectivity, wiredRoute, bands } (the
+//   NetworkConnectivity name; whether the default route is wired;
+//   scanBands()' result, or null before nmcli answered).
 // Returns { names, rows: [view], key }; view:
 //   { name, tier, line, lineTone: "" | "red" | "dim", portal: "" | text
 //     (an orange line under it), state: "" | "connected" | "joining…",
 //     stateTone: "" | "green" | "cyan", dim, joinable, expanded }
+// The line names the bands of every access point seen for that name, or for
+// a connected row only the band of the one in use.
 // The order is frozen while the modal is open or a join is in flight.
 // `key` changes only when something drawn changes: rebuild on it.
 function list(rows, m, previous, ctx) {
     const names = arrange(rows, previous, m.phase !== "idle");
     const views = names.map(name => {
         const r = rows.find(x => x.name === name);
-        let line = securityWords(r) + (r.known ? " · saved" : "");
+        const aps = ctx.bands ? ctx.bands[name] : null;
+        const bandText = !aps ? "" : r.connected ? bandWords([aps.active]) : bandWords(aps.freqs);
+        let line = securityWords(r) + (bandText ? ` · ${bandText}` : "") + (r.known ? " · saved" : "");
         let lineTone = "";
         if (m.armed === name) {
             line = TEXT.armed;
@@ -475,9 +557,10 @@ function hints(m, sec, row, ctx) {
 }
 
 // The connected row's details, [{ label, value, tone }] (tone "" | "dim").
-// row: the plain row; info: { address, gateway, dns, mac, wiredRoute } from
-// the panel's nmcli read and route table ("" for unknown: that line is left
-// out). The module gives no link rate; the last line says so.
+// row: the plain row; info: { address, gateway, dns, mac, wiredRoute, freq }
+// from the panel's nmcli reads and route table ("" for unknown, freq 0: that
+// line is left out; freq is the access point in use, in MHz). The module
+// gives no link rate; the last line says so.
 function details(row, info) {
     const out = [];
     for (const k of ["address", "gateway", "dns", "mac"]) {
@@ -485,6 +568,10 @@ function details(row, info) {
             out.push({ label: k, value: info[k], tone: "" });
     }
     out.push({ label: "security", value: securityWords(row), tone: "" });
+    if (band(info.freq)) {
+        const ch = channel(info.freq);
+        out.push({ label: "band", value: `${bandWords([info.freq])} · ${info.freq} MHz` + (ch ? ` · channel ${ch}` : ""), tone: "" });
+    }
     out.push({ label: "signal", value: `${Math.round(row.signal * 100)} %`, tone: "" });
     if (info.wiredRoute)
         out.push({ label: "route", value: "wired carries the traffic", tone: "" });
@@ -503,4 +590,4 @@ function bar(b) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { WATCHDOG_MS, TEXT, SECURITY, tier, securityWords, section, arrange, list, passwordCheck, initial, step, hints, details, bar };
+    module.exports = { WATCHDOG_MS, TEXT, SECURITY, band, channel, bandWords, scanBands, tier, securityWords, section, arrange, list, passwordCheck, initial, step, hints, details, bar };

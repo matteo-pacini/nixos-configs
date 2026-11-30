@@ -400,7 +400,7 @@ What working on this shell has taught: the rule, its reason, what taught it.
   (`Network.qml:90-100`): Quickshell drops an unsaved `WifiNetwork` as its
   scanner stops.
 - **Never write what a binding reads inside its update; `Qt.callLater` it**
-  (`Network.qml:369-372`): the network panel's `wifiIn` loop (488df5a).
+  (`Network.qml:374-377`): the network panel's `wifiIn` loop (488df5a).
 - **A held key acts once, except keys that move** (`isAutoRepeat`, `repeat`
   in a `.js`; a release only after the surface's own press, `heldArrow`):
   the probe showed flagged repeats and stray releases; a held F forgot a
@@ -604,7 +604,7 @@ Directories (`import qs.<dir>`):
 | `common/` | Shared by panels: `Style.qml` (singleton: bar metrics, `panelTop`, edge, radius, the cards' `growDuration`, surface, soft, track, scrim colours), `Dropdowns.qml` (singleton registry: `add()` a panel, `closeOthers()`, `anchor()`/`centre()` for placement), `DropCard.qml` (the card, shadow, placement and eased height), `KeyHints.qml` (the drop-downs' footer: hints that wrap, or a wrapped `message` in their place), `LockedList.qml` (loads `locked.json` for an area), `NixTag.qml`, `SectionHeader.qml`, `workspaces.js` (the bar's workspaces per monitor, by connector, `desc:` or the built-in panel; node-tested), `notify.js` (the `gdbus … Notify` command for the shell's three notification senders, its text quoted so gdbus passes it unchanged; node-tested) |
 | `launcher/` | `Calc.qml` (parser, evaluator), `Emoji.qml` (lazy list, search), `emoji.txt` (generated) |
 | `notifications/` | `Card.qml` (one card), `Entry.qml` (timeout, replacement, leave animation) |
-| `network/` | `NetworkPanel.qml` (singleton shared with the bar: `screen`, `toggleRequested`), `SpeedTest.qml` (providers, process, parsing), `Gauge.qml`, `PasswordModal.qml` (the Wi-Fi password modal: masked field, `take()` hands the text over once and empties it), `wifi.js` (all Wi-Fi decisions: section state, rows and order, security words, password check, the join/forget/cancel machine and its effects, hints, details, bar look; node-tested) |
+| `network/` | `NetworkPanel.qml` (singleton shared with the bar: `screen`, `toggleRequested`), `SpeedTest.qml` (providers, process, parsing), `Gauge.qml`, `PasswordModal.qml` (the Wi-Fi password modal: masked field, `take()` hands the text over once and empties it), `wifi.js` (all Wi-Fi decisions: section state, rows and order, security words, band and channel, nmcli's access point list, password check, the join/forget/cancel machine and its effects, hints, details, bar look; node-tested) |
 | `audio/` | `AudioPanel.qml` (shared singleton), `Stack.qml` (the DAC drawing), `Modi.qml` (`/proc/asound` reads), `Graph.qml` (`pw-dump`), `Level.qml` (level bar), `NoSignal.qml` (singleton, runs always) |
 | `calendar/` | `CalendarPanel.qml` (shared singleton, also the export loader, minute clock and bar hint), `CalendarFullShared.qml` (the big view's singleton: `screen`, `toggleRequested`, `showRequested`), `CalendarActions.qml` (sync, web calendar and flash for one view; one per view, polls only while it is open), `MonthCell.qml` (a big-view day cell), `Reminders.qml` (reminders, digest, held items), `queries.js` (all calendar decisions, the big view's cells and keys included; node-tested) |
 | `system/` | `SystemPanel.qml` (shared singleton), `Sensors.qml` (singleton, every read, at three levels), `profile.js` (the host's description: discovery, what to read when, sections, bar and hover rows; node-tested), `decode.js` (gpu_metrics and /proc parsing, throttle decode, when a slow read is due; node-tested), `Machine.qml` (BrightFalls' drawing, picked by `custom.desk.system.machine`), `MachineMbp16.qml` (NightSprings-NixOS' drawing) with `mbp16.js` (its decisions and paths; node-tested), `Ring.qml`, `Temperatures.qml` (bar hover list) |
@@ -888,8 +888,8 @@ From the token panel's deploy, done or not by now, no report says:
 change what the user sees need the user's look first):
 1. **Pure logic out of QML into node-tested `.js`** (1 to 3 h a library):
    - Network's wired half: the nmcli, route and duplex parsers
-     (`Network.qml:871-916`), the `speedtests.jsonl` reduction, written
-     twice (`:533-545`, `:927-945`), `age()` (`:475`), the gauge scale.
+     (`Network.qml:912-957`), the `speedtests.jsonl` reduction, written
+     twice (`:540-552`, `:968-986`), `age()` (`:482`), the gauge scale.
      Wi-Fi's decisions are already in `network/wifi.js`.
    - Audio: `facts()` and `details()` (`Audio.qml:219-283`), whose verdict
      rules are written twice, and the path text.
@@ -923,7 +923,7 @@ change what the user sees need the user's look first):
    `System.qml:208` declares `property var rows` on a `Grid`, over Grid's own
    row count (rename it, say `pairs`); `lock/LockFace.qml:261` declares
    `property string state`, over Item's states machinery (rename it, say
-   `fieldState`; test it in the lock preview); `Network.qml:1126` types the
+   `fieldState`; test it in the lock preview); `Network.qml:1167` types the
    wired rows as `NetworkDevice` while `hasLink` and `linkSpeed` are on
    `WiredDevice`. All three work today.
 5. **`pragma ComponentBehavior: Bound`** in the delegate-heavy files would

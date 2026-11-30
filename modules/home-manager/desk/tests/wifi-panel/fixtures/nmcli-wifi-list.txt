@@ -1,0 +1,16 @@
+ :2417 MHz:Harbour Loft
+*:5180 MHz:Harbour Loft
+ :5500 MHz:Fernhill 5G
+ :2437 MHz:Cafe Meridian Guest
+ :5745 MHz:Northgate Staff
+ :2412 MHz:Northgate Staff
+ :5910 MHz:printer-setup-7F
+ :6115 MHz:Larkspur\: Flat 2
+ :5240 MHz:Larkspur\: Flat 2
+ :5955 MHz:Larkspur\: Flat 2
+ :2442 MHz:Tea Room ☕
+ :2472 MHz:Upstairs Extender 32 Chars Long!
+ :2412 MHz:orchard
+ :5200 MHz:Orchard
+ :2462 MHz:back\\slash
+ :0 MHz:

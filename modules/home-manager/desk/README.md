@@ -781,12 +781,15 @@ the radio off, `Radio off. W turns it on.` With the radio on it reads
 `Looking for networks…` until a scan answers, then `No networks found.` or
 the list. Each row has a signal glyph in four steps, the name (the only
 thing cut short), and a line with the security in words (`WPA2 password`,
-`open`, `open, encrypted` for OWE, `enterprise: not supported`) and
-`· saved` for a network NetworkManager has a profile for; `connected` in
+`open`, `open, encrypted` for OWE, `enterprise: not supported`), the band
+(`· 5 GHz`; `· 2.4 / 5 GHz`, low to high, for a name seen on several bands;
+the connected row only the band in use) and `· saved` for a network
+NetworkManager has a profile for; `connected` in
 green or `joining…` in cyan on the right. Connected first, then saved, then
 by signal; the order holds still while the password modal is up or a join
 runs. Enter on the connected row opens its details (address, gateway, DNS,
-MAC, security, signal, whether the wired link carries the traffic). A
+MAC, security, band with frequency and channel as `5 GHz · 5180 MHz ·
+channel 36`, signal, whether the wired link carries the traffic). A
 failed join leaves a red line on its row ending `Enter retries`; a sign-in
 page the network wants shows as an orange line on the connected row, only
 while Wi-Fi carries the default route.
@@ -823,6 +826,15 @@ while Wi-Fi carries the default route.
   NetworkManager over D-Bus (`connectWithPsk`), which stores it in its
   connection profile, as for any network it saves. The shell does not keep
   it, log it or write it anywhere, and nothing in this repository holds one.
+- **The band**: Quickshell gives no frequency, so the panel reads
+  `nmcli -t -f IN-USE,FREQ,SSID device wifi list --rescan no` (what
+  NetworkManager already has; it never starts a scan) a second after the
+  rows change, which they do as the panel opens and as each scan answers,
+  and only while the panel is open with the radio on. 2400–2500 MHz is
+  2.4 GHz, 5150–5895 MHz 5 GHz, 5925–7125 MHz 6 GHz; any other frequency, or
+  none, shows no band. The channel follows from the frequency by the
+  802.11 formulas, and is left out of the details for a frequency that is
+  no channel's centre.
 - **Scanning** runs only while the panel is open with the radio on (also
   while the modal hides the panel), and stops when the panel closes or the
   radio goes off. Nothing Wi-Fi runs while the panel is closed except the
@@ -2563,9 +2575,11 @@ config on GitHub's runners, cause not known.
   Quickshell's `quickshell-network.qmltypes`:
   the section's states, signal tiers, security words, order and the order
   held during a join, the password check, every key and event of the join,
-  forget and cancel machine with its effects, footer hints, details and the
-  bar item; a sentinel password is checked never to reach state, effects or
-  view. Under 1 s.
+  forget and cancel machine with its effects, footer hints, details, the
+  band and channel of a frequency at every edge, nmcli's access point list
+  (a hand-written one in `fixtures/nmcli-wifi-list.txt`), the band in the
+  rows and the details, and the bar item; a sentinel password is checked
+  never to reach state, effects or view. Under 1 s.
 - `nix build .#checks.x86_64-linux.fleet-helper`: `tests/fleet/test-desk-fleet.py`
   runs `desk-fleet`'s state model against three real probes cut down to the
   fields it reads (`tests/fleet/fixtures/`) and cases built in the test (every

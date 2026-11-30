@@ -128,6 +128,9 @@ Scope {
     // Name -> connected, as last synced, to tell arrivals, departures and
     // new connections apart.
     property var wifiSeen: ({})
+    // SSID -> { freqs, active } from bandQuery (Wifi.scanBands()); null
+    // until it has answered since the panel opened.
+    property var bands: null
 
     readonly property var rows: wired.map(d => ({
                 kind: "wired",
@@ -219,6 +222,7 @@ Scope {
             key: ""
         };
         infoQuery.running = true;
+        bands = null;
         records.reload();
         lockedFile.reload();
         NetworkPanel.screen = window.screen.name;
@@ -226,6 +230,7 @@ Scope {
     }
 
     function close(): void {
+        bandTimer.stop();
         if (speedTest.running)
             speedTest.cancel();
         resetTest();
@@ -410,7 +415,8 @@ Scope {
     function refreshWifi(): void {
         const v = Wifi.list(wifiIn.rows, wifi, wifiView.names, {
             connectivity: wifiIn.connectivity,
-            wiredRoute: wifiIn.wiredRoute
+            wiredRoute: wifiIn.wiredRoute,
+            bands: bands
         });
         if (v.key !== wifiView.key)
             wifiView = v;
@@ -426,7 +432,8 @@ Scope {
             gateway: nm?.gateway ?? "",
             dns: nm?.dns.join(", ") ?? "",
             mac: wifiIn.mac,
-            wiredRoute: wifiIn.wiredRoute
+            wiredRoute: wifiIn.wiredRoute,
+            freq: bands?.[name]?.active ?? 0
         });
     }
 
@@ -739,6 +746,13 @@ Scope {
 
     onWifiInChanged: syncWifi()
     onWifiChanged: refreshWifi()
+    onBandsChanged: refreshWifi()
+    // The rows change when a scan answers (signals move) and when a network
+    // joins or leaves: the bands are read again then, at most once a second.
+    onWifiRowsChanged: {
+        if (open && wifiRadio && !bandTimer.running)
+            bandTimer.start();
+    }
     // Later, not inside wifiIn's update (wifiRadio is bound to it):
     // syncScanner() writes wifiAnswered, and turning the scanner off drops
     // the networks only a scan lists at once, both of which wifiIn reads.
@@ -860,6 +874,33 @@ Scope {
         onExited: code => {
             if (code !== 0)
                 console.warn("network: could not append to", root.stateDir + "/speedtests.jsonl");
+        }
+    }
+
+    Timer {
+        id: bandTimer
+
+        interval: 1000
+        onTriggered: {
+            if (!root.open || !root.wifiRadio)
+                return;
+            if (bandQuery.running)
+                start();
+            else
+                bandQuery.running = true;
+        }
+    }
+
+    // Each access point's frequency, which Quickshell's WifiNetwork does not
+    // give. Read by bandTimer after the rows change, which they do as the
+    // panel opens; only while it is open. --rescan no: nmcli lists what
+    // NetworkManager already has and never starts a scan of its own.
+    Process {
+        id: bandQuery
+
+        command: ["nmcli", "-t", "-f", "IN-USE,FREQ,SSID", "device", "wifi", "list", "--rescan", "no"]
+        stdout: StdioCollector {
+            onStreamFinished: root.bands = Wifi.scanBands(text)
         }
     }
 
