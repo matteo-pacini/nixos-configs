@@ -29,4 +29,11 @@
     "dwc3-apple"
     "typec_displayport"
   ];
+
+  # Aurora ships its own AVD firmware (aurora-avd-fw) and VA-API driver
+  # whatever this says. Left on, nixos-apple-silicon's older avd-fw wins the
+  # firmware collision on most images, so the kernel loads it instead.
+  # Drop this once Aurora turns it off itself.
+  # WAIT-FOR manual: none (checked 2026-11-30)
+  hardware.asahi.avd.enable = false;
 }
