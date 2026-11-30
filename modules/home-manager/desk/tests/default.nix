@@ -298,12 +298,19 @@ pkgs.lib.fix (self: {
   '';
 
   # desk-typec-reprobe (the held hot-plug recovery) against a fake sysfs,
-  # device tree and tipd debugfs: which controller it rebinds and which it
-  # leaves alone (charger, USB device, unreadable guard, no mapping, rate
-  # limit); then, without the power guard and without the rate limit, those
-  # cases must fail.
+  # device tree, tipd debugfs and Hyprland: which controller it rebinds,
+  # disconnected or connected with no CRTC, and which it leaves alone
+  # (charger, USB device, unreadable guard, no mapping, rate limit, the KVM
+  # away, not wanted on, too short); then, without each guard, those cases
+  # must fail.
   desk-typec-reprobe =
-    pkgs.runCommand "desk-typec-reprobe-tests" { nativeBuildInputs = [ pkgs.util-linux ]; }
+    pkgs.runCommand "desk-typec-reprobe-tests"
+      {
+        nativeBuildInputs = [
+          pkgs.jq
+          pkgs.util-linux
+        ];
+      }
       ''
         bash ${./desk-typec-reprobe/run.sh} ${../desk-typec-reprobe.sh}
         touch $out

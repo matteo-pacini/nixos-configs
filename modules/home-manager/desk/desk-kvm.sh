@@ -4,10 +4,24 @@
 # over `hyprctl eval`, waits between them, and checks the hub is there.
 #
 #   desk-kvm away  VENDOR:PRODUCT PORT  the hub is gone: the monitors off
-#   desk-kvm back  VENDOR:PRODUCT PORT  the hub is here: after 3 s the
+#   desk-kvm back  VENDOR:PRODUCT PORT  the hub is here: after 12 s the
 #       monitors on, 3 s later any left dark turned off, and on again 1 s later
 #   desk-kvm start VENDOR:PRODUCT PORT  the session has started: 7 s later,
 #       as `back` without its first wait with the hub there, else as `away`
+#
+# `back` waits 12 s, not less: once, a switch back for 10 s lit the monitors,
+# taking them away again was followed by a DPTX link fault on the Dell's
+# port, its next return brought no hot-plug, and Hyprland hung in back()
+# (README.md, "KVM switch"). The unit `BindsTo` the hub, so a hub gone in that
+# wait stops it: `away` runs and this `back` is killed, and the monitors stay
+# off. Both `back` and `start` also wait another 12 s when away() ran less
+# than 12 s ago (the mtime of kvm.lua's desk-kvm-away).
+#
+# $XDG_RUNTIME_DIR/desk-kvm-on exists from the end of a switch back (or a
+# start with the hub) until the next `back`, `start` or `away` begins: the
+# monitors are meant to be on and desk-kvm is done with them.
+# desk-typec-reprobe's watch rebinds a port whose connector stays connected
+# with no CRTC only while it exists.
 #
 # With DESK_KVM_REPROBE set (a system unit's name, desk-typec-reprobe.service:
 # custom.desk.kvm.typecReprobe), `back` and `start` start that unit between
@@ -28,6 +42,8 @@ usage() {
 [ $# = 3 ] || usage
 action=$1 hub=$2 port=$3
 device=${DESK_KVM_SYSFS:-/sys}/bus/usb/devices/$port
+debounce=12
+marker=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/desk-kvm-on}
 
 present() {
   [ "$(cat "$device/idVendor" 2>/dev/null):$(cat "$device/idProduct" 2>/dev/null)" = "$hub" ]
@@ -43,11 +59,18 @@ reloaded=
 # call right after it. The global's absence is told by Lua 5.5's message for
 # indexing it. The reload's config errors are logged before the next eval,
 # which empties Hyprland's list of them (CConfigManager::eval).
+# Every hyprctl gets 5 s: a dying session once left one hanging in the
+# unit's stop until systemd's stop timeout failed the unit.
 lua() {
-  local out
-  if out=$(hyprctl eval "$1" 2>&1) && [ "$out" = ok ]; then
+  local out rc=0
+  out=$(timeout 5 hyprctl eval "$1" 2>&1) || rc=$?
+  if [ "$rc" = 0 ] && [ "$out" = ok ]; then
     echo "desk-kvm: $1"
     return 0
+  fi
+  if [ "$rc" = 124 ]; then
+    echo "desk-kvm: $1: Hyprland did not answer within 5 s"
+    return 1
   fi
   echo "desk-kvm: $1: $out"
   [[ $out == *"(global 'desk_kvm')"* ]] || return 1
@@ -57,11 +80,11 @@ lua() {
   fi
   reloaded=1
   echo "desk-kvm: desk_kvm is not loaded: hyprctl reload"
-  if ! out=$(hyprctl reload 2>&1); then
+  if ! out=$(timeout 5 hyprctl reload 2>&1); then
     echo "desk-kvm: hyprctl reload: $out"
     return 1
   fi
-  out=$(hyprctl configerrors 2>&1) || true
+  out=$(timeout 5 hyprctl configerrors 2>&1) || true
   [ -z "$out" ] || echo "desk-kvm: hyprctl configerrors: $out"
   lua "$1"
 }
@@ -76,6 +99,31 @@ reprobe() {
   fi
 }
 
+# Whether kvm.lua's away() ran less than $debounce s ago.
+away_recent() {
+  local t
+  [ -n "${XDG_RUNTIME_DIR:-}" ] || return 1
+  t=$(stat -c %Y "$XDG_RUNTIME_DIR/desk-kvm-away" 2>/dev/null) || return 1
+  (($(date +%s) - t < debounce))
+}
+
+unmark() {
+  [ -z "$marker" ] || rm -f "$marker"
+}
+
+# With the hub here: one more wait if away() was recent, then recover().
+settled_recover() {
+  if away_recent; then
+    echo "desk-kvm: away() ran less than $debounce s ago: $debounce s more"
+    sleep "$debounce"
+    if ! present; then
+      echo "desk-kvm: the hub went again"
+      return 0
+    fi
+  fi
+  recover
+}
+
 recover() {
   lua 'desk_kvm.back()' || return 0
   sleep 3
@@ -88,7 +136,9 @@ recover() {
   sleep 1
   # off() turned nothing off if the hub has gone since: away() empties its
   # list, so this turns nothing on.
-  lua 'desk_kvm.on()' || true
+  if lua 'desk_kvm.on()' && [ -n "$marker" ] && present; then
+    : >"$marker"
+  fi
 }
 
 case $action in
@@ -98,21 +148,24 @@ away)
   if present; then
     echo "desk-kvm: the hub is here, nothing to do"
   else
+    unmark
     lua 'desk_kvm.away()' || true
   fi
   ;;
 back)
-  sleep 3
+  unmark
+  sleep "$debounce"
   if present; then
-    recover
+    settled_recover
   else
     echo "desk-kvm: the hub went again"
   fi
   ;;
 start)
+  unmark
   sleep 7
   if present; then
-    recover
+    settled_recover
   else
     lua 'desk_kvm.away()' || true
   fi

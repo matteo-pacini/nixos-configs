@@ -4,13 +4,19 @@
 # writeShellApplication runs it. Then, to show the checks can fail, the same
 # cases against copies with the power guard or the rate limit taken out.
 # Usage: run.sh <desk-typec-reprobe.sh>
-#   (needs bash, coreutils, findutils and util-linux on PATH)
+#   (needs bash, coreutils, findutils, util-linux and jq on PATH)
 #
 # The fake machine: three Type-C controllers, each with a connector wired to
 # a route of two display pipelines (route@0, @1, @2 of each) and to its own
 # USB controller: 0-0038 (DP-1), 0-003a (DP-2) and 0-003f (DP-3). The fake
 # sleep logs to $FAKE/log and then runs $FAKE/on-sleep, if there is one,
 # with the number of sleeps so far.
+#
+# The desk user's Hyprland is one instance directory whose lock names pid
+# 4242, a fake /proc giving that pid's comm, and a fake hyprctl that prints
+# $FAKE/monitors.json for `-j monitors all`, or fails as an IPC that does
+# not answer when $FAKE/hypr-dead exists. The fake setpriv logs its
+# arguments and runs the command after `--`.
 set -euo pipefail
 
 script=$(realpath "$1")
@@ -22,9 +28,12 @@ export DESK_TYPEC_SYSFS=$work/sys DESK_TYPEC_DT=$work/dt
 export DESK_TYPEC_DEBUGFS=$work/debug DESK_TYPEC_RUN=$work/run
 # The KVM switch's hub at 5-1, and the desk user is whoever runs the tests.
 export DESK_TYPEC_RUNUSER=$work/runuser DESK_TYPEC_HUB="05e3:0610 5-1"
+export DESK_TYPEC_PROC=$work/proc
 DESK_TYPEC_USER=$(id -un)
 export DESK_TYPEC_USER
 awayfile=$DESK_TYPEC_RUNUSER/$(id -u)/desk-kvm-away
+marker=$DESK_TYPEC_RUNUSER/$(id -u)/desk-kvm-on
+instance=$DESK_TYPEC_RUNUSER/$(id -u)/hypr/sig
 sys=$DESK_TYPEC_SYSFS dt=$DESK_TYPEC_DT
 mkdir -p "$bin"
 cat >"$bin/sleep" <<EOF
@@ -34,7 +43,24 @@ echo "sleep \$1" >>"\$FAKE/log"
 n=\$(grep -c '^sleep ' "\$FAKE/log")
 if [ -e "\$FAKE/on-sleep" ]; then bash "\$FAKE/on-sleep" "\$n" "\$1"; fi
 EOF
-chmod +x "$bin/sleep"
+cat >"$bin/setpriv" <<EOF
+#!$BASH
+set -euo pipefail
+echo "setpriv \$*" >>"\$FAKE/log"
+while [ "\$1" != -- ]; do shift; done
+shift
+exec "\$@"
+EOF
+cat >"$bin/hyprctl" <<EOF
+#!$BASH
+set -euo pipefail
+[ ! -e "\$FAKE/hypr-dead" ] || exit 1
+[ "\$*" = "-j monitors all" ] || exit 9
+[ "\$HYPRLAND_INSTANCE_SIGNATURE" = sig ] || exit 8
+[ "\$XDG_RUNTIME_DIR" = "$DESK_TYPEC_RUNUSER/$(id -u)" ] || exit 8
+cat "\$FAKE/monitors.json"
+EOF
+chmod +x "$bin/sleep" "$bin/setpriv" "$bin/hyprctl"
 export PATH=$bin:$PATH
 
 phandle() { printf "\\x00\\x00\\x00\\x$1" >"$2"; }
@@ -44,8 +70,10 @@ setup() {
   rm -rf "$fake" "$sys" "$dt" "$DESK_TYPEC_DEBUGFS" "$DESK_TYPEC_RUN"
   mkdir -p "$fake" "$sys/bus/i2c/drivers/tps6598x" "$sys/bus/i2c/devices"
   : >"$sys/bus/i2c/drivers/tps6598x/unbind"
-  rm -rf "$DESK_TYPEC_RUNUSER"
+  rm -rf "$DESK_TYPEC_RUNUSER" "$DESK_TYPEC_PROC"
   mkdir -p "$DESK_TYPEC_RUNUSER/$(id -u)"
+  hyprland "$instance" 4242
+  monitors DP-3 false true
   hub 05e3 0610
   : >"$sys/bus/i2c/drivers/tps6598x/bind"
   local i=0 n a ep
@@ -83,6 +111,8 @@ setup() {
     ln -s "$dt/soc/usb@$a" "$usb/of_node"
     mkdir -p "$sys/class/drm/card1-DP-$((i + 1))"
     echo connected >"$sys/class/drm/card1-DP-$((i + 1))/status"
+    echo enabled >"$sys/class/drm/card1-DP-$((i + 1))/enabled"
+    head -c 128 /dev/zero >"$sys/class/drm/card1-DP-$((i + 1))/edid"
     mkdir -p "$DESK_TYPEC_DEBUGFS/usb/tipd/$n"
     regs "$n" 0x0000c513
     i=$((i + 1))
@@ -95,6 +125,19 @@ regs() {
   printf "\\x$(printf %02x $((v & 255)))\\x$(printf %02x $((v >> 8 & 255)))\\x$(printf %02x $((v >> 16 & 255)))\\x$(printf %02x $((v >> 24 & 255)))" >>"$f"
 }
 status() { echo "$2" >"$sys/class/drm/card1-$1/status"; }
+# hyprland <instance dir> <pid>: a running Hyprland there.
+hyprland() {
+  mkdir -p "$1" "$DESK_TYPEC_PROC/$2"
+  : >"$1/.socket.sock"
+  printf '%s\nwayland-1\n' "$2" >"$1/hyprland.lock"
+  echo .Hyprland-wrapp >"$DESK_TYPEC_PROC/$2/comm"
+}
+# monitors <name> <disabled> <dpmsStatus>: Hyprland's list, DP-1 on and that
+# monitor as given.
+monitors() {
+  printf '[{"name":"DP-1","disabled":false,"dpmsStatus":true,"activeWorkspace":{"name":"DP-3"}},{"name":"%s","disabled":%s,"dpmsStatus":%s}]\n' \
+    "$1" "$2" "$3" >"$fake/monitors.json"
+}
 # hub <vendor> <product>: that device at 5-1; hub none: nothing there.
 hub() {
   rm -rf "$sys/bus/usb/devices/5-1"
@@ -345,6 +388,145 @@ else
   fail "watch while away"
 fi
 
+# The widened trigger: DP-3 connected with no CRTC, desk-kvm done with a
+# switch back, Hyprland answering with it on, HPD held on 0-003f.
+dark() {
+  setup
+  echo disabled >"$sys/class/drm/card1-DP-3/enabled"
+  touch "$marker"
+}
+# watch_dark <passes> [on-sleep line]: the watch for that many passes, the
+# line run at every sleep; a bind of 0-003f gives DP-3 its CRTC back.
+watch_dark() {
+  cat >"$fake/on-sleep" <<EOF
+n5=\$(grep -c '^sleep 5' "$fake/log")
+if grep -qx 0-003f "$sys/bus/i2c/drivers/tps6598x/bind"; then
+  echo enabled >"$sys/class/drm/card1-DP-3/enabled"
+  head -c 128 /dev/zero >"$sys/class/drm/card1-DP-3/edid"
+fi
+${2:-}
+if [ "\$n5" = $1 ]; then kill -TERM \$PPID; fi
+true
+EOF
+  reprobe watch
+}
+case_dark() {
+  dark
+  watch_dark 4
+  [ "$(unbinds)" = 1 ] && [[ $out == *"0-003f: unbind (card1-DP-3 dark)"* ]] &&
+    [[ $out == *"card1-DP-3 connected, no CRTC; Hyprland has it on; data status 0x0000c513 DP 1 HPD 1; 4 passes in a row"* ]] &&
+    [[ $out == *"0-003f: card1-DP-3 connected 1 s after the bind"* ]] &&
+    grep -q "^setpriv --reuid=$(id -u) --regid=$(id -g) --clear-groups -- env" "$fake/log"
+}
+case_dark_short() {
+  dark
+  # Lit again at the third wait: three passes dark, then not.
+  watch_dark 5 '[ "$n5" = 3 ] && echo enabled >'"$sys/class/drm/card1-DP-3/enabled"
+  [ "$(unbinds)" = 0 ] && [[ $out == *"pass 3 of 4"* ]]
+}
+case_dark_unwanted() {
+  dark
+  rm "$marker"
+  watch_dark 5
+  [ "$(unbinds)" = 0 ] && [[ $out == *"card1-DP-3 connected, no CRTC; no desk-kvm-on: nothing done"* ]]
+}
+case_dark_hypr_off() {
+  dark
+  monitors DP-3 true true
+  watch_dark 5
+  [ "$(unbinds)" = 0 ] && [[ $out == *"Hyprland has DP-3 off (disabled, DPMS: true true)"* ]]
+}
+case_dark_hypr_dead() {
+  dark
+  touch "$fake/hypr-dead"
+  watch_dark 5
+  [ "$(unbinds)" = 0 ] && [[ $out == *"Hyprland did not answer within 2 s: nothing done"* ]]
+}
+case_dark_away() {
+  dark
+  touch "$awayfile"
+  watch_dark 5
+  [ "$(unbinds)" = 0 ]
+}
+case_dark_charger() {
+  dark
+  echo 1 >"$sys/bus/i2c/devices/0-003f/power_supply/tps6598x-source-psy-0-003f/online"
+  watch_dark 5
+  [ "$(unbinds)" = 0 ] && [[ $out == *"skipped: power supply online 1"* ]]
+}
+
+if case_dark; then ok "connected, no CRTC, wanted on, 4 passes: one rebind, the CRTC back"; else fail "dark"; fi
+if case_dark_short; then ok "connected, no CRTC for 3 passes only: no rebind"; else fail "dark, not sustained"; fi
+if case_dark_unwanted; then ok "connected, no CRTC, no desk-kvm-on: no rebind"; else fail "dark, no desk-kvm-on"; fi
+if case_dark_hypr_off; then ok "connected, no CRTC, Hyprland has it disabled: no rebind"; else fail "dark, disabled in Hyprland"; fi
+if case_dark_hypr_dead; then ok "connected, no CRTC, Hyprland's IPC not answering: no rebind"; else fail "dark, Hyprland dead"; fi
+if case_dark_away; then ok "connected, no CRTC, desk-kvm-away there: no rebind"; else fail "dark, away"; fi
+if case_dark_charger; then ok "connected, no CRTC on the charger's port: never touched"; else fail "dark, charger"; fi
+
+dark
+monitors DP-3 false false
+watch_dark 5
+expect "connected, no CRTC, DPMS off in Hyprland: no rebind" 0 "Hyprland has DP-3 off (disabled, DPMS: false false)"
+
+dark
+monitors DP-1 false true
+watch_dark 5
+expect "connected, no CRTC, Hyprland does not list it: no rebind" 0 "Hyprland does not list DP-3"
+
+dark
+mkdir -p "$sys/devices/platform/soc/3f.usb/xhci/usb3/3-1"
+watch_dark 5
+expect "connected, no CRTC, a USB device behind the port: skipped" 0 "skipped: USB device 3-1 behind it"
+
+dark
+regs 0-003f 0x00004513
+watch_dark 5
+expect "connected, no CRTC, HPD low: no rebind" 0 "DP 1 HPD 0: nothing done"
+
+dark
+hyprland "$DESK_TYPEC_RUNUSER/$(id -u)/hypr/other" 4343
+watch_dark 5
+expect "two running Hyprland instances: no rebind" 0 "2 running Hyprland instances, not 1"
+
+dark
+hyprland "$DESK_TYPEC_RUNUSER/$(id -u)/hypr/stale" 4343
+echo bash >"$DESK_TYPEC_PROC/4343/comm"
+watch_dark 4
+expect "a stale instance directory (its pid not Hyprland) beside the live one: one rebind" 1 \
+  "0-003f: unbind (card1-DP-3 dark)"
+
+dark
+watch_dark 7 '[ "$n5" = 3 ] && echo enabled >'"$sys/class/drm/card1-DP-3/enabled"'; [ "$n5" = 4 ] && echo disabled >'"$sys/class/drm/card1-DP-3/enabled"
+expect "dark 3 passes, lit 1, dark 3 again: the count starts over, no rebind" 0
+
+# No EDID: connected with a CRTC, Hyprland's monitor nameless.
+dark
+echo enabled >"$sys/class/drm/card1-DP-3/enabled"
+: >"$sys/class/drm/card1-DP-3/edid"
+watch_dark 4
+expect "connected, no EDID, wanted on, 4 passes: one rebind, the EDID back" 1 \
+  "card1-DP-3 connected, no EDID; Hyprland has it on; data status 0x0000c513 DP 1 HPD 1; 4 passes in a row"
+expect "…lit after the bind" 1 "0-003f: card1-DP-3 connected 1 s after the bind"
+
+dark
+echo enabled >"$sys/class/drm/card1-DP-3/enabled"
+: >"$sys/class/drm/card1-DP-3/edid"
+rm "$marker"
+watch_dark 5
+expect "connected, no EDID, no desk-kvm-on (the switch away): no rebind" 0 \
+  "card1-DP-3 connected, no EDID; no desk-kvm-on: nothing done"
+
+dark
+echo enabled >"$sys/class/drm/card1-DP-3/enabled"
+: >"$sys/class/drm/card1-DP-3/edid"
+watch_dark 5 '[ "$n5" = 2 ] && head -c 128 /dev/zero >'"$sys/class/drm/card1-DP-3/edid"
+expect "connected, no EDID for 2 passes, then an EDID: no rebind" 0
+
+dark
+reprobe
+expect "the one-pass service, connected and no CRTC: nothing done" 0 \
+  "0-003f: card1-DP-3 connected, no CRTC: nothing done"
+
 setup
 reprobe sideways
 expect "an unknown argument: usage" 0 "usage: desk-typec-reprobe [watch]"
@@ -366,6 +548,38 @@ if case_hub_absent; then fail "without the KVM gate, the hub-absent case still p
 fi
 if case_away_file; then fail "without the KVM gate, the away-file case still passes"; else
   ok "without the KVM gate: the away-file case fails (its port rebound)"
+fi
+script=$work/no-guard-dark.sh
+sed 's/^power_guard() {$/power_guard() { return 0/' "$original" >"$script"
+if case_dark_charger; then fail "without the power guard, the dark charger case still passes"; else
+  ok "without the power guard: the dark charger case fails (its port rebound)"
+fi
+script=$work/no-gate-dark.sh
+sed 's/^kvm_here() {$/kvm_here() { uid=$(id -u "$user"); return 0/' "$original" >"$script"
+grep -q '^kvm_here() { uid=' "$script"
+if case_dark_away; then fail "without the KVM gate, the dark away case still passes"; else
+  ok "without the KVM gate: the dark away case fails (its port rebound)"
+fi
+script=$work/no-desk-wants.sh
+sed 's/^desk_wants() {$/desk_wants() { return 0/' "$original" >"$script"
+grep -q '^desk_wants() { return 0' "$script"
+if case_dark_unwanted; then fail "without desk-kvm-on, the no-desk-kvm-on case still passes"; else
+  ok "without the desk-kvm-on check: the no-desk-kvm-on case fails (its port rebound)"
+fi
+script=$work/no-hypr-wants.sh
+sed 's/^hypr_wants() {$/hypr_wants() { return 0/' "$original" >"$script"
+grep -q '^hypr_wants() { return 0' "$script"
+if case_dark_hypr_off; then fail "without the Hyprland check, the disabled case still passes"; else
+  ok "without the Hyprland check: the disabled-in-Hyprland case fails (its port rebound)"
+fi
+if case_dark_hypr_dead; then fail "without the Hyprland check, the dead-IPC case still passes"; else
+  ok "without the Hyprland check: the dead-IPC case fails (its port rebound)"
+fi
+script=$work/no-sustain.sh
+sed 's/^dark_passes=4$/dark_passes=1/' "$original" >"$script"
+grep -q '^dark_passes=1$' "$script"
+if case_dark_short; then fail "without the 4 passes, the short case still passes"; else
+  ok "without the 4 passes: the short case fails (its port rebound)"
 fi
 script=$work/no-limit.sh
 sed 's/^interval=5 settle=3 limit=120$/interval=5 settle=3 limit=0/' "$original" >"$script"

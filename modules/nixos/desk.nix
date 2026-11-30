@@ -377,6 +377,8 @@ in
             runtimeInputs = with pkgs; [
               coreutils
               findutils
+              hyprland
+              jq
               util-linux
             ];
             text = builtins.readFile ../home-manager/desk/desk-typec-reprobe.sh;
@@ -392,7 +394,9 @@ in
         # The held hot-plug recovery (custom.desk.kvm.typecReprobe, Home Manager
         # side; README.md, "Held hot-plug"). desk-typec-reprobe.service is one
         # pass, which the desk user may start and nothing else: desk-kvm starts
-        # it. desk-typec-watch runs a pass every 5 s; without a mapping from
+        # it. desk-typec-watch runs a pass every 5 s, and also rebinds a port
+        # whose connector stays connected with no CRTC or no EDID while
+        # desk-kvm and Hyprland want it lit; without a mapping from
         # controllers to connectors (DRM not up yet at boot) it exits 1 and is
         # tried again a minute later.
         # Until drm/apple reconnects a Type-C sink dropped after the relink
@@ -414,7 +418,7 @@ in
             };
           };
           systemd.services.desk-typec-watch = {
-            description = "Check every 5 s for a Type-C port holding hot-plug for a disconnected display";
+            description = "Check every 5 s for a Type-C port holding hot-plug for a dark display";
             wantedBy = [ "multi-user.target" ];
             inherit environment;
             serviceConfig = {

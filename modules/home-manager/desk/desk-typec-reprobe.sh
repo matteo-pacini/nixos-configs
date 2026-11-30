@@ -45,6 +45,27 @@
 #   /run/desk-typec-reprobe): longer than the burst of triggers one switch
 #   back brings, short enough that a quick away-and-back still recovers.
 #
+# The watch also rebinds a controller whose connector stays `connected`
+# with no CRTC (DRM's `enabled` reads `disabled`) or with no EDID while the
+# desktop wants it lit. Once, a switch back brought no hot-plug and left
+# DP-1 and DP-2 with no CRTC, with HPD high on their ports; with the switch
+# away and HPD held they were seen connected with no EDID, which only a
+# reconnect brings back. No CRTC is also the state of an output turned off
+# on purpose, or in the middle of a modeset, so all of the above must hold
+# (with `connected, no CRTC` or `connected, no EDID` for `disconnected`, and
+# no 3 s re-check), and also, at 4 passes in a row (15 s at least):
+# - the desk user's desk-kvm-on exists: desk-kvm has finished a switch back
+#   or a session start with the switch here, and no away since;
+# - exactly one Hyprland runs for that user (its instance directory's
+#   hyprland.lock names a live Hyprland process), it answers `hyprctl -j
+#   monitors all` within 2 s, run as the user, and lists the monitor
+#   enabled with DPMS on. A rebind brings a hot-plug and a connector scan,
+#   and the state above was once followed by Hyprland hanging in one, so
+#   never while its IPC does not answer.
+# A modeset takes under a second, and desk-kvm removes desk-kvm-on before
+# it turns outputs off or on, so neither lasts 4 passes. The one-pass
+# service never acts on this state.
+#
 # The mapping from controller to connector repeats drm/apple's (dcp-fabric.c
 # dcp_typec_port_get, apple_drv.c apple_probe_typec_ports): one DP connector
 # per Type-C port, numbered from DP-1 in the order of the port list, which
@@ -54,9 +75,9 @@
 # connected connector's port must have a partner; otherwise there is no
 # mapping and nothing is done.
 #
-# DESK_TYPEC_SYSFS, _DT, _DEBUGFS, _RUN and _RUNUSER replace /sys,
-# /proc/device-tree, /sys/kernel/debug, the state directory and /run/user,
-# for the tests.
+# DESK_TYPEC_SYSFS, _DT, _DEBUGFS, _RUN, _RUNUSER and _PROC replace /sys,
+# /proc/device-tree, /sys/kernel/debug, the state directory, /run/user and
+# /proc, for the tests.
 # Until drm/apple reconnects a Type-C sink dropped after the relink window
 # while its port still has HPD high (no upstream issue or PR yet):
 # WAIT-FOR manual: none (checked 2026-11-30)
@@ -67,9 +88,11 @@ dt=${DESK_TYPEC_DT:-/proc/device-tree}
 dbg=${DESK_TYPEC_DEBUGFS:-/sys/kernel/debug}
 run=${DESK_TYPEC_RUN:-/run/desk-typec-reprobe}
 runuser=${DESK_TYPEC_RUNUSER:-/run/user}
+proc=${DESK_TYPEC_PROC:-/proc}
 hub=${DESK_TYPEC_HUB:-} user=${DESK_TYPEC_USER:-}
 drv=tps6598x
 interval=5 settle=3 limit=120
+dark_passes=4
 
 log() { echo "desk-typec-reprobe: $*"; }
 
@@ -284,9 +307,10 @@ data_status() {
 
 status() { cat "$sys/class/drm/$1/status" 2>/dev/null || echo unreadable; }
 
-# Succeeds while the KVM switch is here; else sets `away` to why not.
+# Succeeds while the KVM switch is here, and sets `uid` to the desk user's;
+# else sets `away` to why not.
 kvm_here() {
-  local id port uid dev
+  local id port dev
   read -r id port <<<"$hub"
   if [ -z "${id:-}" ] || [ -z "${port:-}" ] || [ -z "$user" ]; then
     away="the KVM's hub or the desk user not given"
@@ -309,10 +333,63 @@ kvm_here() {
 
 held() { (($1 >> 8 & 1)) && (($1 >> 15 & 1)); }
 
+# Fails unless desk-kvm has the monitors on (desk-kvm.sh).
+desk_wants() {
+  [ -e "$runuser/$uid/desk-kvm-on" ]
+}
+
+# Fails unless the desk user's one running Hyprland answers and lists monitor
+# $1 enabled with DPMS on; then `hypr` says why.
+hypr_wants() {
+  local d pid sig='' found=0 out v
+  for d in "$runuser/$uid"/hypr/*/; do
+    [ -e "$d.socket.sock" ] || continue
+    pid=$(head -n 1 "${d}hyprland.lock" 2>/dev/null) || continue
+    [[ $pid =~ ^[0-9]+$ ]] || continue
+    [[ $(cat "$proc/$pid/comm" 2>/dev/null) == *Hyprland* ]] || continue
+    sig=$(basename "$d")
+    found=$((found + 1))
+  done
+  if [ "$found" != 1 ]; then
+    hypr="$found running Hyprland instances, not 1"
+    return 1
+  fi
+  if ! out=$(timeout 2 setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
+    env XDG_RUNTIME_DIR="$runuser/$uid" HYPRLAND_INSTANCE_SIGNATURE="$sig" \
+    hyprctl -j monitors all 2>/dev/null); then
+    hypr="Hyprland did not answer within 2 s"
+    return 1
+  fi
+  if ! v=$(jq -r --arg n "$1" '.[] | select(.name == $n) | "\(.disabled) \(.dpmsStatus)"' \
+    <<<"$out" 2>/dev/null); then
+    hypr="Hyprland's monitor list unreadable"
+    return 1
+  fi
+  case $v in
+  "false true") return 0 ;;
+  "") hypr="Hyprland does not list $1" ;;
+  *) hypr="Hyprland has $1 off (disabled, DPMS: $v)" ;;
+  esac
+  return 1
+}
+
+# Whether connector $1 has an EDID: DRM's copy, no read from the monitor.
+has_edid() {
+  [ "$(head -c 1 "$sys/class/drm/$1/edid" 2>/dev/null | wc -c)" = 1 ]
+}
+
 # Sets `state` for port i; succeeds when its controller is to be rebound.
 examine() {
   local n=${ctl[$1]} c=${con[$1]} s v
   s=$(status "$c")
+  if [ "$s" = connected ] && [ "$(cat "$sys/class/drm/$c/enabled" 2>/dev/null)" = disabled ]; then
+    state="$c connected, no CRTC"
+    return 1
+  fi
+  if [ "$s" = connected ] && ! has_edid "$c"; then
+    state="$c connected, no EDID"
+    return 1
+  fi
   if [ "$s" != disconnected ]; then
     state="$c $s"
     return 1
@@ -334,8 +411,44 @@ examine() {
   held "$v"
 }
 
+# Adds to `state` for port i, connected with no CRTC or no EDID as examine
+# set it; succeeds when this pass counts towards a rebind.
+examine_dark() {
+  local n=${ctl[$1]} c=${con[$1]} v
+  if ! desk_wants; then
+    state+="; no desk-kvm-on"
+    return 1
+  fi
+  if ! partner "$n"; then
+    state+=", no partner"
+    return 1
+  fi
+  if ! power_guard "$n" || ! usb_guard "$n"; then
+    state+="; skipped: $guard"
+    return 1
+  fi
+  if ! hypr_wants "${c#*-}"; then
+    state+="; $hypr"
+    return 1
+  fi
+  if ! v=$(data_status "$n"); then
+    state+="; data status unreadable"
+    return 1
+  fi
+  state+=$(printf '; Hyprland has it on; data status 0x%08x DP %d HPD %d' \
+    "$v" $((v >> 8 & 1)) $((v >> 15 & 1)))
+  held "$v"
+}
+
+# Whether connector $1 is lit again after a rebind for $2 (held or dark).
+lit() {
+  [ "$(status "$1")" = connected ] || return 1
+  [ "$2" != dark ] || { [ "$(cat "$sys/class/drm/$1/enabled" 2>/dev/null)" = enabled ] && has_edid "$1"; }
+}
+
+# rebind <controller> <connector> <held|dark>
 rebind() {
-  local n=$1 c=$2 last now t
+  local n=$1 c=$2 why=$3 last now t
   now=$(date +%s)
   if last=$(cat "$run/$n" 2>/dev/null) && [[ $last =~ ^[0-9]+$ ]] &&
     ((now - last < limit)); then
@@ -343,7 +456,7 @@ rebind() {
     return 0
   fi
   echo "$now" >"$run/$n"
-  log "$n: unbind ($c held)"
+  log "$n: unbind ($c $why)"
   if ! echo "$n" >"$sys/bus/i2c/drivers/$drv/unbind"; then
     log "$n: unbind failed"
     return 0
@@ -356,33 +469,36 @@ rebind() {
   fi
   for t in 1 2 3 4 5 6 7 8 9 10; do
     sleep 1
-    if [ "$(status "$c")" = connected ]; then
+    if lit "$c" "$why"; then
       log "$n: $c connected ${t} s after the bind"
       return 0
     fi
   done
-  log "$n: $c still $(status "$c") 10 s after the bind"
+  log "$n: $c still $(status "$c") ($(cat "$sys/class/drm/$c/enabled" 2>/dev/null || true)) 10 s after the bind"
 }
 
 # One pass. With $1 = quiet, a port's state is logged only when it differs
 # from the last pass's.
-declare -A last_state
+declare -A last_state dark_seen
 last_away=
+uid='' gid=''
 pass() {
-  local i n c state guard away
+  local i n c state guard away hypr
   # Checked before any port is read, and again before a rebind.
   if ! kvm_here; then
     if [ "${1:-}" != quiet ] || [ "$last_away" != "$away" ]; then
       log "KVM away ($away): no port examined, nothing done"
       last_away=$away
     fi
-    last_state=()
+    last_state=() dark_seen=()
     return 0
   fi
   last_away=
+  gid=$(id -g "$user")
   for i in "${!ctl[@]}"; do
     n=${ctl[i]} c=${con[i]}
     if examine "$i"; then
+      dark_seen[$n]=0
       log "$n: $state; checking again in $settle s"
       last_state[$n]=
       sleep "$settle"
@@ -394,10 +510,24 @@ pass() {
         log "$n: KVM away ($away) during the check: nothing done"
         continue
       fi
-      rebind "$n" "$c"
-    elif [ "${1:-}" != quiet ] || [ "${last_state[$n]:-}" != "$state" ]; then
-      log "$n: $state: nothing done"
-      last_state[$n]=$state
+      rebind "$n" "$c" held
+    elif [ "${1:-}" = quiet ] && { [ "$state" = "$c connected, no CRTC" ] ||
+      [ "$state" = "$c connected, no EDID" ]; } && examine_dark "$i"; then
+      dark_seen[$n]=$((${dark_seen[$n]:-0} + 1))
+      last_state[$n]=
+      if ((dark_seen[$n] < dark_passes)); then
+        log "$n: $state; pass ${dark_seen[$n]} of $dark_passes"
+      else
+        log "$n: $state; $dark_passes passes in a row"
+        dark_seen[$n]=0
+        rebind "$n" "$c" dark
+      fi
+    else
+      dark_seen[$n]=0
+      if [ "${1:-}" != quiet ] || [ "${last_state[$n]:-}" != "$state" ]; then
+        log "$n: $state: nothing done"
+        last_state[$n]=$state
+      fi
     fi
   done
 }

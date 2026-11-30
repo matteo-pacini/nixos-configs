@@ -264,8 +264,19 @@ workaround for the switch, not an upstream bug; `WAIT-FOR manual` in
   (`/sys/bus/usb/devices/<port>`):
   - `away` (the unit's stop): with the hub gone, `away()`; with it there
     (a stop at logout or a restart), nothing;
-  - `back` (the unit's start): 3 s, then with the hub still there `back()`,
-    3 s, `off()`, 1 s, `on()`;
+  - `back` (the unit's start): 12 s, then with the hub still there `back()`,
+    3 s, `off()`, 1 s, `on()`. 12 s so a switch back for a few seconds
+    lights nothing: once, one of 10 s lit the monitors, and taking them
+    away again was followed by a DPTX link fault on the Dell's port, no
+    hot-plug at the next return, and Hyprland hanging in that `back()` (see
+    [Held hot-plug](#held-hot-plug)). A hub gone in the wait stops the unit,
+    which kills the waiting `back` after its `away`; the monitors stay off;
+  - `back` and `start` wait another 12 s if `away()` ran less than 12 s
+    before (the mtime of `desk-kvm-away`);
+  - after a `back` or `start` that ran `on()` with the hub there,
+    `$XDG_RUNTIME_DIR/desk-kvm-on` exists, until the next `back`, `start`
+    or `away` begins: the monitors are meant to be on and desk-kvm is done
+    with them (read by the held hot-plug recovery);
   - `start` (`desk-kvm-start.service`, with the graphical session): 7 s,
     then as `back` without its first wait if the hub is there, else
     `away()`. A hub there or gone at login has no event of its own.
@@ -370,6 +381,24 @@ A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
   the last 2 minutes (`/run/desk-typec-reprobe/<dev>`). Then: unbind, 2 s,
   bind, and up to 10 s for the connector to connect. Every decision is in
   the journal: `journalctl -u 'desk-typec-*'`.
+- **Connected with no CRTC or no EDID.** The watch also rebinds a
+  controller whose connector stays `connected` while DRM's `enabled` reads
+  `disabled`, or its `edid` is empty (Hyprland's monitor then has no
+  description): once, a switch back brought no hot-plug and left DP-1 and
+  DP-2 with no CRTC with HPD high, and with the switch away and HPD held
+  they have been seen with no EDID, which only a reconnect brings back. No
+  CRTC is also an output turned off on purpose or mid-modeset, so beyond the
+  guards above (no 3 s re-check) it needs, at 4 passes in a row (15 s or
+  more): the desk user's `desk-kvm-on` (desk-kvm done with a switch back, no
+  away since), and exactly one running Hyprland for that user (its instance
+  directory's `hyprland.lock` names a live Hyprland) that answers `hyprctl -j
+  monitors all` within 2 s, run as the user with `setpriv`, listing the
+  monitor enabled with DPMS on. Never while Hyprland's IPC doesn't answer: a
+  rebind brings a hot-plug and a connector scan, and in that one case
+  Hyprland hung in a scan (Hyprland 0.57.1, not fixed here). After the
+  bind it waits up to 10 s for the connector to be connected with a CRTC and
+  an EDID. The one-pass service never acts on it. **Not proven on
+  hardware.**
 - **Triggers.** `desk-typec-reprobe.service` (one pass, every port's state
   logged) is started by `desk-kvm` between `back()` and `off()`, at a switch
   back and at the session's start (`DESK_KVM_REPROBE` in its units).
