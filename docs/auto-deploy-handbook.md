@@ -52,6 +52,10 @@ The mode (`/var/lib/comin-deploy/mode`, writable by `wheel` / `admin`) decides w
 
 The herdr Deploy panel shows a held host as **pending**. Right-click its row for Switch now (asks first), Schedule for next boot (both hidden while comin is busy or suspended), Check diff (`dix diff` of `/run/current-system` against the newest system comin has for the host, held, built or staged; any enrolled host) and the three modes. A host with a boot deployment that is not running yet also gets Switch now. After a live switch that changed the kernel, the row shows **Reboot (kernel)**.
 
+### Fetching by hand
+
+With `custom.autoDeploy.poll = false` (NixOS only), comin never polls: it fetches, evaluates and builds only when someone runs `comin fetch` on the host (no sudo; it talks to comin's socket). Nothing happens at boot or when comin restarts. With `confirm` the built system is then held as above, for `comin-deploy` or the panel to release.
+
 
 `boot` means services, secrets (agenix decrypts at activation) and Home Manager changes all wait for the reboot. Kernel, NVIDIA module and userspace driver always change together, which is why Linux hosts use it.
 
