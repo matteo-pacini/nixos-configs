@@ -23,6 +23,12 @@
     };
   };
 
+  # module-x11-bell crashes PipeWire when Xwayland exits at session end
+  # (https://gitlab.freedesktop.org/pipewire/pipewire/-/issues/2834). Only
+  # the bell of Xwayland clients is lost.
+  services.pipewire.extraConfig.pipewire."10-no-x11-bell"."context.properties"."module.x11.bell" =
+    false;
+
   # Below the speakers, so a monitor's audio is only ever the default by
   # hand. Matches the sinks of both apple_dcp cards ("Apple DisplayPort").
   services.pipewire.wireplumber.extraConfig."50-alsa-config" = {
