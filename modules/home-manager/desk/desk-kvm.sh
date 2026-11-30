@@ -9,8 +9,11 @@
 #   desk-kvm start VENDOR:PRODUCT PORT  the session has started: 7 s later,
 #       as `back` without its first wait with the hub there, else as `away`
 #
-# PORT is the hub's USB device name (`5-1`). It never fails: a missing
-# Hyprland or a config without kvm.lua is logged and ends it.
+# PORT is the hub's USB device name (`5-1`). A missing Hyprland is logged and
+# ends it with 0. A running Hyprland without `desk_kvm` loaded its config
+# before kvm.lua was in it (activation never reloads Hyprland, README.md,
+# "Activation"): desk-kvm reloads it once and calls the function again; if
+# `desk_kvm` is still nil it logs so and exits 1.
 
 usage() {
   echo "usage: desk-kvm away|back|start VENDOR:PRODUCT PORT" >&2
@@ -24,15 +27,37 @@ present() {
   [ "$(cat "$device/idVendor" 2>/dev/null):$(cat "$device/idProduct" 2>/dev/null)" = "$hub" ]
 }
 
+# Set once this run has reloaded Hyprland: one reload per run at most.
+reloaded=
+
 # The session's Hyprland: UWSM puts HYPRLAND_INSTANCE_SIGNATURE in the user
 # manager's environment, which systemd reads at every ExecStart and ExecStop.
+# `hyprctl reload` runs the whole config before it answers (Hyprland 0.57,
+# reloadRequest in src/ipc/s1/Commands.cpp), so `desk_kvm` is there for the
+# call right after it. The global's absence is told by Lua 5.5's message for
+# indexing it. The reload's config errors are logged before the next eval,
+# which empties Hyprland's list of them (CConfigManager::eval).
 lua() {
   local out
-  if ! out=$(hyprctl eval "$1" 2>&1) || [ "$out" != ok ]; then
-    echo "desk-kvm: $1: $out"
+  if out=$(hyprctl eval "$1" 2>&1) && [ "$out" = ok ]; then
+    echo "desk-kvm: $1"
+    return 0
+  fi
+  echo "desk-kvm: $1: $out"
+  [[ $out == *"(global 'desk_kvm')"* ]] || return 1
+  if [ -n "$reloaded" ]; then
+    echo "desk-kvm: desk_kvm is still not loaded after a reload"
+    exit 1
+  fi
+  reloaded=1
+  echo "desk-kvm: desk_kvm is not loaded: hyprctl reload"
+  if ! out=$(hyprctl reload 2>&1); then
+    echo "desk-kvm: hyprctl reload: $out"
     return 1
   fi
-  echo "desk-kvm: $1"
+  out=$(hyprctl configerrors 2>&1) || true
+  [ -z "$out" ] || echo "desk-kvm: hyprctl configerrors: $out"
+  lua "$1"
 }
 
 recover() {

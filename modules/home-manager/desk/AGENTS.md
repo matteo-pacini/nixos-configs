@@ -755,7 +755,10 @@ From the token panel's deploy, done or not by now, no report says:
   off lit the panel, and turning it on again after the return lit the Dell.
   The udev rule, the units, `desk-kvm` and `kvm.lua` are simulated only
   (`hypr-internal`, `desk-kvm`). Unproven: that a toggle lights a monitor
-  the display controller left dark at boot.
+  the display controller left dark at boot. Seen (2026-11-30): after a
+  switch with no Hyprland reload every `desk_kvm` call failed on the nil
+  global, and after a manual `hyprctl reload` `desk-kvm away` worked;
+  `desk-kvm`'s own reload in that case is simulated only (`desk-kvm`).
 - NightSprings-NixOS' Super+Ctrl+3 to 6 (`custom.desk.screenshotKeys`):
   only a recorded Lua call trace and `hypr-config` accepting its `host.lua`;
   never pressed, nor seen on its cheat sheet.

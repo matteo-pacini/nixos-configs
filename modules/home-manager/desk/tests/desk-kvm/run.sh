@@ -5,10 +5,14 @@
 # Usage: run.sh <desk-kvm.sh>
 #   (needs bash and coreutils on PATH)
 #
-# The fakes log every `hyprctl eval` and `sleep` to $FAKE/log, in order.
-# hyprctl answers `ok`, or fails as with no Hyprland when $FAKE/no-hyprland
-# exists. sleep takes the hub away after the Nth sleep when $FAKE/gone-after
-# holds N.
+# The fakes log every `hyprctl eval`, `hyprctl reload` and `sleep` to
+# $FAKE/log, in order. hyprctl eval answers `ok`; it fails as with no
+# Hyprland when $FAKE/no-hyprland exists, and as Hyprland 0.57 does with
+# `desk_kvm` nil (a config loaded before kvm.lua was in it) when $FAKE/nil
+# exists. hyprctl reload removes $FAKE/nil unless $FAKE/nil-after-reload
+# exists (a config that still has no kvm.lua); hyprctl configerrors then
+# prints that file, and is not logged. sleep takes the hub away after the Nth
+# sleep when $FAKE/gone-after holds N.
 set -euo pipefail
 
 script=$(realpath "$1")
@@ -22,12 +26,30 @@ mkdir -p "$bin"
 cat >"$bin/hyprctl" <<EOF
 #!$BASH
 set -euo pipefail
-[ "\$1" = eval ] || { echo "fake hyprctl: unexpected \$*" >&2; exit 9; }
+case \$1 in eval | reload | configerrors) ;; *)
+  echo "fake hyprctl: unexpected \$*" >&2
+  exit 9
+  ;;
+esac
 if [ -e "\$FAKE/no-hyprland" ]; then
   echo "HYPRLAND_INSTANCE_SIGNATURE not set! (is hyprland running?)"
   exit 1
 fi
+if [ "\$1" = configerrors ]; then
+  cat "\$FAKE/nil-after-reload" 2>/dev/null || true
+  exit 0
+fi
+if [ "\$1" = reload ]; then
+  echo reload >>"\$FAKE/log"
+  [ -e "\$FAKE/nil-after-reload" ] || rm -f "\$FAKE/nil"
+  echo ok
+  exit 0
+fi
 echo "eval \$2" >>"\$FAKE/log"
+if [ -e "\$FAKE/nil" ]; then
+  echo "error: [string \"return \$2;\"]:1: attempt to index a nil value (global 'desk_kvm')"
+  exit 7
+fi
 echo ok
 EOF
 cat >"$bin/sleep" <<EOF
@@ -44,12 +66,14 @@ export PATH=$bin:$PATH
 
 failed=0
 # name, expected log ("|"-separated), arguments; set up the fakes first.
+# $want_rc (default 0) is the expected exit code, and $want_out a string the
+# output must contain.
 check() {
   local name=$1 want=$2 got rc=0
   shift 2
   out=$(bash -euo pipefail "$script" "$@" 2>&1) || rc=$?
   got=$(paste -sd'|' "$fake/log" 2>/dev/null || true)
-  if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then
+  if [ "$rc" = "${want_rc:-0}" ] && [ "$got" = "$want" ] && [[ $out == *"${want_out:-}"* ]]; then
     echo "ok   $name"
   else
     echo "FAIL $name"
@@ -97,6 +121,27 @@ check "back, the hub gone between off and on: on() still runs (and finds nothing
 setup 05e3:0610
 touch "$fake/no-hyprland"
 check "back with no Hyprland: logged, nothing more, exit 0" "sleep 3" back "${hub[@]}"
+
+setup none
+touch "$fake/nil"
+check "away, kvm.lua not loaded yet: one reload, away() once more" \
+  "$away|reload|$away" away "${hub[@]}"
+setup 05e3:0610
+touch "$fake/nil"
+check "back, kvm.lua not loaded yet: one reload, then back() on as usual" \
+  "sleep 3|$back|reload|$back|sleep 3|$off|sleep 1|$on" back "${hub[@]}"
+setup none
+touch "$fake/nil"
+echo "monitors.lua:3: an error" >"$fake/nil-after-reload"
+want_rc=1 want_out="configerrors: monitors.lua:3: an error" check \
+  "away, kvm.lua still not loaded after the reload: no second reload, exit 1" \
+  "$away|reload|$away" away "${hub[@]}"
+setup 05e3:0610
+touch "$fake/nil"
+echo "monitors.lua:3: an error" >"$fake/nil-after-reload"
+want_rc=1 want_out="configerrors: monitors.lua:3: an error" check \
+  "back, kvm.lua still not loaded after the reload: nothing more, exit 1" \
+  "sleep 3|$back|reload|$back" back "${hub[@]}"
 
 setup 05e3:0610
 check "start with the hub: 7 s, then as back without its first wait" \

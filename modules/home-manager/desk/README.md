@@ -266,7 +266,13 @@ workaround for the switch, not an upstream bug; `WAIT-FOR manual` in
     then as `back` without its first wait if the hub is there, else
     `away()`. A hub there or gone at login has no event of its own.
 
-  It never fails; what it did is in `journalctl --user -u 'desk-kvm*'`.
+  When the running Hyprland has no `desk_kvm` (its config was loaded
+  before a switch brought `kvm.lua`; see [Activation](#activation)), it
+  runs `hyprctl reload` once, logs `hyprctl configerrors` if any (the next
+  `hyprctl eval` empties that list), and calls the function again; reload
+  runs the whole config before it answers. If `desk_kvm` is still missing
+  it logs so and exits 1, which fails the unit; otherwise, with or without
+  Hyprland, it exits 0. What it did is in `journalctl --user -u 'desk-kvm*'`.
 - **`hypr/kvm.lua`** (loaded by `monitors.lua` after the host's rules, with
   host.lua's `kvm`): `away()` writes `$XDG_RUNTIME_DIR/desk-kvm-away` and
   sets each monitor's rule `disabled`, `back()` removes the file and
@@ -305,7 +311,9 @@ away and switch again. Nothing deletes a `.backup`.
 Activation never reloads Hyprland: a reload ends game mode and
 `single-monitor`'s rule (see [single-monitor](#single-monitor)), and comin
 can switch in the middle of a game. After a deploy that changes `hypr/`, run
-`hyprctl reload`, then `hyprctl configerrors`.
+`hyprctl reload`, then `hyprctl configerrors`. On a host with a [KVM
+switch](#kvm-switch), a Hyprland that has not loaded `kvm.lua` is
+reloaded by `desk-kvm` at the switch's next event.
 
 It reloads the shell once when a switch changes `quickshell/` or `desk/`.
 Before linking, Home Manager compares each new store directory with what
