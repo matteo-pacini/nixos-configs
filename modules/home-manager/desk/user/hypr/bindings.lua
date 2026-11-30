@@ -80,13 +80,22 @@ end
 -- only saves and keeps it open.
 local satty = "satty --filename - --output-filename '~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png'"
     .. " --copy-command wl-copy --save-after-copy --early-exit copy --actions-on-enter save-to-clipboard"
-bind("Capture and dictation", "Print", "Screenshot region", hl.dsp.exec_cmd(slurped .. saveAndCopy("-g \"$g\"")))
-bind("Capture and dictation", "SHIFT + Print", "Screenshot monitor", function()
+-- Each on its Print key, and on Super+Ctrl+<digit> as well where the host has
+-- no Print key (host.screenshotKeys); one description, so one row on the
+-- cheat sheet. hl.bind keeps its own reference to the dispatcher's function,
+-- so both keys can share it.
+local function screenshot(keys, digit, description, dispatcher)
+    bind("Capture and dictation", keys, description, dispatcher)
+    if host.screenshotKeys then
+        bind("Capture and dictation", "SUPER + CTRL + " .. digit, description, dispatcher)
+    end
+end
+screenshot("Print", 4, "Screenshot region", hl.dsp.exec_cmd(slurped .. saveAndCopy("-g \"$g\"")))
+screenshot("SHIFT + Print", 3, "Screenshot monitor", function()
     hl.dispatch(hl.dsp.exec_cmd(saveAndCopy("-o " .. hl.get_active_monitor().name)))
 end)
-bind("Capture and dictation", "SUPER + Print", "Edit region in Satty",
-    hl.dsp.exec_cmd(slurped .. "grim -g \"$g\" - | " .. satty))
-bind("Capture and dictation", "SUPER + SHIFT + Print", "Edit monitor in Satty", function()
+screenshot("SUPER + Print", 5, "Edit region in Satty", hl.dsp.exec_cmd(slurped .. "grim -g \"$g\" - | " .. satty))
+screenshot("SUPER + SHIFT + Print", 6, "Edit monitor in Satty", function()
     hl.dispatch(hl.dsp.exec_cmd("grim -o " .. hl.get_active_monitor().name .. " - | " .. satty))
 end)
 -- Hyprland gives the portal shortcuts Hex registers no key, so these run

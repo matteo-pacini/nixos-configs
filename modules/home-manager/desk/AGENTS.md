@@ -26,8 +26,8 @@ screen.
   secrets, PAM, and generates read-only data the shell shows. The
   wallpapers (`assets/wallpapers/` at the repo root) come from Nix too.
 - **Per-host values** (monitors, workspaces, wallpapers, which optional
-  panels run, the gaming and power-key binds, rescue binds, secrets) are
-  `custom.desk` options, set by each host (BrightFalls:
+  panels run, the gaming, power-key and screenshot-key binds, rescue binds,
+  secrets) are `custom.desk` options, set by each host (BrightFalls:
   `hosts/BrightFalls/users/matteo/desk.nix`), and reach the shared trees
   through two generated files, `~/.local/share/desk/host.json` (QML,
   `Host.qml`) and `~/.local/share/desk/hypr/host.lua` (Lua). README: "Per-host
@@ -374,8 +374,8 @@ Each was learned the hard way or is one mistake away.
   `user/hypr/bindings.lua`, so they appear on the cheat sheet. Check the key
   is free in `hyprctl binds` first. A bind only some hosts have stays at its
   place in the file inside `if <host.lua flag> then … end` (`panels.<name>`,
-  `gaming`, `powerKeyMenu`), so the cheat sheet's order is the same on every
-  host that has it; a rescue bind goes in the host's
+  `gaming`, `powerKeyMenu`, `screenshotKeys`), so the cheat sheet's order
+  is the same on every host that has it; a rescue bind goes in the host's
   `custom.desk.rescueBindings`.
 - **No host names in Lua or QML.** A value that differs between hosts is a
   `custom.desk` option, generated into `host.lua` or `host.json`
@@ -755,6 +755,9 @@ From the token panel's deploy, done or not by now, no report says:
   The udev rule, the units, `desk-kvm` and `kvm.lua` are simulated only
   (`hypr-internal`, `desk-kvm`). Unproven: that a toggle lights a monitor
   the display controller left dark at boot.
+- NightSprings-NixOS' Super+Ctrl+3 to 6 (`custom.desk.screenshotKeys`):
+  only a recorded Lua call trace and `hypr-config` accepting its `host.lua`;
+  never pressed, nor seen on its cheat sheet.
 - The final lock build (self-release removed) locked for real; the lock
   before sleep; `desk-unlock`'s fallback for a hung lock process (simulated
   only, in the `desk-unlock` check).

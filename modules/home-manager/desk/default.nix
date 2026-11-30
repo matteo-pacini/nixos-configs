@@ -142,7 +142,7 @@ let
     }${
       lib.optionalString (cfg.kvm.hub != null)
         "    kvm = { ${lib.concatMapStringsSep ", " luaValue kvmOutputs} },\n"
-    }${lib.optionalString cfg.power.enable "    power = true,\n"}    monitors = function()
+    }${lib.optionalString cfg.power.enable "    power = true,\n"}${lib.optionalString cfg.screenshotKeys "    screenshotKeys = true,\n"}    monitors = function()
     ${
       lib.concatMapStrings (l: "        ${l}\n") (
         map monitorRule cfg.monitors ++ lib.concatMap workspaceRules cfg.monitors
@@ -406,6 +406,7 @@ in
 
     gaming = lib.mkEnableOption "the gaming binds (Steam, game mode) and the games window rule";
     powerKeyMenu = lib.mkEnableOption "the session menu on the power key (logind must ignore a short press)";
+    screenshotKeys = lib.mkEnableOption "Super+Ctrl+3 to 6 as the screenshot binds, beside the Print keys, for a keyboard without Print";
 
     rescueBindings = lib.mkOption {
       type = lib.types.lines;
