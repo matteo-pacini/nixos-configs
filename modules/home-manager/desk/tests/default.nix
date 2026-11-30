@@ -219,7 +219,7 @@ pkgs.lib.fix (self: {
         ];
       }
       ''
-        bash ${./display-layout/run.sh} ${../../../../display-layout.sh} \
+        bash ${./display-layout/run.sh} ${../../../../hosts/BrightFalls/display-layout.sh} \
           ${../user/hypr/monitors.lua}
         touch $out
       '';
@@ -250,7 +250,7 @@ pkgs.lib.fix (self: {
   # notify-send; their protocol is at the top of the test.
   audio-output-cycle =
     let
-      cycle = pkgs.callPackage ../../audio-output-cycle.nix {
+      cycle = pkgs.callPackage ../../../../hosts/BrightFalls/users/matteo/audio-output-cycle.nix {
         pipewire = pkgs.writeShellScriptBin "pw-dump" ''
           # One non-sink node, then the sinks.
           printf '[{"id":5,"info":{"props":{"media.class":"Audio/Source","node.name":"x","node.description":"x"}}}'

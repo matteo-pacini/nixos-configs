@@ -17,8 +17,8 @@
   repo ? "matteo-pacini/nixos-configs",
 }:
 let
-  mesh = import ../../../../../lib/ssh-mesh.nix;
-  kinds = import ../../../../../lib/host-kinds.nix;
+  mesh = import ../../../lib/ssh-mesh.nix;
+  kinds = import ../../../lib/host-kinds.nix;
   host = name: {
     label = name;
     alias = mesh.hosts.${name}.principal;

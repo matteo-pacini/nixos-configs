@@ -12,7 +12,7 @@
     ./browser.nix
     ./services.nix
     ./gaming.nix
-    ./hyprland
+    ../../../../modules/home-manager/desk
   ];
 
   home.username = "matteo";

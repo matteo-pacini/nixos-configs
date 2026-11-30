@@ -33,8 +33,8 @@ let
   # The Tailscale panel's mesh hosts (README.md, "Tailscale: status and mesh
   # hosts"): every host in
   # lib/ssh-mesh.nix with a Tailscale name.
-  mesh = import ../../../../../lib/ssh-mesh.nix;
-  kinds = import ../../../../../lib/host-kinds.nix;
+  mesh = import ../../../lib/ssh-mesh.nix;
+  kinds = import ../../../lib/host-kinds.nix;
   tailscaleHosts = lib.mapAttrsToList (name: host: {
     label = name;
     dns = host.tailscale;
@@ -54,13 +54,13 @@ let
 
     wallpaper {
         monitor = desc:ASUSTek COMPUTER INC ROG PG278QR ##ASO0f7HLJ+Pd
-        path = ${../../../../../assets/wallpapers/left.png}
+        path = ${../../../assets/wallpapers/left.png}
         fit_mode = cover
     }
 
     wallpaper {
         monitor = desc:Dell Inc. DELL U2719D 7CGY223
-        path = ${../../../../../assets/wallpapers/right.png}
+        path = ${../../../assets/wallpapers/right.png}
         fit_mode = cover
     }
   '';
@@ -129,7 +129,7 @@ in
     # gdbus: the shell's notifications from Bluetooth, the audio panel and
     # reminders, and the lock screen's watch for sleep (quickshell/Lockscreen.qml).
     glib.bin
-    (callPackage ../audio-output-cycle.nix { })
+    (callPackage ../../../hosts/BrightFalls/users/matteo/audio-output-cycle.nix { })
     (callPackage ./bt-agent.nix { })
     (callPackage ./desk-mqtt.nix {
       configFile = osConfig.age.secrets."brightfalls/office-mqtt".path;
