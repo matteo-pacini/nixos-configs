@@ -125,6 +125,10 @@ in
   systemd.services.power-ac = {
     description = "On AC, the Mac is a desktop";
     wantedBy = [ "multi-user.target" ];
+    # When both start together, ExecStartPre's stop must not land while the
+    # budget's ExecCondition runs: systemd counts a SIGTERMed condition as a
+    # failure.
+    after = [ "aurora-power-budget.service" ];
     serviceConfig = {
       ExecCondition = "${pkgs.gnugrep}/bin/grep -qx 1 /sys/class/power_supply/macsmc-ac/online";
       ExecStartPre = "${config.systemd.package}/bin/systemctl --no-block stop aurora-power-budget.service";
