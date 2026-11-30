@@ -45,6 +45,9 @@ in
     after = [ "upower.service" ];
     path = [ config.systemd.package ];
     serviceConfig.Type = "oneshot";
+    # The status and capacity rules match every change uevent while the
+    # battery is full, so bursts are normal; the script is idempotent.
+    unitConfig.StartLimitIntervalSec = 0;
     script = ''
       enabled=$(busctl get-property org.freedesktop.UPower ${upowerBattery} \
         org.freedesktop.UPower.Device ChargeThresholdEnabled)
