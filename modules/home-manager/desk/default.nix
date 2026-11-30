@@ -18,6 +18,17 @@ let
     text = builtins.readFile ./desk-reload.sh;
   };
 
+  # Run by the KVM switch's user units, not put on PATH (README.md, "KVM
+  # switch").
+  deskKvm = pkgs.writeShellApplication {
+    name = "desk-kvm";
+    runtimeInputs = with pkgs; [
+      coreutils
+      hyprland
+    ];
+    text = builtins.readFile ./desk-kvm.sh;
+  };
+
   # Recovery from a text console when the lock screen dies (README.md, "Lock
   # screen").
   deskUnlock = pkgs.writeShellApplication {
@@ -128,6 +139,9 @@ let
         powerKeyMenu = ${luaValue cfg.powerKeyMenu},
     ${
       lib.optionalString (cfg.internalOutput != null) "    internal = ${luaValue cfg.internalOutput},\n"
+    }${
+      lib.optionalString (cfg.kvm.hub != null)
+        "    kvm = { ${lib.concatMapStringsSep ", " luaValue kvmOutputs} },\n"
     }${lib.optionalString cfg.power.enable "    power = true,\n"}    monitors = function()
     ${
       lib.concatMapStrings (l: "        ${l}\n") (
@@ -154,6 +168,10 @@ let
   };
 
   secretPath = name: osConfig.age.secrets.${name}.path;
+
+  # The monitors behind the KVM switch, by their rule's output.
+  kvmOutputs = map (m: m.output) (lib.filter (m: m.kvm) cfg.monitors);
+  kvmArgs = "${cfg.kvm.hub.vendor}:${cfg.kvm.hub.product} ${cfg.kvm.hub.port}";
 
   # Wallpapers by description where one is given: connector numbers are
   # shared between GPUs and follow probe order. hyprpaper compares `desc:` as
@@ -228,6 +246,11 @@ let
         type = lib.types.nullOr lib.types.str;
         default = null;
         description = "The monitor's description (make, model and serial) as Wayland gives it; hyprpaper matches the wallpaper by it when set, else by `output`.";
+      };
+      kvm = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "The monitor comes through the KVM switch of `custom.desk.kvm.hub`: Hyprland turns it off while that hub is gone.";
       };
       wallpaper = lib.mkOption {
         type = lib.types.nullOr lib.types.path;
@@ -333,6 +356,32 @@ in
       default = null;
       example = "eDP-1";
       description = "The built-in panel's connector: Hyprland turns it on while no other monitor is on and off while one is, live as monitors come and go. Its entry in `monitors` gives its mode; the bar shows every workspace on it. null: no built-in panel.";
+    };
+
+    kvm.hub = lib.mkOption {
+      type = lib.types.nullOr (
+        lib.types.submodule {
+          options = {
+            vendor = lib.mkOption {
+              type = lib.types.str;
+              example = "05e3";
+              description = "The hub's USB vendor id, as sysfs `idVendor` reads.";
+            };
+            product = lib.mkOption {
+              type = lib.types.str;
+              example = "0610";
+              description = "The hub's USB product id, as sysfs `idProduct` reads.";
+            };
+            port = lib.mkOption {
+              type = lib.types.str;
+              example = "5-1";
+              description = "The hub's USB device name (its port path), which tells it from the same hub model elsewhere, behind it included.";
+            };
+          };
+        }
+      );
+      default = null;
+      description = "The USB hub of the KVM switch the `kvm` monitors come through. Its leaving turns them off in Hyprland, so the built-in panel can take over even while the switch keeps their hot-plug signal up; its return turns them on, and once more any left dark (README.md, \"KVM switch\"). The system side adds the udev rule. null: none of this.";
     };
 
     power = {
@@ -555,6 +604,10 @@ in
         message = "custom.desk.internalOutput needs an entry in custom.desk.monitors with that output, not disabled.";
       }
       {
+        assertion = (cfg.kvm.hub != null) == (kvmOutputs != [ ]);
+        message = "custom.desk.kvm.hub and a monitor with `kvm = true` go together.";
+      }
+      {
         assertion = cfg.power.efficientRefresh != null -> cfg.internalOutput != null;
         message = "custom.desk.power.efficientRefresh needs custom.desk.internalOutput.";
       }
@@ -711,6 +764,41 @@ in
       Service = {
         ExecStart = lib.getExe' pkgs.quickshell "qs";
         Restart = "on-failure";
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
+
+    # The KVM switch (README.md, "KVM switch"). The system's udev rule makes
+    # the hub a device unit in every user manager and wants an instance of
+    # desk-kvm@ named after its sysfs path; BindsTo stops it when the hub
+    # goes, which runs ExecStop. A device's Wants act only when it appears,
+    # never when it goes, so the stop is the only hook on removal. Type=exec
+    # with RemainAfterExit: the unit is active while `back` still waits, so
+    # a hub gone in that time still runs ExecStop.
+    systemd.user.services."desk-kvm@" = lib.mkIf (cfg.kvm.hub != null) {
+      Unit = {
+        Description = "Monitors behind the KVM switch, while its hub %I is here";
+        BindsTo = [ "%i.device" ];
+        After = [ "%i.device" ];
+      };
+      Service = {
+        Type = "exec";
+        RemainAfterExit = true;
+        ExecStart = "-${lib.getExe deskKvm} back ${kvmArgs}";
+        ExecStop = "${lib.getExe deskKvm} away ${kvmArgs}";
+      };
+    };
+    # The hub is already here when a session starts, or gone: its unit has no
+    # event to act on.
+    systemd.user.services.desk-kvm-start = lib.mkIf (cfg.kvm.hub != null) {
+      Unit = {
+        Description = "Monitors behind the KVM switch, at the session's start";
+        PartOf = [ "graphical-session.target" ];
+        After = [ "graphical-session.target" ];
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${lib.getExe deskKvm} start ${kvmArgs}";
       };
       Install.WantedBy = [ "graphical-session.target" ];
     };

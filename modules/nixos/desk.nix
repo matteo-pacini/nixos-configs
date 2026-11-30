@@ -350,6 +350,22 @@ in
           gst-thumbnailers
         ];
       }
+      (
+        let
+          hub = config.home-manager.users.${cfg.user}.custom.desk.kvm.hub;
+        in
+        lib.mkIf (hub != null) {
+          # The KVM switch's USB hub (custom.desk.kvm.hub, Home Manager side) as
+          # a device unit, which wants the desk user's desk-kvm@ instance for it
+          # in every user manager: by port, vendor and product, so the hubs
+          # behind it (other ports) never match. Not on remove: the device unit
+          # goes by itself. On every other event, change included: a device
+          # loses the tag on an event no rule tags.
+          services.udev.extraRules = ''
+            ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", KERNEL=="${hub.port}", ATTR{idVendor}=="${hub.vendor}", ATTR{idProduct}=="${hub.product}", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="desk-kvm@.service"
+          '';
+        }
+      )
     ]
   );
 }

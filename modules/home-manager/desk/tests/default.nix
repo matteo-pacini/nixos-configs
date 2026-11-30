@@ -281,6 +281,14 @@ pkgs.lib.fix (self: {
         touch $out
       '';
 
+  # desk-kvm (the KVM switch's user units) against a fake hyprctl, sleep and
+  # sysfs: which of kvm.lua's functions it calls, in what order, with what
+  # waits, as the hub stays, goes or never was.
+  desk-kvm = pkgs.runCommand "desk-kvm-tests" { } ''
+    bash ${./desk-kvm/run.sh} ${../desk-kvm.sh}
+    touch $out
+  '';
+
   # The Hyprland config with BrightFalls' and NightSprings-NixOS' generated
   # host.lua, laid out as installed, through Hyprland --verify-config.
   hypr-config = pkgs.runCommand "hypr-config-tests" { } ''
