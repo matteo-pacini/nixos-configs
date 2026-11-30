@@ -381,6 +381,13 @@ in
             ];
             text = builtins.readFile ../home-manager/desk/desk-typec-reprobe.sh;
           };
+          hub = config.home-manager.users.${cfg.user}.custom.desk.kvm.hub;
+          # Nothing is rebound while the KVM switch is away: its hub not at
+          # its port, or the desk user's desk-kvm-away file there.
+          environment = lib.optionalAttrs (hub != null) {
+            DESK_TYPEC_HUB = "${hub.vendor}:${hub.product} ${hub.port}";
+            DESK_TYPEC_USER = cfg.user;
+          };
         in
         # The held hot-plug recovery (custom.desk.kvm.typecReprobe, Home Manager
         # side; README.md, "Held hot-plug"). desk-typec-reprobe.service is one
@@ -392,8 +399,15 @@ in
         # window while its port still has HPD high (no upstream issue or PR yet):
         # WAIT-FOR manual: none (checked 2026-11-30)
         lib.mkIf config.home-manager.users.${cfg.user}.custom.desk.kvm.typecReprobe {
+          assertions = [
+            {
+              assertion = hub != null;
+              message = "custom.desk.kvm.typecReprobe needs custom.desk.kvm.hub: it does nothing while the KVM switch is away.";
+            }
+          ];
           systemd.services.desk-typec-reprobe = {
             description = "Rebind a Type-C controller whose port holds hot-plug for a disconnected display";
+            inherit environment;
             serviceConfig = {
               Type = "oneshot";
               ExecStart = lib.getExe reprobe;
@@ -402,6 +416,7 @@ in
           systemd.services.desk-typec-watch = {
             description = "Check every 5 s for a Type-C port holding hot-plug for a disconnected display";
             wantedBy = [ "multi-user.target" ];
+            inherit environment;
             serviceConfig = {
               ExecStart = "${lib.getExe reprobe} watch";
               Restart = "on-failure";

@@ -20,6 +20,15 @@
 #   desk-typec-reprobe watch  a pass every 5 s, a port's state logged when it
 #                             changes (desk-typec-watch.service)
 #
+# Nothing is rebound while the KVM switch is away: DP and HPD high with the
+# connector disconnected is also the state of a monitor the switch has taken
+# to another machine while holding HPD, and a rebind would attach this Mac to
+# the switch again. The switch counts as here only while its USB hub
+# (DESK_TYPEC_HUB, `VENDOR:PRODUCT PORT` as desk-kvm takes them) is at its
+# port and the desk user's (DESK_TYPEC_USER) desk-kvm-away file, which
+# hypr/kvm.lua's away() writes, does not exist. Either unset, or the user
+# unknown: nothing is rebound.
+#
 # A controller is rebound only when all of these hold, else its state and the
 # reason are logged and it is left alone:
 # - its port maps to a DRM connector (below) and that connector is
@@ -45,8 +54,9 @@
 # connected connector's port must have a partner; otherwise there is no
 # mapping and nothing is done.
 #
-# DESK_TYPEC_SYSFS, _DT, _DEBUGFS and _RUN replace /sys, /proc/device-tree,
-# /sys/kernel/debug and the state directory, for the tests.
+# DESK_TYPEC_SYSFS, _DT, _DEBUGFS, _RUN and _RUNUSER replace /sys,
+# /proc/device-tree, /sys/kernel/debug, the state directory and /run/user,
+# for the tests.
 # Until drm/apple reconnects a Type-C sink dropped after the relink window
 # while its port still has HPD high (no upstream issue or PR yet):
 # WAIT-FOR manual: none (checked 2026-11-30)
@@ -56,6 +66,8 @@ sys=${DESK_TYPEC_SYSFS:-/sys}
 dt=${DESK_TYPEC_DT:-/proc/device-tree}
 dbg=${DESK_TYPEC_DEBUGFS:-/sys/kernel/debug}
 run=${DESK_TYPEC_RUN:-/run/desk-typec-reprobe}
+runuser=${DESK_TYPEC_RUNUSER:-/run/user}
+hub=${DESK_TYPEC_HUB:-} user=${DESK_TYPEC_USER:-}
 drv=tps6598x
 interval=5 settle=3 limit=120
 
@@ -272,6 +284,29 @@ data_status() {
 
 status() { cat "$sys/class/drm/$1/status" 2>/dev/null || echo unreadable; }
 
+# Succeeds while the KVM switch is here; else sets `away` to why not.
+kvm_here() {
+  local id port uid dev
+  read -r id port <<<"$hub"
+  if [ -z "${id:-}" ] || [ -z "${port:-}" ] || [ -z "$user" ]; then
+    away="the KVM's hub or the desk user not given"
+    return 1
+  fi
+  dev=$sys/bus/usb/devices/$port
+  if [ "$(cat "$dev/idVendor" 2>/dev/null):$(cat "$dev/idProduct" 2>/dev/null)" != "$id" ]; then
+    away="the KVM's hub $id is not at $port"
+    return 1
+  fi
+  if ! uid=$(id -u "$user" 2>/dev/null); then
+    away="no user $user"
+    return 1
+  fi
+  if [ -e "$runuser/$uid/desk-kvm-away" ]; then
+    away="$runuser/$uid/desk-kvm-away exists"
+    return 1
+  fi
+}
+
 held() { (($1 >> 8 & 1)) && (($1 >> 15 & 1)); }
 
 # Sets `state` for port i; succeeds when its controller is to be rebound.
@@ -332,8 +367,19 @@ rebind() {
 # One pass. With $1 = quiet, a port's state is logged only when it differs
 # from the last pass's.
 declare -A last_state
+last_away=
 pass() {
-  local i n c state guard
+  local i n c state guard away
+  # Checked before any port is read, and again before a rebind.
+  if ! kvm_here; then
+    if [ "${1:-}" != quiet ] || [ "$last_away" != "$away" ]; then
+      log "KVM away ($away): no port examined, nothing done"
+      last_away=$away
+    fi
+    last_state=()
+    return 0
+  fi
+  last_away=
   for i in "${!ctl[@]}"; do
     n=${ctl[i]} c=${con[i]}
     if examine "$i"; then
@@ -342,6 +388,10 @@ pass() {
       sleep "$settle"
       if ! examine "$i"; then
         log "$n: $state: it changed, a hot-plug the driver saw: nothing done"
+        continue
+      fi
+      if ! kvm_here; then
+        log "$n: KVM away ($away) during the check: nothing done"
         continue
       fi
       rebind "$n" "$c"

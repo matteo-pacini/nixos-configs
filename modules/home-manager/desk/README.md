@@ -327,6 +327,17 @@ stayed dark for hours until its controller was rebound. With kernel
 A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
 `desk-typec-reprobe.sh` and `modules/nixos/desk.nix`.
 
+- **Never while the KVM is away.** DP and HPD high with the connector
+  disconnected is also the state of a monitor the switch has taken to the
+  other machine while holding HPD; a rebind would attach this Mac to the
+  switch again, which may switch it back. So every pass first checks that the
+  switch is here: `kvm.hub`'s vendor and product at its port
+  (`/sys/bus/usb/devices/<port>`, passed to both units as
+  `DESK_TYPEC_HUB`) and no `/run/user/<uid>/desk-kvm-away` for the desk user
+  (`DESK_TYPEC_USER`; `hypr/kvm.lua`'s `away()` writes it). Otherwise it
+  reads no port and does nothing, and checks again before a rebind. Without
+  either value, or with the user unknown, nothing is rebound; the option
+  asserts `kvm.hub` is set.
 - **`desk-typec-reprobe`** (`desk-typec-reprobe.sh`, root, not on PATH)
   maps each controller to its connector from the device tree, as drm/apple
   numbers them: each display pipeline's `typec-routes` in order, the route's
@@ -335,8 +346,9 @@ A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
   card must have exactly that many DP connectors, and a connected
   connector's port must have a Type-C partner; otherwise nothing is done.
   On NightSprings-NixOS: `0-0038` DP-1, `0-003f` DP-2, `0-003b` DP-3;
-  `0-003a` (MagSafe) has no display route. It rebinds a controller only when
-  its connector is `disconnected`, its port has a partner, its own power
+  `0-003a` (MagSafe) has no display route. With the switch here, it rebinds
+  a controller only when its connector is `disconnected`, its port has a
+  partner, its own power
   supply reads `online` 0 (never the port the Mac charges from; skipped if
   unreadable), no USB device sits behind the USB controller its connector is
   wired to (the KVM's hub is on `0-003b`; skipped if the wiring can't be
@@ -357,12 +369,14 @@ A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
   start desk-typec-reprobe.service`: no other verb or unit, and the unit
   takes no arguments. A systemd unit rather than sudo: its environment and
   command line are the unit's, so the user can't point it at other paths.
-- **Cost.** A pass reads each DP connector's DRM `status` (cached, no
-  hardware). Only for a disconnected connector whose port has a partner
+- **Cost.** A pass reads the hub's sysfs ids and the away file; while the
+  switch is away, nothing more. Otherwise it reads each DP connector's DRM
+  `status` (cached, no hardware). Only for a disconnected connector whose port has a partner
   does it read further: the power supply's `online` (cached in the driver),
   the USB tree, then one I2C block read of 5 bytes for data status, under
   the driver's lock. With every monitor lit, or no cable in, no I2C at all;
-  with a cable in and its monitor away, one read per 5 s for that port.
+  with the switch here, a cable in and its monitor dark, one read per 5 s for
+  that port.
 - **A rebind's cost.** The port's USB and alt mode drop for about 3 s, and
   the driver re-registers the Type-C port; a bind that fails leaves the
   port without a driver until `echo <dev> > …/bind` or a reboot (logged).
@@ -2784,14 +2798,17 @@ config on GitHub's runners, cause not known.
 - `nix build .#checks.x86_64-linux.desk-typec-reprobe`: runs
   `tests/desk-typec-reprobe/run.sh` against a fake sysfs, device tree, tipd
   debugfs and `sleep` (three controllers, two display pipelines): a held
-  port rebound once; no rebind for an HPD rise the driver saw, HPD low, no
+  port rebound once; none while the KVM is away (hub absent, another device
+  at its port, the away file, hub or user not given, unknown user, the
+  switch leaving during the 3 s check), one when the hub is back; no rebind for an HPD rise the driver saw, HPD low, no
   DP, no partner, the charger's port, a USB device behind the port, an
   unreadable or missing power supply, unresolved USB wiring, unreadable
   debugfs, within the rate limit; no mapping for a missing DP connector,
   pipelines disagreeing, a missing endpoint, a connected connector without
-  a partner, misnumbered connectors; `watch` logging only changes. Then the
-  charger and rate-limit cases against copies without the power guard and
-  without the rate limit, which must fail.
+  a partner, misnumbered connectors; `watch` logging only changes, and once
+  while away. Then the charger, KVM-away and rate-limit cases against copies
+  without the power guard, the KVM gate and the rate limit, which must
+  fail.
 - `nix build .#checks.x86_64-linux.hypr-internal`: runs `hypr/internal.lua`
   under Lua 5.5 against a model of Hyprland 0.57's monitor and workspace
   handling (a removed monitor still listed but off, a rule applied at the

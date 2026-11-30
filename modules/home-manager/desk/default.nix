@@ -400,7 +400,7 @@ in
       description = "The USB hub of the KVM switch the `kvm` monitors come through. Its leaving turns them off in Hyprland, so the built-in panel can take over even while the switch keeps their hot-plug signal up; its return turns them on, and once more any left dark (README.md, \"KVM switch\"). The system side adds the udev rule. null: none of this.";
     };
 
-    kvm.typecReprobe = lib.mkEnableOption "the held hot-plug recovery for Apple silicon's Type-C ports (README.md, \"Held hot-plug\"): a root helper rebinds a Type-C port controller (tipd) whose port has DP and hot-plug high while its DRM connector is disconnected, from a 5 s check and from desk-kvm's switch back and session start. The system side adds the units and the polkit rule";
+    kvm.typecReprobe = lib.mkEnableOption "the held hot-plug recovery for Apple silicon's Type-C ports (README.md, \"Held hot-plug\"): a root helper rebinds a Type-C port controller (tipd) whose port has DP and hot-plug high while its DRM connector is disconnected, from a 5 s check and from desk-kvm's switch back and session start; never while the KVM switch is away (`kvm.hub` gone, or desk-kvm-away there), so it needs `kvm.hub`. The system side adds the units and the polkit rule";
 
     power = {
       enable = lib.mkEnableOption "the power panel (Super+P) and the bar's battery item, through the `desk-power` helper (UPower and power-profiles over D-Bus)";

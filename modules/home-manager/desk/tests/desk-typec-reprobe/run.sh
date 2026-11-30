@@ -20,6 +20,11 @@ fake=$work/fake bin=$work/bin
 export FAKE=$fake
 export DESK_TYPEC_SYSFS=$work/sys DESK_TYPEC_DT=$work/dt
 export DESK_TYPEC_DEBUGFS=$work/debug DESK_TYPEC_RUN=$work/run
+# The KVM switch's hub at 5-1, and the desk user is whoever runs the tests.
+export DESK_TYPEC_RUNUSER=$work/runuser DESK_TYPEC_HUB="05e3:0610 5-1"
+DESK_TYPEC_USER=$(id -un)
+export DESK_TYPEC_USER
+awayfile=$DESK_TYPEC_RUNUSER/$(id -u)/desk-kvm-away
 sys=$DESK_TYPEC_SYSFS dt=$DESK_TYPEC_DT
 mkdir -p "$bin"
 cat >"$bin/sleep" <<EOF
@@ -39,6 +44,9 @@ setup() {
   rm -rf "$fake" "$sys" "$dt" "$DESK_TYPEC_DEBUGFS" "$DESK_TYPEC_RUN"
   mkdir -p "$fake" "$sys/bus/i2c/drivers/tps6598x" "$sys/bus/i2c/devices"
   : >"$sys/bus/i2c/drivers/tps6598x/unbind"
+  rm -rf "$DESK_TYPEC_RUNUSER"
+  mkdir -p "$DESK_TYPEC_RUNUSER/$(id -u)"
+  hub 05e3 0610
   : >"$sys/bus/i2c/drivers/tps6598x/bind"
   local i=0 n a ep
   for n in 0-0038 0-003a 0-003f; do
@@ -87,6 +95,14 @@ regs() {
   printf "\\x$(printf %02x $((v & 255)))\\x$(printf %02x $((v >> 8 & 255)))\\x$(printf %02x $((v >> 16 & 255)))\\x$(printf %02x $((v >> 24 & 255)))" >>"$f"
 }
 status() { echo "$2" >"$sys/class/drm/card1-$1/status"; }
+# hub <vendor> <product>: that device at 5-1; hub none: nothing there.
+hub() {
+  rm -rf "$sys/bus/usb/devices/5-1"
+  [ "$1" = none ] && return 0
+  mkdir -p "$sys/bus/usb/devices/5-1"
+  echo "$1" >"$sys/bus/usb/devices/5-1/idVendor"
+  echo "$2" >"$sys/bus/usb/devices/5-1/idProduct"
+}
 # The bind brings the connector up, as the kernel does on the real machine.
 lights() {
   cat >"$fake/on-sleep" <<EOF
@@ -138,9 +154,62 @@ case_rate() {
   [ "$(unbinds)" = 0 ] && [[ $out == *"0-003f: rebound "*" s ago, limit 120 s: nothing done"* ]]
 }
 
+# The KVM switched away with HPD held: the same port state as a held
+# switch-back, and never rebound.
+case_hub_absent() {
+  setup
+  status DP-3 disconnected
+  hub none
+  reprobe
+  [ "$(unbinds)" = 0 ] && [ ! -s "$sys/bus/i2c/drivers/tps6598x/unbind" ] &&
+    [[ $out == *"KVM away (the KVM's hub 05e3:0610 is not at 5-1): no port examined, nothing done"* ]]
+}
+case_away_file() {
+  setup
+  status DP-3 disconnected
+  touch "$awayfile"
+  reprobe
+  [ "$(unbinds)" = 0 ] && [[ $out == *"desk-kvm-away exists): no port examined"* ]]
+}
+
 if case_held; then ok "HPD held, connector disconnected: one rebind, the connector up"; else fail "HPD held"; fi
 if case_charger; then ok "the charger's port held: never touched"; else fail "the charger's port"; fi
 if case_rate; then ok "a second pass within the rate limit: no second rebind"; else fail "rate limit"; fi
+if case_hub_absent; then ok "the KVM's hub absent, HPD held: no rebind"; else fail "hub absent"; fi
+if case_away_file; then ok "desk-kvm-away present, hub here, HPD held: no rebind"; else fail "away file"; fi
+
+setup
+status DP-3 disconnected
+hub none
+reprobe
+hub 05e3 0610
+reprobe
+expect "the hub gone, then back with HPD still held: one rebind" 1 "0-003f: unbind (card1-DP-3 held)"
+
+setup
+status DP-3 disconnected
+hub 05e3 0611
+reprobe
+expect "another device at the hub's port: away, no rebind" 0 "is not at 5-1"
+
+setup
+status DP-3 disconnected
+DESK_TYPEC_HUB='' reprobe
+expect "the hub not given: no rebind" 0 "not given): no port examined"
+
+setup
+status DP-3 disconnected
+DESK_TYPEC_USER=desk-typec-no-such-user reprobe
+expect "the desk user unknown: no rebind" 0 "no user desk-typec-no-such-user"
+
+setup
+status DP-3 disconnected
+cat >"$fake/on-sleep" <<EOF
+touch "$awayfile"
+EOF
+reprobe
+expect "the switch going away during the 3 s check: no rebind" 0 \
+  "0-003f: KVM away ($awayfile exists) during the check: nothing done"
 
 setup
 status DP-3 disconnected
@@ -260,17 +329,43 @@ else
   fail "watch"
 fi
 
+# watch while away: logged once, no port read, ended at the third wait.
+setup
+status DP-3 disconnected
+hub none
+cat >"$fake/on-sleep" <<EOF
+if [ "\$(grep -c '^sleep 5' "$fake/log")" = 3 ]; then kill -TERM \$PPID; fi
+true
+EOF
+reprobe watch
+if [ "$(grep -c 'KVM away' <<<"$out")" = 1 ] && [ "$(unbinds)" = 0 ] &&
+  ! grep -q 'data status' <<<"$out"; then
+  ok "watch while the KVM is away: logged once, no port examined, no rebind"
+else
+  fail "watch while away"
+fi
+
 setup
 reprobe sideways
 expect "an unknown argument: usage" 0 "usage: desk-typec-reprobe [watch]"
 
-# The key cases must fail without the guard and without the rate limit.
+# The key cases must fail without the power guard, the KVM gate and the
+# rate limit.
 original=$script
 script=$work/no-guard.sh
 sed 's/^power_guard() {$/power_guard() { return 0/' "$original" >"$script"
 grep -q '^power_guard() { return 0' "$script"
 if case_charger; then fail "without the power guard, the charger case still passes"; else
   ok "without the power guard: the charger case fails (its port rebound)"
+fi
+script=$work/no-gate.sh
+sed 's/^kvm_here() {$/kvm_here() { return 0/' "$original" >"$script"
+grep -q '^kvm_here() { return 0' "$script"
+if case_hub_absent; then fail "without the KVM gate, the hub-absent case still passes"; else
+  ok "without the KVM gate: the hub-absent case fails (its port rebound)"
+fi
+if case_away_file; then fail "without the KVM gate, the away-file case still passes"; else
+  ok "without the KVM gate: the away-file case fails (its port rebound)"
 fi
 script=$work/no-limit.sh
 sed 's/^interval=5 settle=3 limit=120$/interval=5 settle=3 limit=0/' "$original" >"$script"
