@@ -128,6 +128,7 @@
           ./modules/home-manager/herdr
           ./modules/home-manager/hex.nix
           ./modules/home-manager/desk
+          ./modules/home-manager/release-check.nix
         ];
       };
 
