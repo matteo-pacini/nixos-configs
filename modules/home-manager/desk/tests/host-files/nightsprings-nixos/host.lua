@@ -6,6 +6,7 @@ return {
     gaming = false,
     powerKeyMenu = false,
     internal = "eDP-1",
+    power = true,
     monitors = function()
         hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2, cm = "srgb" })
         hl.monitor({ output = "desc:ASUSTek COMPUTER INC ROG PG278QR #ASO0f7HLJ+Pd", mode = "2560x1440@144", position = "0x0", scale = 1 })

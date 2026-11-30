@@ -191,6 +191,13 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # The power panel's library (quickshell/power/power.js) against desk-power
+  # lines hand-written in the helper's format in power-panel/fixtures/.
+  power-panel = pkgs.runCommand "power-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node ${./power-panel}/test-power-panel.js ${../user/quickshell/power}
+    touch $out
+  '';
+
   # The fleet panel's library (quickshell/fleet/fleet.js) against desk-fleet
   # lines hand-written in the helper's format in fleet-panel/fixtures/, and
   # inline events.

@@ -26,7 +26,8 @@ work) is in [AGENTS.md](AGENTS.md).
   [System panel](#system-panel), [Bluetooth panel](#bluetooth-panel),
   [Office panel](#office-panel), [Fleet panel](#fleet-panel),
   [Tailscale panel](#tailscale-panel), [Token panel](#token-panel),
-  [Weather panel](#weather-panel), [Tray menu](#tray-menu)
+  [Weather panel](#weather-panel), [Power panel](#power-panel),
+  [Tray menu](#tray-menu)
 - [Wallpaper](#wallpaper)
 - [Lock screen](#lock-screen)
 - [single-monitor](#single-monitor)
@@ -127,6 +128,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `monitors` | Monitor rules in order (`output`: a connector, `desc:…` or `""` for the rest; `mode`, `position`, `scale`, `disabled`, `extra` keys such as `cm`), each monitor's `workspaces` (the first its default), its `wallpaper` matched by `description` (or `output`). Also the bar's workspaces per monitor | DP-1, DP-2, HDMI-A-1 off, the catch-all; 1–5 and 6–10; `left.png`, `right.png` | eDP-1 (preferred mode, scale 2, `cm = "srgb"`), the ASUS and the Dell by `desc:`, the catch-all with `cm = "srgb"`; 1–5 and 6–10; `left.png` (eDP-1 and the ASUS), `right.png` |
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
+| `power.{enable,low,critical,efficientRefresh}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz |
 | `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
 | `rescueBindings` | Lua run at the end of `rescue.lua` with its `rescue()` helper | Super+Shift+D | none |
@@ -145,6 +147,7 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
+  `power = true` (only with `power.enable`),
   `monitors()` (the `hl.monitor` and
   `hl.workspace_rule` calls) and `rescue(rescue)`. `monitors.lua`,
   `bindings.lua`, `rules.lua` and `rescue.lua` each load it by absolute path
@@ -157,7 +160,8 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   (singleton): `panels`, `workspaceMonitors` (keyed by each monitor's
   `output`: a connector name or `desc:…`), `internalOutput` (only when set),
   `weatherConfig` (the weather secret's path, null while
-  the panel is off). Missing or unparsable: every optional panel off, no
+  the panel is off), `power` (`{ low, critical, efficientRefresh }`, only
+  with `power.enable`). Missing or unparsable: every optional panel off, no
   workspace bound. A switch that changes it
   reloads the shell, as one that changes `quickshell/` does. `shell.qml`
   wraps each optional panel's components in a `LazyLoader` with
@@ -497,8 +501,8 @@ panels share (the measures in `Style.qml`, the panel registry, the card, key
 hints, the "Set in Nix" loader and tag) are in `common/`; AGENTS.md has the
 code map.
 
-The ten drop-down panels (network, audio, calendar, system, Bluetooth,
-office, fleet, tailscale, tokens, weather) behave alike: each opens under its bar item on that bar's monitor (or the
+The eleven drop-down panels (network, audio, calendar, system, power,
+Bluetooth, office, fleet, tailscale, tokens, weather) behave alike: each opens under its bar item on that bar's monitor (or the
 focused monitor from a key or IPC), centred on the item and kept 6 px inside
 the screen, with the item marked (purple, underlined) while open. Each takes
 the keyboard, closes on Esc or a click outside, and opening one closes the
@@ -518,6 +522,7 @@ which repeat (the lock screen is not guarded).
 | Calendar | Super+C, bar clock | `calendar` |
 | Calendar, big view | Super+Shift+C, F in the calendar panel | `calendarfull` |
 | System | Super+Y, bar temperature chip | `system` |
+| Power | Super+P, bar battery | `power` |
 | Bluetooth | Super+B, bar Bluetooth glyph | `bluetooth` |
 | Office | Super+O, bar light bulb and watts | `office` |
 | Fleet | Super+G, bar server glyph and count | `fleet` |
@@ -569,7 +574,8 @@ outdoor temperature, see [Weather panel](#weather-panel)), the token
 item (a pie and the weekly plan-limit percentage, see [Token
 panel](#token-panel)), the fleet item (a server glyph and the number of hosts that want attention, see
 [Fleet panel](#fleet-panel)), the office item (a bulb and the sockets' total, see [Office panel](#office-panel)), the system chip (two temperatures, see
-[System panel](#system-panel)), Bluetooth, the Tailscale item (see
+[System panel](#system-panel)), the battery (on a host with
+`custom.desk.power`, see [Power panel](#power-panel)), Bluetooth, the Tailscale item (see
 [Tailscale panel](#tailscale-panel)), network (a small Wi-Fi mark beside
 it while the radio is on and Wi-Fi is not what it shows, see [Network panel](#network-panel)), and audio. The audio item
 shows the default output's name; left click cycles the output
@@ -1560,6 +1566,52 @@ and radar on/off.
   UK air quality index (the source gives the European one; the UK's would
   be an estimate); no wind art (no weather code means wind).
 
+### Power panel
+
+`Power.qml`, with `power/PowerShared.qml` (shared with the bar: placement,
+the helper process, the state, the keys), `power/power.js` (every decision:
+how the helper's lines change the state, what the battery is doing, low and
+critical, every text and tone of the panel and the bar item, what each key
+sends, the footer; node-tested) and `power/Battery.qml` (the drawn battery,
+in the bar and at twice the size in the panel). Only on a host with
+`custom.desk.power.enable` (NightSprings-NixOS): `Host.power` is null
+elsewhere, so the component, the bar item, Super+P and the helper are all
+off. Super+P, or a click on the bar's battery, opens it. Everything comes
+from `desk-power` (UPower and the power-profiles service on the system bus,
+one JSON snapshot per change; its protocol is in its `.py`), which runs for
+as long as the shell does on that host; the panel sends it only `profile
+<name>` and `topup on`/`off`.
+
+- **Bar item**, between the system chip and Bluetooth: a drawn battery
+  filled to the percent, with a tick at the charge limit (dashed while a
+  top-up has lifted it) and a bolt while charging or topping up; the
+  percent; on battery only, the time left as `H:MM`, hidden while UPower
+  has no estimate (0). Fill colours: foreground on battery, orange low, red
+  critical, green charging or full, comment held at the limit, cyan topping
+  up. Low and critical are UPower's warning level (low; critical or action),
+  or the percent at or under `custom.desk.power.low`/`critical` while on
+  battery. No hover; a dimmed empty battery and `–%` until the helper has
+  sent a reading.
+- **Panel**: the battery at twice the size, the percent and a line saying
+  what it is doing (on battery and the time left, or `estimating`; charging
+  to the limit; held at the limit; topping up; full). Then `PRESET ON
+  BATTERY`: Efficient, Balanced, Performance (the profiles `power-saver`,
+  `balanced`, `performance`, only those the service lists), 1 2 3 or a
+  click. On AC the control is greyed with the chosen one ringed (the
+  service keeps it for the next unplug, while AC runs its desktop profile)
+  and a strip says `On AC: desktop mode. <preset> applies when you unplug.`
+  No line under the control says what each preset does: nothing generates
+  one from the system's profiles yet. Then `CHARGE`: a meter with the limit
+  tick (the part past the limit cyan while topping up), the limit and
+  restart percents, cycles and health from UPower, and the button:
+  `Charge to 100% once` (F) on AC, `Cancel` (F) while topping up, greyed
+  `Plug in to charge to 100% once` on battery (a root service turns the
+  limit back on at unplug), greyed after a top-up has reached 100 with a
+  green line that the limit is back on. A command the helper could not
+  carry out shows in orange under the button until the next command.
+  Without the helper, or without a battery, one line says why. A held key
+  acts once.
+
 ### Tray menu
 
 `tray/TrayMenu.qml`, with `tray/TrayShared.qml` (shared with the bar) and
@@ -2322,6 +2374,16 @@ config on GitHub's runners, cause not known.
   (typed and untyped), so that names with quotes, backslashes, newlines or
   the shape of a GVariant value reach the server unchanged. The reader is
   a transcription of glib's parser; the check does not run gdbus. Under 1 s.
+- `nix build .#checks.x86_64-linux.power-panel`: runs
+  `user/quickshell/power/power.js` under node
+  (`tests/power-panel/test-power-panel.js`) against lines hand-written in
+  `desk-power`'s format in `tests/power-panel/fixtures/` (one file per
+  panel state) and snapshots changed inline: the battery's state per
+  fixture, the bar item, low and critical on both sides of the host's
+  limits and from UPower's warning level, the times, the status lines, the
+  picker on battery and AC, the charge button's states, a refused command,
+  keys and footer hints, and the helper missing, stopped or without a
+  battery. Under 1 s.
 - `nix build .#checks.x86_64-linux.office-panel`: runs
   `user/quickshell/office/office.js` under node
   (`tests/office-panel/test-office-panel.js`) against invented helper events,

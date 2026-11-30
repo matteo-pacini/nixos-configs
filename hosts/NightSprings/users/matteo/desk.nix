@@ -64,6 +64,13 @@
       }
     ];
 
+    # The battery item and the power panel; the built-in panel runs at 60 Hz
+    # in Efficient on battery.
+    power = {
+      enable = true;
+      efficientRefresh = 60;
+    };
+
     panels = {
       audio = true;
       calendar = true;

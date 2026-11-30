@@ -128,7 +128,7 @@ let
         powerKeyMenu = ${luaValue cfg.powerKeyMenu},
     ${
       lib.optionalString (cfg.internalOutput != null) "    internal = ${luaValue cfg.internalOutput},\n"
-    }    monitors = function()
+    }${lib.optionalString cfg.power.enable "    power = true,\n"}    monitors = function()
     ${
       lib.concatMapStrings (l: "        ${l}\n") (
         map monitorRule cfg.monitors ++ lib.concatMap workspaceRules cfg.monitors
@@ -148,7 +148,10 @@ let
     weatherConfig = if cfg.panels.weather then secretPath cfg.secrets.weather else null;
     inherit (cfg) system;
   }
-  // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; };
+  // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; }
+  // lib.optionalAttrs cfg.power.enable {
+    power = { inherit (cfg.power) low critical efficientRefresh; };
+  };
 
   secretPath = name: osConfig.age.secrets.${name}.path;
 
@@ -330,6 +333,26 @@ in
       default = null;
       example = "eDP-1";
       description = "The built-in panel's connector: Hyprland turns it on while no other monitor is on and off while one is, live as monitors come and go. Its entry in `monitors` gives its mode; the bar shows every workspace on it. null: no built-in panel.";
+    };
+
+    power = {
+      enable = lib.mkEnableOption "the power panel (Super+P) and the bar's battery item, through the `desk-power` helper (UPower and power-profiles over D-Bus)";
+      low = lib.mkOption {
+        type = lib.types.ints.between 0 100;
+        default = 20;
+        description = "Battery percent at or under which the battery shows low while on battery; UPower's warning level also counts.";
+      };
+      critical = lib.mkOption {
+        type = lib.types.ints.between 0 100;
+        default = 10;
+        description = "Battery percent at or under which the battery shows critical while on battery; UPower's warning level also counts.";
+      };
+      efficientRefresh = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = null;
+        example = 60;
+        description = "Refresh rate in Hz the helper gives `internalOutput` while the power-saver profile runs on battery; null leaves the rate alone.";
+      };
     };
 
     gaming = lib.mkEnableOption "the gaming binds (Steam, game mode) and the games window rule";
@@ -530,6 +553,10 @@ in
           cfg.internalOutput != null
           -> lib.any (m: m.output == cfg.internalOutput && !m.disabled) cfg.monitors;
         message = "custom.desk.internalOutput needs an entry in custom.desk.monitors with that output, not disabled.";
+      }
+      {
+        assertion = cfg.power.efficientRefresh != null -> cfg.internalOutput != null;
+        message = "custom.desk.power.efficientRefresh needs custom.desk.internalOutput.";
       }
     ]
     ++ (

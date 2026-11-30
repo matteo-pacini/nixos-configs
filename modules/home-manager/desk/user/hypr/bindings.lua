@@ -136,6 +136,9 @@ end
 if panels.system then
     bind("Session", "SUPER + Y", "System", hl.dsp.exec_cmd("qs ipc call system toggle"))
 end
+if host.power then
+    bind("Session", "SUPER + P", "Power", hl.dsp.exec_cmd("qs ipc call power toggle"))
+end
 bind("Session", "SUPER + B", "Bluetooth", hl.dsp.exec_cmd("qs ipc call bluetooth toggle"))
 if panels.office then
     bind("Session", "SUPER + O", "Office", hl.dsp.exec_cmd("qs ipc call office toggle"))

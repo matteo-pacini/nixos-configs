@@ -14,6 +14,7 @@ import qs.common
 import qs.fleet
 import qs.network
 import qs.office
+import qs.power
 import qs.system
 import qs.tailscale
 import qs.tokens
@@ -22,6 +23,7 @@ import qs.weather
 import "common/workspaces.js" as Workspaces
 import "fleet/fleet.js" as FleetView
 import "office/office.js" as OfficeView
+import "power/power.js" as PowerView
 import "tailscale/tailscale.js" as TailscaleView
 import "network/wifi.js" as WifiView
 import "system/profile.js" as SystemProfile
@@ -125,6 +127,11 @@ Scope {
 
     readonly property bool bluetoothOn: BluetoothShared.on
     readonly property bool bluetoothConnected: bluetoothOn && BluetoothShared.devices.some(d => d.connected)
+
+    // power.js's tone names.
+    function powerTone(name: string): color {
+        return name === "dim" ? Theme.comment : name === "soft" ? root.soft : name === "orange" ? Theme.orange : name === "red" ? Theme.red : name === "green" ? Theme.green : name === "cyan" ? Theme.cyan : Theme.foreground;
+    }
 
     // A hover highlight behind a clickable item.
     component Hover: Rectangle {
@@ -825,6 +832,78 @@ Scope {
                         Temperatures {
                             item: system
                             shown: SystemPanel.hoverScreen === bar.modelData.name && SystemPanel.screen === ""
+                        }
+                    }
+
+                    // The drawn battery with the charge limit's tick, the
+                    // percent, and the time left while on battery.
+                    Item {
+                        id: power
+
+                        readonly property bool panelOpen: PowerShared.screen === bar.modelData.name
+                        readonly property var shown: PowerView.bar(PowerShared.st, PowerShared.limits)
+
+                        visible: Host.power !== null
+                        width: powerRow.implicitWidth
+                        height: parent.height
+
+                        Component.onCompleted: Dropdowns.anchor("power", bar.modelData.name, power, bar)
+
+                        Hover {
+                            hovered: powerArea.containsMouse
+                        }
+
+                        Rectangle {
+                            visible: power.panelOpen
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 3
+                            width: 14
+                            height: 2
+                            radius: 1
+                            color: Theme.purple
+                        }
+
+                        Row {
+                            id: powerRow
+
+                            height: parent.height
+                            spacing: 6
+
+                            Battery {
+                                anchors.verticalCenter: parent.verticalCenter
+                                fill: power.shown.fill
+                                fillColor: root.powerTone(power.shown.fillTone)
+                                tick: power.shown.tick
+                                tickDashed: power.shown.tickDashed
+                                bolt: power.shown.bolt
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: power.shown.text
+                                color: power.panelOpen && power.shown.textTone === "fg" ? Theme.purple : root.powerTone(power.shown.textTone)
+                                font.family: Theme.fontMono
+                                font.pixelSize: root.fontSize
+                            }
+
+                            Text {
+                                visible: power.shown.time !== ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                leftPadding: 4
+                                text: power.shown.time
+                                color: root.powerTone(power.shown.timeTone)
+                                font.family: Theme.fontMono
+                                font.pixelSize: 12
+                            }
+                        }
+
+                        MouseArea {
+                            id: powerArea
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: PowerShared.toggleRequested(bar.modelData.name)
                         }
                     }
 

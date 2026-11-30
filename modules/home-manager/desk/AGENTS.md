@@ -17,7 +17,7 @@ by greetd (automatic login once per boot, tuigreet after a logout), with a
 desktop shell written in
 QML for Quickshell 0.3.2: bar, launcher, notifications, OSD, cheat sheet,
 session menu, polkit dialog, network, audio, calendar, system, Bluetooth,
-office, fleet, Tailscale, token and weather panels, tray menus, and a lock
+office, fleet, Tailscale, token, weather and power panels, tray menus, and a lock
 screen.
 
 - **Nix** (`modules/nixos/desk.nix` for the system, with BrightFalls'
@@ -363,7 +363,7 @@ Each was learned the hard way or is one mistake away.
 - **No truncation of information.** Only a name may elide; everything else
   wraps.
 - **Anatomy of a drop-down panel** (network, audio, calendar, system,
-  Bluetooth, office, fleet, tailscale, tokens, weather): a root component, one line in `shell.qml`; a small singleton
+  Bluetooth, office, fleet, tailscale, tokens, weather, power): a root component, one line in `shell.qml`; a small singleton
   shared with the bar for placement and open state; an IPC target with
   `toggle`; a bind through `bind()`; footer key hints; Overlay layer,
   exclusive keyboard, namespace `desk-<name>`, card under its bar item
@@ -589,7 +589,7 @@ per file:
 | `Osd.qml` | The pill |
 | `Cheatsheet.qml` | Keybinding sheet from `hyprctl -j binds` |
 | `SessionMenu.qml`, `Polkit.qml` | Centred modals |
-| `Network.qml`, `Audio.qml`, `Calendar.qml`, `System.qml`, `BluetoothPanel.qml`, `Office.qml`, `Fleet.qml`, `Tailscale.qml`, `Tokens.qml`, `Weather.qml` | The ten drop-down panels (each the biggest file of its feature) |
+| `Network.qml`, `Audio.qml`, `Calendar.qml`, `System.qml`, `BluetoothPanel.qml`, `Office.qml`, `Fleet.qml`, `Tailscale.qml`, `Tokens.qml`, `Weather.qml`, `Power.qml` | The eleven drop-down panels (each the biggest file of its feature) |
 | `CalendarFull.qml` | The calendar's big view: a centred card 80 % of the monitor, blurred behind (layer rule in `hypr/rules.lua`), in `Dropdowns` as `calendarfull`, no bar item |
 | `Lockscreen.qml`, `LockState.qml` | The shell's side of the lock: IPC `lockscreen`, hold, sleep inhibitor; the launch command and `held` state |
 | `lock.qml` | The lock process itself (a separate Quickshell config) |
@@ -611,6 +611,7 @@ Directories (`import qs.<dir>`):
 | `tailscale/` | `TailscaleShared.qml` (shared singleton: `screen`, `toggleRequested`, the light and full `tailscale status` calls, the watchdog, `answer`, the mesh-host file), `tailscale.js` (all Tailscale decisions: a status call's result sorted into a state, the lines over it, the well, groups, rows, chips, second lines, details, copy choices, ssh allowed or why not, key to action, navigation by peer ID, footer hints, bar look, last-seen, expiry and byte wording; node-tested) |
 | `tokens/` | `TokensShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-tokens` only while the panel is open and restarts it, the panel state `st`, `key()`, the limits file and its directory watch, the minute tick, `limits`, `said`), `tokens.js` (all token-panel decisions: applying the helper's answers and events and which of them reset the restart back-off, re-asks, every page's view and texts, key to action, footer hints, the limits file's reading, its "as of" times and the line after R, the bar look, the hand-set `PLAN`; node-tested) |
 | `weather/` | `WeatherShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-weather` always and restarts it, `st`, the open panel's `ui`, `key()`, `send()`, radar off on every close, the minute tick, the coast file), `weather.js` (all weather decisions: applying helper events, which reset the back-off, the forecast and radar pages' views, the bar view, keys, the footer, the errors; node-tested), `paths.js` (the drawings' geometry: art paths, scene layout, rain groups, the radar's projection; node-tested), the drawings `ConditionArt.qml`, `SkyScene.qml`, `HoursStrip.qml`, `RadarMap.qml`, `SensorRow.qml` (the outdoor sensor's battery and link row) (with `ArtSun.qml`, `ArtMoon.qml`, `ArtCloud.qml`, `WarnTriangle.qml`, `SectionLine.qml`), `Tints.qml` (singleton: the art-only tints), `Preview.qml` (every drawing with fixed inputs, for a temporary window; not loaded) |
+| `power/` | `PowerShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-power` on a host with `custom.desk.power` and restarts it, `st`, `limits`, `key()`, `send()`), `power.js` (all power decisions: applying the helper's lines, what the battery is doing, low and critical, the bar look, the panel's view, the picker, the charge button, keys, the footer; node-tested), `Battery.qml` (the drawn battery with its limit tick and bolt, for the bar and the panel) |
 | `tray/` | `TrayMenu.qml` (root component: a tray icon's right-click menu over DBusMenu with `QsMenuOpener`, `tray` in `Dropdowns`; no IPC, no bind, no footer), `TrayShared.qml` (shared singleton: `screen`, `openRequested(item, screen)`), `menu.js` (header name, entry marks; node-tested) |
 | `lock/` | `LockFace.qml`, one monitor's lock face; used only by `lock.qml` |
 
@@ -629,7 +630,8 @@ Names to know: the singleton each panel shares with the bar is
 runs the helper, so the bar has the light and the watts while the panel is
 closed), `fleet/FleetShared.qml` (which also runs the helper, so the bar has
 its count), `tailscale/TailscaleShared.qml`, `tokens/TokensShared.qml`
-(which also holds the limits reading the bar shows), `weather/WeatherShared.qml`
+(which also holds the limits reading the bar shows), `power/PowerShared.qml`
+(which also runs the helper, so the bar has the battery), `weather/WeatherShared.qml`
 (which also runs the helper, so the bar has the temperature) and, for the tray menu,
 `tray/TrayShared.qml`. `*Panel` and `*Shared` are the same role under two
 names; a new one is `*Shared`. "Panel" does not mean placement only:
@@ -820,6 +822,13 @@ From the token panel's deploy, done or not by now, no report says:
   the polkit field cleared on hide; Office's release only after its own
   press; `R refresh counts`; the bar's weekly figure from the new limits
   writer, which is not live until the switch.
+- Power panel and battery item (NightSprings-NixOS only, `custom.desk.power`):
+  built and checked only (`power-panel` under node with hand-written helper
+  lines, `quickshell-lint`, `hypr-config` with the gated Super+P,
+  `host-files`); never loaded, seen or keyed, in the nest or live. Every
+  real state (the hold at the limit, a top-up and its revert, low and
+  critical on a real drain, the AC switch greying the picker) waits on the
+  hardware.
 - Weather panel: seen for real only `The weather helper is not installed
   (desk-weather is not on PATH).` with the bar's dimmed `–°`, the helper's
   back-off, and Super+H bound. Simulated, in a no-focus preview with
@@ -872,9 +881,9 @@ change what the user sees need the user's look first):
      so they need splitting into parse and apply first.
 2. **Shared drop-down window, row selection, bar open mark** (3 to 4 h):
    the `PanelWindow` shell (layer, focus, click-off, key forwarding) is
-   copied in eleven files, the ten panels and `tray/TrayMenu.qml`, with four
+   copied in twelve files, the eleven panels and `tray/TrayMenu.qml`, with four
    different key-forwarding signatures; Network, Audio and Bluetooth have
-   identical selection code; `Bar.qml` draws the 14×2 open mark ten times.
+   identical selection code; `Bar.qml` draws the 14×2 open mark eleven times.
 3. **Small ones** (minutes each): `#191a21` (text on purple) is hard-coded
    in `Polkit.qml:303` and `BluetoothPanel.qml:1021`; `lock/LockFace.qml`
    copies the "soft" formula (leave it until the lock can be re-tested);

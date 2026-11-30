@@ -7,6 +7,11 @@
     "system": true,
     "weather": true
   },
+  "power": {
+    "critical": 10,
+    "efficientRefresh": 60,
+    "low": 20
+  },
   "system": {
     "ac": "macsmc-ac",
     "bar": [

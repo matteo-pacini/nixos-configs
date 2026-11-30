@@ -31,7 +31,7 @@ ShellRoot {
 
     // shell.qml's components, in its order; the nest-commands check holds
     // this list to it.
-    readonly property list<string> all: ["Launcher", "Bar", "Notifications", "Osd", "Cheatsheet", "SessionMenu", "Polkit", "Network", "Audio", "Calendar", "CalendarFull", "System", "BluetoothPanel", "Office", "Fleet", "Tailscale", "Tokens", "Weather", "TrayMenu", "Reminders", "Lockscreen"]
+    readonly property list<string> all: ["Launcher", "Bar", "Notifications", "Osd", "Cheatsheet", "SessionMenu", "Polkit", "Network", "Audio", "Calendar", "CalendarFull", "System", "Power", "BluetoothPanel", "Office", "Fleet", "Tailscale", "Tokens", "Weather", "TrayMenu", "Reminders", "Lockscreen"]
     // All but System, which reads the machine's own sensors (sysfs and
     // procfs, absolute paths); the bar still reads its temperatures.
     readonly property list<string> safe: all.filter(n => n !== "System")
@@ -137,6 +137,10 @@ ShellRoot {
     LazyLoader {
         active: root.want("System")
         System {}
+    }
+    LazyLoader {
+        active: root.want("Power")
+        Power {}
     }
     LazyLoader {
         active: root.want("BluetoothPanel")

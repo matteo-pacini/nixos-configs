@@ -52,6 +52,10 @@ ShellRoot {
         active: Host.shows("System")
         System {}
     }
+    LazyLoader {
+        active: Host.shows("Power")
+        Power {}
+    }
     BluetoothPanel {}
     LazyLoader {
         active: Host.shows("Office")

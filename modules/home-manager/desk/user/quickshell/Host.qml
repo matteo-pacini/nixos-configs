@@ -27,6 +27,9 @@ Singleton {
     // The hardware the system panel reads (custom.desk.system; read by
     // system/profile.js): {} without one, which reads only /proc.
     readonly property var system: file.system ?? ({})
+    // The power panel and battery item (custom.desk.power): { low, critical,
+    // efficientRefresh }, or null on a host without them.
+    readonly property var power: file.power ?? null
 
     // shell.qml's components that belong to an optional panel.
     readonly property var componentPanels: ({
@@ -41,6 +44,8 @@ Singleton {
 
     // Whether shell.qml's component `name` runs on this host.
     function shows(name: string): bool {
+        if (name === "Power")
+            return power !== null;
         const panel = componentPanels[name];
         return panel === undefined || panels[panel] === true;
     }
