@@ -117,13 +117,16 @@ in
   systemd.services.aurora-power-budget.serviceConfig.ExecCondition =
     "${pkgs.gnugrep}/bin/grep -qx 0 /sys/class/power_supply/macsmc-ac/online";
 
-  # Runs while macsmc-ac is online (the udev rules above). The block inhibitor
+  # Runs while macsmc-ac is online (the udev rules above). multi-user.target
+  # wants it too, so a switch that adds it starts it on AC. The block inhibitor
   # makes logind ignore the lid and refuse sleep; root can still override it.
   # idle is left out: hypridle reads a logind idle block as "inhibit every
   # listener".
   systemd.services.power-ac = {
     description = "On AC, the Mac is a desktop";
+    wantedBy = [ "multi-user.target" ];
     serviceConfig = {
+      ExecCondition = "${pkgs.gnugrep}/bin/grep -qx 1 /sys/class/power_supply/macsmc-ac/online";
       ExecStartPre = "${config.systemd.package}/bin/systemctl --no-block stop aurora-power-budget.service";
       ExecStart = "${config.systemd.package}/bin/systemd-inhibit --what=handle-lid-switch:sleep --mode=block --who=power-ac '--why=On AC, the Mac is a desktop' ${pkgs.coreutils}/bin/sleep infinity";
       # "-": during shutdown the start is refused.
