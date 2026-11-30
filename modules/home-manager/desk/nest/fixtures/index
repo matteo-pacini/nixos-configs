@@ -97,6 +97,19 @@ calendar none place no export
 cheatsheet host the session's binds, captured
 cheatsheet nest the nest's own binds
 
+power 01-battery on battery, Balanced, time known
+power 01b-estimating on battery, time not known yet
+power 02-low low, Efficient
+power 03-critical critical, Efficient
+power 04-charging charging below the limit
+power 05-limited on AC, held at the limit
+power 06-topping-up charging past the limit to 100
+power 07-full full, the limit back on
+power 08-ac-desktop on AC, desktop mode, Performance kept for the battery
+power 09-no-battery UPower lists no battery
+power 10-helper-missing desk-power exits 127 at every start
+power 11-call-refused every command refused, as polkit would
+
 lock idle
 lock sleep logind says the machine is about to sleep
 

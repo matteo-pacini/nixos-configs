@@ -18,7 +18,7 @@ fs.mkdirSync(path.join(state, "control"), { recursive: true });
 const env = Object.assign({}, process.env, { NEST_STATE: state });
 const lib = n => require(path.join(qs, n));
 const W = lib("weather/weather.js"), O = lib("office/office.js"), F = lib("fleet/fleet.js");
-const T = lib("tokens/tokens.js"), S = lib("tailscale/tailscale.js");
+const T = lib("tokens/tokens.js"), S = lib("tailscale/tailscale.js"), P = lib("power/power.js");
 const control = (p, v) => fs.writeFileSync(path.join(state, "control", p), v + "\n");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const logText = () => fs.existsSync(path.join(state, "fakes.log")) ? fs.readFileSync(path.join(state, "fakes.log"), "utf8") : "";
@@ -261,10 +261,81 @@ const names = p => (index[p] || []).map(e => e.name);
     const sysCall = run("gdbus", ["call", "--system", "--dest", "org.freedesktop.login1"]);
     check("gdbus --system call fails", sysCall.status === 1);
 
-    // ---- stubs: log the call, print nothing, write nothing ------------------
+    // ---- power ---------------------------------------------------------------
+    // Every key of desk-power's snapshot (desk-power.py's docstring).
+    const powerKeys = ["ok", "error", "onBattery", "percent", "state", "timeToEmpty", "timeToFull", "warningLevel",
+        "thresholdSupported", "limited", "endThreshold", "startThreshold", "cycles", "capacity", "profile",
+        "profiles"].sort().join(" ");
+    const powerFiles = fs.readdirSync(path.join(tests, "power-panel/fixtures")).filter(f => f.endsWith(".jsonl")).map(f => f.slice(0, -6));
+    check("index lists every power-panel fixture, and 10-helper-missing, and only those",
+          JSON.stringify([...powerFiles, "10-helper-missing"].sort()) === JSON.stringify([...names("power")].sort()));
+    for (const n of names("power")) {
+        control("power", n);
+        const p = run("desk-power", ["--efficient-refresh", "60", "--internal", "eDP-1"]);
+        if (n === "10-helper-missing") {
+            check(`desk-power ${n}: exit 127, nothing printed`, p.status === 127 && p.stdout === "");
+            continue;
+        }
+        const out = lines(p.stdout).map(l => JSON.parse(l));
+        let st = P.initial(), err = "";
+        try {
+            for (const ev of out)
+                st = P.apply(st, ev);
+            P.view(st, { low: 20, critical: 10 });
+        } catch (e) {
+            err = e.message;
+        }
+        const snap = out.find(ev => !("event" in ev));
+        check(`desk-power ${n}: a snapshot, every key when ok, read by power.js`,
+              snap !== undefined && (snap.ok === false || Object.keys(snap).sort().join(" ") === powerKeys) && !err,
+              err || p.stdout);
+    }
+    // desk-power takes plain lines, not JSON.
+    const powerSession = async cmds => {
+        const p = spawn("desk-power", [], { env });
+        let out = "";
+        p.stdout.on("data", d => out += d);
+        await sleep(300);
+        for (const c of cmds)
+            p.stdin.write(c + "\n");
+        await sleep(300);
+        p.stdin.end();
+        await new Promise(r => p.on("close", r));
+        return lines(out).map(l => JSON.parse(l));
+    };
+    control("power", "05-limited");
+    const powerSaid = await powerSession(["topup on", "profile power-saver", "topup off", "dance"]);
+    check("desk-power: topup on, a profile, topup off, each a snapshot; an unknown command an error",
+          powerSaid.length === 5 && powerSaid[1].limited === false && powerSaid[1].state === "charging" &&
+          powerSaid[2].profile === "power-saver" && powerSaid[3].limited === true &&
+          powerSaid[4].event === "error" && powerSaid[4].cmd === "dance", JSON.stringify(powerSaid));
+    control("power", "11-call-refused");
+    const powerRefused = await powerSession(["profile balanced"]);
+    check("desk-power 11-call-refused: a command refused with a D-Bus error",
+          powerRefused.length === 3 && powerRefused[2].event === "error" && powerRefused[2].cmd === "profile balanced" &&
+          /AccessDenied/.test(powerRefused[2].message), JSON.stringify(powerRefused));
+    control("power", "01-battery");
+    // The switch only after the first line: the fake reads its control file
+    // once at start and then every 0.5 s.
+    const powerSwitched = await (async () => {
+        const p = spawn("desk-power", [], { env });
+        let out = "";
+        p.stdout.on("data", d => out += d);
+        for (let i = 0; i < 100 && !out; i++)
+            await sleep(50);
+        control("power", "03-critical");
+        await sleep(1500);
+        p.stdin.end();
+        await new Promise(r => p.on("close", r));
+        return lines(out);
+    })();
+    const critical = fs.readFileSync(path.join(tests, "power-panel/fixtures/03-critical.jsonl"), "utf8").trim();
+    check("desk-power switches fixture while running",
+          powerSwitched.length === 2 && powerSwitched[1] === critical, powerSwitched.join("\n"));
+    control("power", "01-battery");
     const listing = dir => fs.readdirSync(dir).sort().join(" ");
     const stubs = lines(own.stdout).filter(n => !["desk-weather", "desk-mqtt", "desk-fleet", "desk-tokens", "tailscale",
-        "nmcli", "ip", "desk-bt-agent", "gdbus", "hyprctl", "nest-place", "nest-notify"].includes(n));
+        "nmcli", "ip", "desk-bt-agent", "desk-power", "gdbus", "hyprctl", "nest-place", "nest-notify"].includes(n));
     // name: [args, exit, stdout]
     const special = {
         systemctl: [["--user", "is-active", "calendar-sync.service"], 3, "inactive\n"],

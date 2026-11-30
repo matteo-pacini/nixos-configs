@@ -388,6 +388,59 @@ def desk_bt_agent():
     emit({"event": "exit"})
 
 
+# ---- power (desk-power) -----------------------------------------------------
+
+# Replays tests/power-panel/fixtures/<name>.jsonl; 10-helper-missing has no
+# file and exits as a missing command would; under 11-call-refused every
+# command is refused, as UPower and tuned-ppd refuse a caller polkit turns
+# away.
+POWER_MISSING = "10-helper-missing"
+POWER_REFUSED = "11-call-refused"
+
+
+def desk_power():
+    state = {}
+
+    def load(name):
+        if name == POWER_MISSING:
+            print(f"{NAME}: not installed (desk-nest fixture {name})", file=sys.stderr)
+            os._exit(127)
+        state["name"] = name
+        for line in read_lines(f"{TESTS}/power-panel/fixtures/{name}.jsonl"):
+            ev = json.loads(line)
+            if "event" not in ev:
+                state["snap"] = ev
+            emit(line)
+
+    load(control("power"))
+    watch("power", load)
+
+    def handle(line):
+        words = line.split()
+        snap = dict(state["snap"])
+        if state["name"] == POWER_REFUSED:
+            emit({"event": "error", "cmd": line,
+                  "message": "org.freedesktop.DBus.Error.AccessDenied: desk-nest: refused (fixture)"})
+            return
+        if not snap.get("ok"):
+            emit({"event": "error", "cmd": line, "message": snap.get("error") or "no battery"})
+            return
+        if len(words) == 2 and words[0] == "profile" and words[1] in snap["profiles"]:
+            snap["profile"] = words[1]
+        elif words == ["topup", "on"]:
+            snap["limited"] = False
+            if not snap["onBattery"] and snap["percent"] < 100:
+                snap["state"] = "charging"
+        elif words == ["topup", "off"]:
+            snap["limited"] = True
+        else:
+            emit({"event": "error", "cmd": line, "message": "unknown command"})
+            return
+        state["snap"] = snap
+        emit(snap)
+    stdin_lines(handle)
+
+
 # ---- wrappers ---------------------------------------------------------------
 
 SLEEP_LINE = "/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (%s,)"
@@ -541,7 +594,7 @@ def nest_notify():
 FAKES = {
     "desk-weather": desk_weather, "desk-mqtt": desk_mqtt, "desk-fleet": desk_fleet,
     "desk-tokens": desk_tokens, "tailscale": tailscale, "nmcli": nmcli, "ip": ip,
-    "desk-bt-agent": desk_bt_agent, "gdbus": gdbus, "hyprctl": hyprctl,
+    "desk-bt-agent": desk_bt_agent, "desk-power": desk_power, "gdbus": gdbus, "hyprctl": hyprctl,
     "systemctl": systemctl, "systemd-run": systemd_run, "systemd-inhibit": systemd_inhibit,
     "cfspeedtest": speed, "speedtest": speed, "pw-dump": pw_dump,
     "nest-place": nest_place, "nest-notify": nest_notify,
