@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for audio-output-cycle
-# (hosts/BrightFalls/users/matteo/audio-output-cycle.nix, Super+Shift+O)
+# (modules/nixos/desk-audio/audio-output-cycle.nix, Super+Shift+O)
 # built against fake pw-dump, wpctl and notify-send. The fakes read $FAKE:
 # `sinks` holds "<id> <node.name> <description>" lines (the Audio/Sink nodes
 # pw-dump lists), `default` the default sink's node.name; wpctl set-default

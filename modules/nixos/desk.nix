@@ -94,20 +94,24 @@ let
       builtins.match (lib.removePrefix "~" pattern) name != null
     else
       pattern == name;
+  matchesNode = name: r: lib.any (m: m ? "node.name" && matchesName name m."node.name") r.matches;
   # The update-props WirePlumber gives the node called `name`.
   propsFor =
     name:
     lib.foldl' (acc: r: acc // (r.actions."update-props" or { })) { } (
-      lib.filter (r: lib.any (m: m ? "node.name" && matchesName name m."node.name") r.matches) alsaRules
+      lib.filter (matchesNode name) alsaRules
     );
+  # Files whose rules set `key` on the node called `name`.
   wpFile =
-    key:
+    name: key:
     definedIn options.services.pipewire.wireplumber.extraConfig (
       v:
       lib.any (
         c:
         lib.isAttrs c
-        && lib.any (r: r.actions."update-props" or { } ? ${key}) (c."monitor.alsa.rules" or [ ])
+        && lib.any (r: matchesNode name r && r.actions."update-props" or { } ? ${key}) (
+          c."monitor.alsa.rules" or [ ]
+        )
       ) (lib.attrValues v)
     );
   # 44100 -> "44.1", 96000 -> "96".
@@ -142,7 +146,7 @@ let
     ++ lib.optional (lib.hasPrefix "S24" (dacProps."audio.format" or "")) {
       id = "format";
       label = "${cfg.audio.output.label} opened as 24 bit";
-      file = wpFile "audio.format";
+      file = wpFile cfg.audio.output.node "audio.format";
     }
     # resample.quality in pipewire.conf reaches the daemon's own nodes, not
     # the streams of clients, which resample with their client.conf's.
@@ -157,7 +161,7 @@ let
     ++ lib.optional ((micProps."priority.session" or 0) >= 3000) {
       id = "input";
       label = "${cfg.audio.input.label} ranked first among inputs";
-      file = wpFile "priority.session";
+      file = wpFile cfg.audio.input.node "priority.session";
     };
 
   # The system panel's Nix-set values
@@ -190,6 +194,8 @@ let
       };
 in
 {
+  imports = [ ./desk-audio ];
+
   options.custom.desk =
     let
       device =

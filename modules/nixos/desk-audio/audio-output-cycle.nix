@@ -6,8 +6,9 @@
   libnotify,
 }:
 # Sets the next Modi 2 sink (stereo, then the surround sinks from
-# hosts/BrightFalls/audio/surround.nix) as the default output and shows a
-# notification naming it.
+# surround.nix, where custom.desk.audio.dock.surround creates them) as the
+# default output and shows a notification naming it. Absent sinks are
+# skipped; without the Modi it only says so and leaves the default alone.
 writeShellApplication {
   name = "audio-output-cycle";
   runtimeInputs = [

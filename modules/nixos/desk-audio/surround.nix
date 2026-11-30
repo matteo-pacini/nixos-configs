@@ -1,5 +1,6 @@
-{ lib, ... }:
+{ config, lib, ... }:
 let
+  cfg = config.custom.desk.audio.dock;
   headphones = "alsa_output.usb-Schiit_Audio_USB_Modi_Device-00.analog-stereo";
 
   channels = [
@@ -138,18 +139,20 @@ let
     };
 in
 {
-  services.pipewire.extraConfig.pipewire."40-virtual-surround" = {
-    "context.modules" = map mkSink [
-      {
-        id = "atmos";
-        label = "Atmos";
-        hrir = ./hrir-atmos.wav;
-      }
-      {
-        id = "dtshx";
-        label = "DTS Headphone:X";
-        hrir = ./hrir-dtshx.wav;
-      }
-    ];
+  config.services.pipewire.extraConfig.pipewire = lib.mkIf (cfg.enable && cfg.surround) {
+    "40-virtual-surround" = {
+      "context.modules" = map mkSink [
+        {
+          id = "atmos";
+          label = "Atmos";
+          hrir = ./hrir-atmos.wav;
+        }
+        {
+          id = "dtshx";
+          label = "DTS Headphone:X";
+          hrir = ./hrir-dtshx.wav;
+        }
+      ];
+    };
   };
 }

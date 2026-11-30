@@ -402,9 +402,7 @@ in
         # reminders, and the lock screen's watch for sleep (quickshell/Lockscreen.qml).
         glib.bin
       ]
-      ++ lib.optional cfg.panels.audio (
-        callPackage ../../../hosts/BrightFalls/users/matteo/audio-output-cycle.nix { }
-      )
+      ++ lib.optional cfg.panels.audio (callPackage ../../nixos/desk-audio/audio-output-cycle.nix { })
       ++ [ (callPackage ./bt-agent.nix { }) ]
       ++ lib.optional cfg.panels.office (
         callPackage ./desk-mqtt.nix { configFile = secretPath cfg.secrets.officeMqtt; }
