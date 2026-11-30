@@ -1,4 +1,5 @@
 {
+  "backlight": "apple-panel-bl",
   "internalOutput": "eDP-1",
   "panels": {
     "audio": true,

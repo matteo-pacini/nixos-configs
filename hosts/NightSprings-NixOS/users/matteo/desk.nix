@@ -7,6 +7,8 @@
     # The built-in panel is on only while neither external is (KVM switched
     # away, dock unplugged); its workspaces are then all ten.
     internalOutput = "eDP-1";
+    # The DCP-driven panel backlight, F1 and F2 on the built-in keyboard.
+    backlight = "apple-panel-bl";
 
     # Externals by description: connector numbers depend on port and boot
     # order.
