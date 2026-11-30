@@ -72,7 +72,7 @@ SoM, and update with the flake.
 ## Theme
 
 The player chrome uses Dracula, with the palette of the BrightFalls desktop
-(`hosts/BrightFalls/users/matteo/hyprland/user/quickshell/Theme.qml`) and
+(`modules/home-manager/desk/user/quickshell/Theme.qml`) and
 purple as the accent:
 
 - `config.nix`: OSD font (Fira Sans, shipped into `~~/fonts` by `scripts.nix`

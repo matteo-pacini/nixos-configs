@@ -20,8 +20,9 @@ session menu, polkit dialog, network, audio, calendar, system, Bluetooth,
 office, fleet, Tailscale, token and weather panels, tray menus, and a lock
 screen.
 
-- **Nix** (`hosts/BrightFalls/desktop-hyprland.nix` for the system,
-  `default.nix` here for the user) pins the packages, declares services,
+- **Nix** (`modules/nixos/desk.nix` for the system, with BrightFalls'
+  hardware settings in `hosts/BrightFalls/desktop-hyprland.nix`;
+  `default.nix` here for the user; both behind `custom.desk.enable`) pins the packages, declares services,
   secrets, PAM, and generates read-only data the shell shows. The
   wallpapers (`assets/wallpapers/` at the repo root) come from Nix too.
 - **The config files** are `user/` here, linked read-only into `~/.config`
@@ -349,7 +350,7 @@ Each was learned the hard way or is one mistake away.
   doesn't pretend.
 - **Values fixed by Nix** are shown greyed with a `nix` tag and the file
   that sets them, from `~/.local/share/desk/<area>/locked.json` generated in
-  `desktop-hyprland.nix` (a row exists only while its setting has the value
+  `modules/nixos/desk.nix` (a row exists only while its setting has the value
   it states; `file` from the option's definitions). Never hard-code them in
   QML.
 - **No truncation of information.** Only a name may elide; everything else
@@ -509,8 +510,9 @@ not.
 
 | Path | What |
 |------|------|
-| `../../../desktop-hyprland.nix` | System side: Hyprland with UWSM and the hidden plain entry, udev GPU links, logind keys, `desk-lock` PAM service, Fira Sans, and every generated `locked.json` |
-| `default.nix` | User side: the two layers, the shell's reload after a switch (`deskReloadShell`), the `desk-unlock` and `desk-nest` packages, the commands binds and panels run, the `quickshell` and `hyprpaper` user services (the wallpaper's config), the Tailscale panel's mesh-host file (`~/.local/share/desk/tailscale/hosts.json`, from `lib/ssh-mesh.nix` and `lib/host-kinds.nix`), imports `calendar.nix` |
+| `../../nixos/desk.nix` | System side, the NixOS `custom.desk.enable`: Hyprland with UWSM and the hidden plain entry, greetd and tuigreet, gnome-keyring and gcr-ssh-agent, gvfs, udisks2, upower, sushi, the portal config, the apps and thumbnailers, `desk-lock` PAM service, Fira Sans and Adwaita fonts, and every generated `locked.json` |
+| `../../../hosts/BrightFalls/desktop-hyprland.nix` | BrightFalls' hardware for the session: udev GPU links, logind keys; enables the system side |
+| `default.nix` | User side, the Home Manager `custom.desk.enable` (set in `hosts/BrightFalls/users/matteo/default.nix`): the two layers, the shell's reload after a switch (`deskReloadShell`), the `desk-unlock` and `desk-nest` packages, the commands binds and panels run, the `quickshell` and `hyprpaper` user services (the wallpaper's config), the Tailscale panel's mesh-host file (`~/.local/share/desk/tailscale/hosts.json`, from `lib/ssh-mesh.nix` and `lib/host-kinds.nix`), imports `calendar.nix` |
 | `calendar.nix` | `pimsync.conf`, `source.json`, `calendar-sync.service` and `.timer` |
 | `calendar-export.nix`, `calendar-export.py` | The export step (khal, time-zone fix, alarms) and its khal config; shared with the check |
 | `bt-agent.nix`, `bt-agent.py` | `desk-bt-agent`, the BlueZ pairing agent the shell runs (JSON lines on stdin/stdout); also reports each device's links, calls from PipeWire's telephony service on the session bus |
@@ -526,10 +528,10 @@ not.
 | `gen-emoji.py` | Generates `user/quickshell/launcher/emoji.txt` (not installed) |
 | `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-config-links.nix` (the config links and the reload hook, evaluated from the host's Home Manager configuration), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node), `display-layout/` (display-layout.sh against a fake hyprctl), `hypr/` (`run.sh verify`: the Lua through `Hyprland --verify-config`, the `hypr-config` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `desk-nest/` (desk-nest.sh against fakes), `nest-fakes/` (the nest's fakes through the panels' `.js` under node), `nest-commands/` (every command the shell starts against the fakes and `allowlist`), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, and `--dev`: `nest/dev.qml` at the root of a copy, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `allowlist`: accepted warnings with their causes) |
 | `defaults/hypr/` | Read-only layer: `rescue.lua` (terminal, reload, exit, restore-monitors binds), `theme.lua` |
-| `../../../display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `gaming.nix`) |
-| `../../../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, monitors matched by description (README, "Wallpaper") |
+| `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/users/matteo/gaming.nix`) |
+| `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, monitors matched by description (README, "Wallpaper") |
 | `user/desk/theme.json` | The palette |
-| `../../../audio/` | PipeWire and WirePlumber settings the audio panel reports, Bluetooth codecs |
+| `../../../hosts/BrightFalls/audio/` | PipeWire and WirePlumber settings the audio panel reports, Bluetooth codecs |
 
 **Hyprland** (`user/hypr/`): `hyprland.lua` (entry, requires the rest, then
 `rescue.lua`), `monitors.lua` (outputs, workspace rules), `input.lua`,
@@ -608,7 +610,7 @@ singleton in its directory with `screen` and `toggleRequested(screen)`;
 `Dropdowns.centre(name, screen)`; in `Bar.qml`, the item with
 `Dropdowns.anchor(name, …)` and a click that emits `toggleRequested`; an
 `IpcHandler` with `toggle`; a bind in `bindings.lua`; `KeyHints` at the
-bottom; `LockedList` plus a generator in `desktop-hyprland.nix` if Nix fixes
+bottom; `LockedList` plus a generator in `modules/nixos/desk.nix` if Nix fixes
 anything it shows. The calendar panel, the shortest, is the model to copy;
 the rest of what changes with it is under "Practices", "Checklists".
 
@@ -907,8 +909,8 @@ are hand-built modals sharing a look by copy; `system/Sensors.qml` reads
 drop-downs at `Style.panelTop` (48).
 
 **GNOME removed** (2026-11-15). GDM became greetd, and what GNOME's module
-enabled implicitly is either declared (`desktop.nix`, `users/matteo/desktop.nix`,
-`printer.nix`) or gone: GNOME Shell and Settings, ibus, power-profiles-daemon,
+enabled implicitly is either declared (`modules/nixos/desk.nix`,
+`hosts/BrightFalls/users/matteo/desktop.nix`, `hosts/BrightFalls/printer.nix`) or gone: GNOME Shell and Settings, ibus, power-profiles-daemon,
 accounts-daemon, colord, EDS and Online Accounts, geoclue, at-spi. Proven
 only by build and eval until the first boot without GNOME, which has to show:
 the automatic login and tuigreet after a logout; the SSH agent; file dialogs, screen sharing and dark GTK apps through the portals;

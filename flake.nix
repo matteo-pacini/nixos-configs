@@ -91,6 +91,7 @@
           ./modules/nixos/nix-index.nix
           ./modules/nixos/ssh-mesh.nix
           ./modules/nixos/auto-deploy.nix
+          ./modules/nixos/desk.nix
         ];
       };
 
@@ -126,6 +127,7 @@
           ./modules/home-manager/phone-scrcpy.nix
           ./modules/home-manager/herdr
           ./modules/home-manager/hex.nix
+          ./modules/home-manager/desk
         ];
       };
 

@@ -201,7 +201,7 @@ window never writes, and the file is never deleted. Read-merge-write is not
 locked: two sessions writing at once can lose one update, until the loser's
 next status line. It is written inside and outside herdr terminals;
 every failure is silent. BrightFalls's Quickshell token panel and bar item read
-it (`hosts/BrightFalls/users/matteo/hyprland/`). With the option off, the
+it (`modules/home-manager/desk/`). With the option off, the
 statusLine command is `claude-statusline` as before.
 
 All Claude Code hooks are in one definition in `core.nix`:
