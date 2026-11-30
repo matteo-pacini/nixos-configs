@@ -40,7 +40,13 @@
 --   applies the rules at once;
 -- - an output whose rule is disabled stays listed, off; a rule applied at a
 --   frame turns a listed output off or on (MonitorRuleManager.cpp
---   ensureMonitorStatus), whichever output it is.
+--   ensureMonitorStatus), whichever output it is;
+-- - a monitor's description is read from its EDID when DRM connects it
+--   (aquamarine's SDRMConnector::connect) and kept while it stays connected;
+--   one connected with no EDID has none, and no `desc:` rule, monitor or
+--   workspace, matches it (Monitor.cpp matchesStaticSelector);
+-- - hl.monitor replaces the rule for the same output and appends it; the
+--   last rule that matches an output wins (MonitorRuleManager.cpp add, get).
 local internalLua = arg[1] .. "/internal.lua"
 local kvmLua = arg[1] .. "/kvm.lua"
 local hostLua = arg[2]
@@ -62,6 +68,7 @@ local DEFAULT = { ASUS = 1, Dell = 6 }
 -- The externals' descriptions, from host.lua's `kvm` selectors: the one
 -- starting with the model's name.
 local DESCRIPTION = {}
+local PANEL = "Apple Computer Inc Apple Panel 5abf510f"
 local KVM_STATE = (os.getenv("TMPDIR") or "/tmp") .. "/hypr-internal-kvm-away"
 
 local monitors -- connected outputs, in connection order: { name, description, enabled, active }
@@ -78,7 +85,7 @@ local panelRule -- the panel's whole rule: host.lua's, `disabled` from internal.
 local loadingHost -- host.lua's monitors() is running
 local calls -- every hl.monitor call, as "eDP-1 off" / "eDP-1 on"
 local pending -- an hl.monitor call not yet applied
-local externalOff -- an external's name -> true while its rule is disabled (kvm.lua)
+local rules -- the externals' rules set since the config ran (kvm.lua), in Hyprland's order: { output, disabled }
 local dark -- an external's name -> true: on in Hyprland, but DRM gives it no CRTC
 
 local function find(name)
@@ -96,6 +103,12 @@ local function isOn(name)
         end
     end
     return false
+end
+
+-- Whether `name` is connected with a description, which `desc:` rules match.
+local function named(name)
+    local m = find(name)
+    return m ~= nil and m.description ~= ""
 end
 
 local function ws(key)
@@ -151,7 +164,8 @@ end
 -- CState::createNumbered: on the monitor a rule binds it to, if that is on.
 local function create(key, monitor)
     local bound = boundTo(key)
-    workspaces[#workspaces + 1] = { key = key, monitor = (bound and isOn(bound)) and bound or monitor, windows = 0 }
+    workspaces[#workspaces + 1] =
+        { key = key, monitor = (bound and isOn(bound) and named(bound)) and bound or monitor, windows = 0 }
     return workspaces[#workspaces]
 end
 
@@ -183,7 +197,7 @@ local function move(w, target, replace, carryFocus)
         end
         if not nextKey then
             local id = 1
-            while ws(id) or (boundTo(id) and isOn(boundTo(id)) and boundTo(id) ~= old.name) do
+            while ws(id) or (boundTo(id) and isOn(boundTo(id)) and named(boundTo(id)) and boundTo(id) ~= old.name) do
                 id = id + 1
             end
             nextKey = create(id, old.name).key
@@ -226,10 +240,10 @@ local function lifecycleConnected(m)
     if m.active then
         return
     end
-    key = m.name ~= FALLBACK and DEFAULT[m.name] or nil
+    key = m.name ~= FALLBACK and named(m.name) and DEFAULT[m.name] or nil
     if not key then
         key = 1
-        while ws(key) or (boundTo(key) and boundTo(key) ~= m.name) do
+        while ws(key) or (boundTo(key) and not (boundTo(key) == m.name and named(m.name))) do
             key = key + 1
         end
     end
@@ -272,7 +286,7 @@ end
 local function ensureAssigned()
     for _, w in ipairs({ table.unpack(workspaces) }) do
         local bound = boundTo(w.key)
-        if bound and isOn(bound) and w.monitor ~= bound then
+        if bound and isOn(bound) and named(bound) and w.monitor ~= bound then
             move(w, bound, true, true)
         end
     end
@@ -353,7 +367,14 @@ local function ruleDisabled(name)
     if name == INTERNAL then
         return disabled
     end
-    return externalOff[name] == true
+    local m = find(name)
+    for i = #rules, 1, -1 do
+        local r = rules[i]
+        if r.output == name or (m.description ~= "" and r.output == "desc:" .. DESCRIPTION[name]) then
+            return r.disabled
+        end
+    end
+    return false
 end
 
 -- The next frame: deferred work, then the rules take effect, output by
@@ -435,10 +456,18 @@ hl = {
             for n, description in pairs(DESCRIPTION) do
                 if rule.output == "desc:" .. description then
                     name = n
+                elseif rule.output == n then
+                    name = n .. " by name"
                 end
             end
             assert(name, "a rule for another output: " .. tostring(rule.output))
-            externalOff[name] = rule.disabled
+            for i, r in ipairs(rules) do
+                if r.output == rule.output then
+                    table.remove(rules, i)
+                    break
+                end
+            end
+            rules[#rules + 1] = { output = rule.output, disabled = rule.disabled }
         end
         calls[#calls + 1] = name .. (rule.disabled and " off" or " on")
         pending = true
@@ -485,7 +514,7 @@ end
 -- internal.lua.
 local function load()
     handlers = {}
-    externalOff = {}
+    rules = {}
     loadingHost = true
     local host = dofile(hostLua)
     host.monitors()
@@ -507,23 +536,38 @@ end
 
 local steps = {}
 -- Hyprland starting: the config runs before any output exists.
-function steps.start()
+-- `away`: with the state file from an earlier session's away().
+function steps.start(away)
     monitors, enabled, workspaces, focus = {}, {}, {}, nil
     remembered, returns, later = {}, {}, {}
     fallbackOn, fallbackQueued = false, false
     calls, pending = {}, false
     dark = {}
     os.remove(KVM_STATE)
+    if away then
+        assert(io.open(KVM_STATE, "w")):close()
+    end
     load()
 end
 -- Outputs plugged in at the same moment (no frame between them).
-function steps.plug(...)
-    for _, name in ipairs({ ... }) do
-        table.insert(monitors, { name = name, description = DESCRIPTION[name], enabled = false })
+local function plug(names, description)
+    for _, name in ipairs(names) do
+        table.insert(monitors, { name = name, description = description(name), enabled = false })
         if not ruleDisabled(name) then
             connect(find(name))
         end
     end
+end
+function steps.plug(...)
+    plug({ ... }, function(name)
+        return name == INTERNAL and PANEL or DESCRIPTION[name]
+    end)
+end
+-- Externals DRM connects with no EDID: the KVM away, holding their hot-plug.
+function steps.plugBlind(...)
+    plug({ ... }, function()
+        return ""
+    end)
 end
 -- Outputs unplugged at the same moment: the KVM takes both at once.
 function steps.unplug(...)
@@ -634,6 +678,20 @@ local back = {
     { "eval", "desk_kvm.on()" },
     { "frame" },
 }
+
+-- A session started while the KVM is away, holding the externals' hot-plug:
+-- Hyprland adds the outputs present at its start in one go, the externals
+-- with no EDID; desk-kvm's `start` finds no hub and calls away().
+local startBlind = { { "start" }, { "plug", "eDP-1" }, { "plugBlind", "ASUS", "Dell" }, { "frame" } }
+local blindCalls =
+    { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "ASUS by name off", "Dell by name off", "eDP-1 on" }
+local function plus(list, ...)
+    local all = { table.unpack(list) }
+    for _, c in ipairs({ ... }) do
+        all[#all + 1] = c
+    end
+    return all
+end
 
 -- { name, steps, hl.monitor calls, monitors on, workspaces shown (optional) }
 local cases = {
@@ -981,6 +1039,65 @@ local cases = {
         "session start, both lit: nothing is turned off",
         seq(docked, back),
         { "eDP-1 on", "eDP-1 off", "ASUS on", "Dell on" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "session start while away, HPD held, no EDID: the externals off by connector, the panel on 1",
+        seq(startBlind, away),
+        blindCalls,
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "the same with the state file there at load: the externals go off as they come",
+        seq({ { "start", true }, { "plug", "eDP-1" }, { "plugBlind", "ASUS", "Dell" }, { "frame" } }, away),
+        {
+            "ASUS off",
+            "Dell off",
+            "eDP-1 on",
+            "ASUS by name off",
+            "eDP-1 off",
+            "Dell by name off",
+            "eDP-1 on",
+            "ASUS off",
+            "Dell off",
+        },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "then the KVM back, DRM connecting them again with their EDID: 1 and 6 on the ASUS and the Dell",
+        seq(startBlind, away, { { "unplug", "ASUS", "Dell" }, { "plug", "ASUS", "Dell" }, { "frame" } }, back),
+        plus(blindCalls, "ASUS by name on", "Dell by name on", "ASUS on", "Dell on", "eDP-1 off"),
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "then the KVM back with HPD still held, still no EDID: the externals on, on no workspace from 1 to 10",
+        seq(startBlind, away, back),
+        plus(blindCalls, "ASUS by name on", "Dell by name on", "ASUS on", "Dell on", "eDP-1 off"),
+        "ASUS Dell",
+        "ASUS=11 (11), Dell=12 (12)",
+    },
+    {
+        "session start with the KVM present, as Hyprland adds the outputs: unchanged",
+        seq({ { "start" }, { "plug", "eDP-1" }, { "plug", "ASUS", "Dell" }, { "frame" } }, back),
+        { "eDP-1 on", "eDP-1 off", "ASUS on", "Dell on" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "session start while away with a clean HPD drop: the panel on 1",
+        seq({ { "start" }, { "plug", "eDP-1" }, { "frame" } }, away),
+        { "eDP-1 on", "ASUS off", "Dell off" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "and the KVM back: 1 and 6 on the ASUS and the Dell",
+        seq({ { "start" }, { "plug", "eDP-1" }, { "frame" } }, away, { { "plug", "ASUS", "Dell" }, { "frame" } }, back),
+        { "eDP-1 on", "ASUS off", "Dell off", "ASUS on", "Dell on", "eDP-1 off" },
         "ASUS Dell",
         "ASUS=1 (1), Dell=6 (6)",
     },

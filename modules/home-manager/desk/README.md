@@ -297,6 +297,19 @@ workaround for the switch, not an upstream bug; `WAIT-FOR manual` in
   as on its leaving: they are taken to come only through the switch, so a
   monitor marked `kvm` cabled straight to the Mac stays off until the hub is
   back.
+- **No EDID.** A monitor DRM connects while the switch is away, holding
+  its hot-plug (a session started then), can come with no EDID: Hyprland
+  gives it no description, so no `desc:` rule matches it, neither its
+  monitor rule nor the workspaces bound to it (they open on 11 and up).
+  aquamarine reads the EDID only when DRM connects a connector. While away
+  (`away()`, a load with the state file, a monitor added then), `kvm.lua`
+  also turns off every output with no description by its connector name
+  (`DP-1`), Hyprland's `FALLBACK` aside. `back()` turns those on again
+  before the `desc:` rules, so a monitor DRM has connected again since, with
+  its EDID, goes by its `desc:` rules and takes its workspaces back. One
+  still without EDID comes on with Hyprland's defaults (preferred mode, auto
+  position and scale), on workspaces from 11 up, until DRM connects it again
+  or Hyprland restarts.
 - **Not proven**: whether a toggle lights a monitor the display controller
   left dark (the boot case: the ASUS asserting hot-plug with no
   `dcp_poweron`), and whether DRM's `enabled` tells that case.
@@ -2828,7 +2841,10 @@ config on GitHub's runners, cause not known.
   return, with windows, one external left dark (turned off and on once),
   `off()` while away, the hub gone between `off()` and `on()`, a reload
   while away and after the return, the session's start with the ASUS dark
-  and with both lit; and `kvm.lua`'s `dark()` and sysfs reader alone. Each
+  and with both lit, and while away: with hot-plug held and no EDID (the
+  externals off by connector name, with and without the state file at
+  load), then the return with and without the EDID back, and with a clean
+  drop, then the return; and `kvm.lua`'s `dark()` and sysfs reader alone. Each
   case checks the rule changes made and the monitors left on, and the
   workspace cases what each monitor shows and holds
   (`tests/hypr/internal.lua`). Under 1 s.

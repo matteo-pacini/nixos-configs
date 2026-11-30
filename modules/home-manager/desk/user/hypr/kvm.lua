@@ -14,6 +14,10 @@
 -- setup() turns the monitors off again at every load while it exists. The
 -- directory goes when the user's last session ends, and desk-kvm calls
 -- back() or away() at each session's start, so a stale file does not last.
+-- A monitor DRM connects while the KVM is away can come with no EDID, so with
+-- no description (aquamarine reads it only when DRM connects the connector),
+-- and no `desc:` rule matches it until DRM connects it again. While away,
+-- every such output is also turned off by its connector name.
 -- WAIT-FOR manual: none (checked 2026-11-30)
 local M = {}
 
@@ -67,6 +71,18 @@ local function matches(selector, m)
     return m.name == selector
 end
 
+-- The names of the outputs in `monitors` (Hyprland's list) with no
+-- description, Hyprland's FALLBACK output aside.
+function M.nameless(monitors)
+    local found = {}
+    for _, m in ipairs(monitors) do
+        if m.name ~= "FALLBACK" and (m.description or "") == "" then
+            found[#found + 1] = m.name
+        end
+    end
+    return found
+end
+
 -- The selectors in `outputs` whose monitor is dark: Hyprland lists it, DRM
 -- reports its connector connected, and either Hyprland has it off or DRM
 -- gives it no CRTC. `monitors` is Hyprland's list ({ name, description,
@@ -96,6 +112,8 @@ function M.setup(outputs, opts)
     local drm = opts.drm or M.drm
     -- What off() turned off, for on().
     local toggled = {}
+    -- The outputs turned off by connector name, for back().
+    local blind = {}
 
     local function set(list, disabled)
         for _, output in ipairs(list) do
@@ -111,10 +129,29 @@ function M.setup(outputs, opts)
     local function away()
         return state ~= nil and exists(state)
     end
+    local function hide(names)
+        for _, name in ipairs(names) do
+            local listed = false
+            for _, b in ipairs(blind) do
+                listed = listed or b == name
+            end
+            if not listed then
+                hl.monitor({ output = name, disabled = true })
+                blind[#blind + 1] = name
+            end
+        end
+    end
 
     if away() then
         set(outputs, true)
+        hide(M.nameless(hl.get_monitors({ all = true })))
     end
+    -- At a session's start the outputs come after the config has run.
+    hl.on("monitor.added", function(monitor)
+        if away() then
+            hide(M.nameless({ monitor }))
+        end
+    end)
 
     desk_kvm = {
         away = function()
@@ -126,12 +163,18 @@ function M.setup(outputs, opts)
                 end
             end
             set(outputs, true)
+            hide(M.nameless(hl.get_monitors({ all = true })))
             notify("KVM away: external monitors off")
         end,
         back = function()
             if state then
                 os.remove(state)
             end
+            -- Before the `desc:` rules: the last rule that matches an output
+            -- wins, and an output DRM has connected again since has its
+            -- description and the same connector name.
+            set(blind, false)
+            blind = {}
             set(outputs, false)
             notify("KVM back: external monitors on")
         end,

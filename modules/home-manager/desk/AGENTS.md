@@ -759,6 +759,10 @@ From the token panel's deploy, done or not by now, no report says:
   switch with no Hyprland reload every `desk_kvm` call failed on the nil
   global, and after a manual `hyprctl reload` `desk-kvm away` worked;
   `desk-kvm`'s own reload in that case is simulated only (`desk-kvm`).
+  Seen (2026-11-30): a session started while away, with hot-plug held,
+  left both externals on with no description (no EDID), the panel off, on
+  workspaces 11 and 12; turning such outputs off by connector name is
+  simulated only (`hypr-internal`).
 - NightSprings-NixOS' Super+Ctrl+3 to 6 (`custom.desk.screenshotKeys`):
   only a recorded Lua call trace and `hypr-config` accepting its `host.lua`;
   never pressed, nor seen on its cheat sheet.
