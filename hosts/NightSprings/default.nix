@@ -11,6 +11,7 @@
     ./users.nix
     ./desktop.nix
     ./audio.nix
+    ./power.nix
   ];
 
   aurora.desktop = "minimal";
