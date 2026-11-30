@@ -213,7 +213,7 @@ export PATH="$bin:$PATH"
 
 # A checkout of the shell with the harness, at a path with a space.
 co="$work/check out"
-hl=$co/hosts/BrightFalls/users/matteo/hyprland
+hl=$co/modules/home-manager/desk
 mkdir -p "$hl/user/quickshell/common" "$hl/tests/x" "$hl/nest/fakes/bin" "$hl/nest/fixtures/home/config/desk"
 echo 'ShellRoot {}' >"$hl/user/quickshell/shell.qml"
 echo 'Item {}' >"$hl/user/quickshell/common/Style.qml"
@@ -324,7 +324,7 @@ contains "outside a checkout: refused" "is not inside a git checkout" "$rc $out"
 git -C "$work/plain" init -q
 rc=0
 out=$(cd "$work/plain" && "$dn" up 2>&1) || rc=$?
-contains "another repository: refused" "is not a checkout of the BrightFalls shell" "$rc $out"
+contains "another repository: refused" "is not a checkout of the desk shell" "$rc $out"
 
 ln -sfnT "$work/store/hypr-norule" "$HOME/.config/hypr"
 nest up --visible

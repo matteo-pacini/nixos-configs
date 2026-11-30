@@ -40,7 +40,7 @@ components=(Launcher Bar Notifications Osd Cheatsheet SessionMenu Polkit Network
   CalendarFull System BluetoothPanel Office Fleet Tailscale Tokens Weather TrayMenu Reminders Lockscreen)
 units=(graphical-session.target wayland-wm@hyprland.desktop.service
   wayland-session@hyprland.desktop.target hyprland-session.target quickshell.service)
-rel=hosts/BrightFalls/users/matteo/hyprland
+rel=modules/home-manager/desk
 
 name=nest
 tree_arg=.
@@ -87,7 +87,7 @@ use_checkout() {
     die "$1 is not inside a git checkout: run desk-nest from a checkout of this repository, or pass --tree"
   hl=$top/$rel
   [ -f "$hl/user/quickshell/shell.qml" ] ||
-    die "$top is not a checkout of the BrightFalls shell (no $rel/user/quickshell/shell.qml)"
+    die "$top is not a checkout of the desk shell (no $rel/user/quickshell/shell.qml)"
   nest=$hl/nest
 }
 
