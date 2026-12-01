@@ -581,7 +581,7 @@ session() { # start|end, the hook's JSON
   echo "exit $?"
   cat "$HC_LOG"
 }
-quit='label t3 claude.session= agent.keep_warm= agent.warm_state= agent.warm_failed='
+quit='label t3 claude.session= agent.keep_warm= agent.warm_state= agent.warm_failed= ls --json'
 check "claude-session: a start labels the terminal with the session" "$(printf '%s\n' 'exit 0' label t3 claude.session=s-1)" \
   "$(session start '{"session_id":"s-1","hook_event_name":"SessionStart"}')"
 check "claude-session: a start doesn't touch the keep-warm switch" "0" \
@@ -591,8 +591,71 @@ check "claude-session: /exit forgets the session and turns keep-warm off" "$(pri
   "$(session end '{"session_id":"s-1","reason":"prompt_input_exit"}')"
 check "claude-session: /logout does the same" "$(printf '%s\n' 'exit 0' $quit)" \
   "$(session end '{"session_id":"s-1","reason":"logout"}')"
-check "claude-session: the quit is one hc call, on this terminal" "1 label t3" \
+check "claude-session: the quit labels this terminal first, in one call" "1 label t3" \
   "$(session end '{"reason":"prompt_input_exit"}' | grep -c '^label$' | tr '\n' ' '; sed -n '1,2p' "$HC_LOG" | tr '\n' ' ' | sed 's/ $//')"
+
+# The keep-warm branch. `hc get <t>` answers with $TERMS[<t>] (`hc get --json`
+# cut to what the script reads), `hc ls` with $TERMS_LS (`hc ls --json`, as
+# herdr-core 0.1.19 prints it: no labels); every call is logged on one line.
+mkdir "$work/treebin"
+cat >"$work/treebin/hc" <<FAKE
+#!$BASH
+echo "\$*" >>"\$HC_LOG"
+case \$1 in
+  get)
+    [ -z "\${HC_GET_FAILS:-}" ] || exit 1
+    jq -ec --arg t "\$2" '.[\$t]' <<<"\$TERMS"
+    ;;
+  ls) printf '%s\n' "\$TERMS_LS" ;;
+esac
+FAKE
+chmod +x "$work/treebin/hc"
+tree() { # start|end, the hook's JSON; prints the hc calls
+  : >"$HC_LOG"
+  echo "$2" | HC_TERMINAL_ID=t3 PATH="$work/treebin:$PATH" bash -euo pipefail "$scripts/claude-session.sh" "$1"
+  cat "$HC_LOG"
+}
+born='{"session_id":"s-1","hook_event_name":"SessionStart","source":"startup"}'
+warm_parent='{"t3":{"address":"t3","parent":"t1","labels":{}},"t1":{"address":"t1","labels":{"agent.keep_warm":"1"}}}'
+check "claude-session: a sub-agent born under a kept-warm agent starts warm" \
+  "$(printf '%s\n' 'get t3 --json' 'get t1 --json' 'label t3 agent.keep_warm=1' 'label t3 claude.session=s-1')" \
+  "$(TERMS=$warm_parent tree start "$born")"
+check "claude-session: under an agent that isn't, it starts off" \
+  "$(printf '%s\n' 'get t3 --json' 'get t1 --json' 'label t3 claude.session=s-1')" \
+  "$(TERMS='{"t3":{"parent":"t1","labels":{}},"t1":{"labels":{"agent.keep_warm":""}}}' tree start "$born")"
+for source in resume clear compact fork; do
+  check "claude-session: a '$source' start copies nothing" "label t3 claude.session=s-1" \
+    "$(TERMS=$warm_parent tree start "{\"session_id\":\"s-1\",\"source\":\"$source\"}")"
+done
+check "claude-session: a second Claude Code in the terminal (claude -p) copies nothing" \
+  "$(printf '%s\n' 'get t3 --json' 'label t3 claude.session=s-2')" \
+  "$(TERMS='{"t3":{"parent":"t1","labels":{"claude.session":"s-1"}},"t1":{"labels":{"agent.keep_warm":"1"}}}' \
+    tree start '{"session_id":"s-2","source":"startup"}')"
+check "claude-session: a parent on another machine isn't asked" \
+  "$(printf '%s\n' 'get t3 --json' 'label t3 claude.session=s-1')" \
+  "$(TERMS='{"t3":{"parent":"nexus/t1","labels":{}}}' tree start "$born")"
+check "claude-session: a terminal nobody started copies nothing" \
+  "$(printf '%s\n' 'get t3 --json' 'label t3 claude.session=s-1')" \
+  "$(TERMS='{"t3":{"parent":null,"labels":{}}}' tree start "$born")"
+check "claude-session: hc get failing still labels the session" \
+  "$(printf '%s\n' 'get t3 --json' 'label t3 claude.session=s-1')" \
+  "$(HC_GET_FAILS=1 TERMS=$warm_parent tree start "$born")"
+# t3 > t4 (Claude Code) > t5 (zsh) > t6 (Claude Code); t3 > t7 (opencode);
+# t8 under t4 has ended; t9 is another agent's.
+ls_tree='{"terminals":[
+  {"address":"t3","agent":"claude-code","state":"live"},
+  {"address":"t4","agent":"claude-code","parent":"t3","state":"live"},
+  {"address":"t5","agent":"zsh","parent":"t4","state":"live"},
+  {"address":"t6","agent":"claude-code","parent":"t5","state":"live"},
+  {"address":"t7","agent":"opencode","parent":"t3","state":"live"},
+  {"address":"t8","agent":"claude-code","parent":"t4","state":"finished"},
+  {"address":"t9","agent":"claude-code","parent":"t1","state":"live"}]}'
+check "claude-session: /exit turns the switch off on the Claude Code agents under it, at any depth" \
+  "$(printf '%s\n' 'label t3 claude.session= agent.keep_warm= agent.warm_state= agent.warm_failed=' 'ls --json' \
+    'label t4 agent.keep_warm= agent.warm_state= agent.warm_failed=' 'label t6 agent.keep_warm= agent.warm_state= agent.warm_failed=')" \
+  "$(TERMS_LS=$ls_tree tree end '{"reason":"prompt_input_exit"}')"
+check "claude-session: an end that isn't a quit leaves the branch alone" "" \
+  "$(TERMS_LS=$ls_tree tree end '{"reason":"other"}')"
 # A session that carries on keeps its label, and its switch with it.
 for reason in other clear resume bypass_permissions_disabled something_new; do
   check "claude-session: an end by '$reason' keeps the session and the switch" "exit 0" \

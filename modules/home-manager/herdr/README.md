@@ -35,8 +35,8 @@ decide what this machine's app draws, not which labels its agents set.
 |-------|--------|---------|
 | `agent.model`, `agent.effort`, `agent.ctx`, `agent.ctxk`, `agent.version` | `claude-statusline.sh` (Claude's statusLine), `codex-labels.sh` (Codex hooks), `opencode-labels.js` | `space-tree` |
 | `agent.cache_until`, `agent.cache_ttl`, `agent.cache_session` (the session they describe: a resumed one keeps them until its first request) | `claude-statusline.sh` only | `space-tree` (cache-expiring flag); `lib/warm.js` and the `herdr-keep-warm` mod (see below) |
-| `agent.keep_warm` | the person, from `pane-header`'s switch; cleared by `claude-session.sh` when the session is quit, set again by `lib/agents.js` after a restart | `lib/warm.js` (`pane-header`, `space-tree`); the `herdr-keep-warm` mod |
-| `agent.warm_state`, `agent.warm_failed` | the `herdr-keep-warm` mod; cleared by `claude-session.sh` when the session is quit | `lib/warm.js`: `pane-header` ("Refreshing", "Cache cold"), `space-tree` (the failure notification) |
+| `agent.keep_warm` | the person, from `pane-header`'s or `agent-peek`'s switch, on the terminal and its branch (`lib/warm.js`); copied from its parent by `claude-session.sh` when a sub-agent starts, cleared by it on the terminal and its branch when the session is quit; set again by `lib/agents.js` after a restart | `lib/warm.js` (`pane-header`, `agent-peek`, `space-tree`); the `herdr-keep-warm` mod |
+| `agent.warm_state`, `agent.warm_failed` | the `herdr-keep-warm` mod; cleared by `claude-session.sh` when the session is quit | `lib/warm.js`: `pane-header` and `agent-peek` ("Refreshing", "Cache cold"), `space-tree` (the failure notification) |
 | `agent.ask` | `agent-ask.sh` (Claude and Codex hooks), `opencode-labels.js` | `space-tree` (the second line of an agent that needs you) |
 | `agent.ask_detail` | `agent-ask.sh` | no mod reads it yet |
 | `claude.session`, `codex.session`, `opencode.session` | `claude-session.sh`, `codex-labels.sh`, `opencode-labels.js` | `lib/agents.js` (restart on a newer version); `claude-resume.sh` (resume after reboot) |
@@ -114,6 +114,37 @@ carries on: across `/clear`, across a kill or shutdown (the session is
 resumed, switch and all), and across a restart on a new version, which sets
 it again after resuming (`lib/agents.js`).
 
+The switch covers a branch of the agent tree, by the terminals' `parent`:
+
+- **On** labels the terminal and every live Claude Code sub-agent under it, at
+  any depth, whose cache isn't 5 minutes (one that hasn't answered yet
+  counts). Other terminals (a shell, a build, Codex, opencode) aren't
+  labelled, but a Claude Code agent under one is reached. **Off** clears every
+  sub-agent under it that has it, including ones turned on by hand. Toggling
+  a sub-agent covers it and what is under it, never its parent. The calls go
+  out together and failures make one notification; a sub-agent that ended
+  meanwhile is no failure.
+- **Born warm.** A sub-agent's first session copies its parent's switch
+  (`claude-session.sh`, on a SessionStart from `startup`, when the terminal has
+  no `claude.session` yet). A later Claude Code in the same terminal
+  (`claude -p` from a tool call) leaves it alone. A parent on another machine
+  isn't asked, so a sub-agent started with `hc run --on` begins off; the
+  switch reaches it on the next toggle.
+- **Quit ends the branch.** The quit that turns the switch off turns it off on
+  every live Claude Code sub-agent under the terminal too. A restart on a new
+  version puts back the switch on each one that had it.
+- **"+N".** On, the switch's text ends "· +N" for N warm Claude Code
+  sub-agents under it, and its tooltip says a click stops them all. Off, the
+  tooltip says how many a click would cover.
+- **Sub-agents in the sidebar.** A kept-warm sub-agent's row has the flame,
+  as an agent row does. A click on a sub-agent opens it in a window of its own
+  (`space-tree`'s `peekAgent`): the `agent-peek` bar over its terminal, one
+  window per agent (key `peek-<address>`). It takes the keyboard when its
+  terminal is clicked: `pane.focus` finds only the layout's own terminal
+  blocks, not a window's. Herdr's own
+  peek (Ctrl-click on an address) has no switch: a layout can't replace its
+  bar.
+
 The work is done inside the Claude Code session, by a Claude Code mod,
 `herdr-keep-warm` (`claude-mods/keep-warm`). `core.nix` copies it to
 `~/.claude/herdr-mods/keep-warm` and names that folder in
@@ -127,7 +158,9 @@ last turn or the last refresh, the mod asks a one-word question with
 the conversation's prompt cache, which renews it; nothing joins the
 conversation, nothing is typed into the terminal and the agent's status
 doesn't change. Each refresh re-reads the whole context at the cached rate
-and counts toward the plan's usage, for as long as the switch is on. Only
+and counts toward the plan's usage, for as long as the switch is on: each
+kept-warm sub-agent ("+N") refreshes on its own, so a finished sub-agent left
+running costs a refresh every 25 idle minutes until it ends. Only
 the person turns it off, by the switch or by quitting the session.
 
 - **1 h caches only.** A session billed by API key or on usage credits has a
@@ -253,6 +286,7 @@ symlinks, and activation copies each enabled mod into
   gave the space shows before the branch, unless the branch or the repo
   already says it.
 - **Agent**: under its space, in tab and pane order, its sub-agents under it.
+  A click on a sub-agent opens it in its own peek window (`agent-peek`).
   One that needs you or has finished is boxed where it stands; the header
   counts both, and a click on a count goes to the next one, opening whatever
   it was folded into.
@@ -318,12 +352,14 @@ there, the workbench's mods are not.
   `on_*` handlers, and `find(root, id)` from `gpui-kit` looks one up, so a test
   can render a view and click it. `lib/hosts.js` resolves to
   `stubs/hosts.mjs`. `space-tree.test.mjs` does this for every "+" that makes
-  a space, and `space-tree-rows.test.mjs` for the tree's rows, chips and drags.
+  a space, `space-tree-rows.test.mjs` for the tree's rows, chips and drags,
+  and `agent-peek.test.mjs` for the peek window's bar.
 - **Scripts** (`tests/scripts/run.sh <scripts dir>`) run each hook with a fake
   `hc` that logs its arguments. `claude-limits.sh` runs with a fake `date` (the
   clock), a fake `npx` (the renderer) and a temporary `XDG_RUNTIME_DIR`.
   `claude-title.sh` runs against an `hc` that answers `hc get` with the
-  labels a case gives it.
+  labels a case gives it; `claude-session.sh`'s branch cases run against an
+  `hc` that answers `get` and `ls` with a tree.
 - **Not covered:** how anything looks (there's no headless gpui), and the
   parts of `status-bar/main.js` that need the live app. For those, use
   `herdr-app check` and `herdr-app shot`.

@@ -58,6 +58,7 @@ let
 
   # Installed with the layout; the optional ones only when enabled.
   enabledMods = [
+    "agent-peek"
     "back-to-master"
     "pane-header"
     "pane-menu"

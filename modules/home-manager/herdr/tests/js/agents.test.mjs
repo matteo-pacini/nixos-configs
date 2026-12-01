@@ -61,6 +61,7 @@ test("restartAgent: quits, waits for the prompt, resumes the session", async () 
       return { code: 0, stdout: "" };
     },
     exec: async () => ({ code: 0, stdout: "" }),
+    terminals: () => [],
     notify: () => assert.fail("no error expected"),
   });
   await restartAgent("t1", APPS["claude-code"], "sess-1");
@@ -68,10 +69,11 @@ test("restartAgent: quits, waits for the prompt, resumes the session", async () 
   assert.deepEqual(sends, ["/exit", "claude --resume sess-1"]);
 });
 
-// The quit clears the keep-cache-warm switch (scripts/claude-session.sh), so a
-// restart has to put it back. `labelled` plays that hook: the label is gone
-// once the agent has quit.
-function restartWith(labels, { quits = true } = {}) {
+// The quit clears the keep-cache-warm switch (scripts/claude-session.sh), on
+// the terminal and its branch, so a restart has to put it back. `labelled`
+// plays that hook: the label is gone once the agent has quit. `terms` is
+// terminals() as the app saw it before the restart.
+function restartWith(labels, { quits = true, terms = [] } = {}) {
   let quit = false;
   mock({
     hc: async (args) => {
@@ -80,6 +82,7 @@ function restartWith(labels, { quits = true } = {}) {
       return { code: 0, stdout: "" };
     },
     exec: async () => ({ code: 0, stdout: "" }),
+    terminals: () => terms,
     notify: () => {},
   });
   return restartAgent("t1", APPS["claude-code"], "sess-1");
@@ -93,6 +96,27 @@ test("restartAgent: a session kept warm is kept warm after the restart", async (
   assert.ok(order.indexOf("label t1 agent.keep_warm=1") > order.indexOf("send t1 claude --resume sess-1"),
     "set after the resume, once the quitting session's hook has cleared it");
   assert.ok(order.indexOf("label t1 agent.keep_warm=1") > order.indexOf("send t1 /exit"));
+});
+
+test("restartAgent: the sub-agents that were kept warm are kept warm after it", async () => {
+  const terms = [
+    { address: "t1", report: { app: "claude-code" }, state: "live", labels: { "agent.keep_warm": "1" } },
+    { address: "t4", report: { app: "claude-code" }, parent: "t1", state: "live", labels: { "agent.keep_warm": "1" } },
+    { address: "t5", parent: "t4", state: "live", labels: {} },
+    { address: "nexus/t6", report: { app: "claude-code" }, parent: "t5", state: "live", labels: { "agent.keep_warm": "1" } },
+    { address: "t7", report: { app: "claude-code" }, parent: "t1", state: "live", labels: { "agent.cache_ttl": "1h" } },
+    { address: "t8", report: { app: "claude-code" }, parent: "t2", state: "live", labels: { "agent.keep_warm": "1" } },
+  ];
+  await restartWith({ "agent.keep_warm": "1", "claude.session": "sess-1" }, { terms });
+  assert.deepEqual(hcCalls("label"), [
+    ["label", "t1", "agent.keep_warm=1"],
+    ["label", "t4", "agent.keep_warm=1"],
+    ["label", "nexus/t6", "agent.keep_warm=1"],
+  ], "the ones that had it, at any depth; not t7, turned off by hand, nor another agent's t8");
+  const order = calls.filter(([n]) => n === "hc").map(([, a]) => a.slice(0, 3).join(" "));
+  assert.ok(order.indexOf("label t4 agent.keep_warm=1") > order.indexOf("send t1 claude --resume sess-1"));
+  await restartWith({ "claude.session": "sess-1" }, { terms });
+  assert.deepEqual(hcCalls("label").map((a) => a[1]), ["t4", "nexus/t6"], "with the agent's own switch off too");
 });
 
 test("restartAgent: a session that wasn't kept warm stays off", async () => {
@@ -121,6 +145,7 @@ test("restartAgent: only Claude Code carries a switch over", async () => {
       return { code: 0, stdout: "" };
     },
     exec: async () => ({ code: 0, stdout: "" }),
+    terminals: () => [],
     notify: () => {},
   });
   await restartAgent("t1", APPS.codex ?? APPS.opencode, "sess-1");
@@ -137,6 +162,7 @@ test("restartAgent: answers Claude's background-work prompt with Enter", async (
       return { code: 0, stdout: "" };
     },
     exec: async () => ({ code: 0, stdout: "" }),
+    terminals: () => [],
     notify: () => assert.fail("no error expected"),
   });
   await restartAgent("t1", APPS["claude-code"], "sess-1");
@@ -154,6 +180,7 @@ test("restartAgent: opencode quits with a key, not pasted text", async () => {
       return { code: 0, stdout: "" };
     },
     exec: async () => ({ code: 0, stdout: "" }),
+    terminals: () => [],
     notify: () => assert.fail("no error expected"),
   });
   await restartAgent("t1", APPS.opencode, "ses_9");

@@ -4,9 +4,9 @@
 // terminal labels the agents set themselves (scripts/claude-statusline.sh,
 // scripts/codex-labels.sh, scripts/opencode-labels.js).
 
-import { exec, hc, notify } from "herdr";
+import { exec, hc, notify, terminals } from "herdr";
 import { cmpVersion } from "./version.js";
-import { KEEP } from "./warm.js";
+import { KEEP, descendants } from "./warm.js";
 
 // By the app herdr reports: the command on PATH, the package name in its store
 // path, the label holding the session, how to quit (text to send, or `keys:`
@@ -104,8 +104,9 @@ export async function typeAtPrompt(address, argv, name) {
 /** Quits the agent in `address`, answers the prompt quitting can raise (when
  *  its screen shows `app.asks`) with Enter, waits for its shell's prompt, then
  *  resumes `session` with the version now on PATH. The labels in `app.keeps`
- *  that were set are set again: quitting clears them (Claude Code's
- *  keep-cache-warm switch, scripts/claude-session.sh), and a restart is not
+ *  that were set are set again, on the terminal and on the sub-agents under
+ *  it that had them: quitting clears them (Claude Code's keep-cache-warm
+ *  switch, on its branch, scripts/claude-session.sh), and a restart is not
  *  the person quitting. Failures are shown as a notification. hc addresses
  *  remote terminals itself, so this runs here. */
 export async function restartAgent(address, app, session) {
@@ -119,6 +120,7 @@ export async function restartAgent(address, app, session) {
     if (atPrompt(t)) throw new Error("it isn't running");
     if (!fromShell(t)) throw new Error("it isn't running from a shell");
     const kept = (app.keeps ?? []).filter((k) => t.labels?.[k]).map((k) => `${k}=${t.labels[k]}`);
+    const keptUnder = descendants(terminals(), address).map((k) => [k.address, (app.keeps ?? []).filter((l) => k.labels?.[l]).map((l) => `${l}=${k.labels[l]}`)]).filter(([, l]) => l.length);
     const quit = app.quit.startsWith("keys:") ? ["keys", address, app.quit.slice(5)] : ["send", address, app.quit];
     if ((await hc(quit)).code !== 0) throw new Error("couldn't tell it to quit");
     let quitted = false, asked = false;
@@ -133,6 +135,7 @@ export async function restartAgent(address, app, session) {
     await hc(["send", address, `${app.resume} ${session}`]);
     // Last, so the quitting session's hook, which clears them, has run.
     if (kept.length) await hc(["label", address, ...kept]);
+    await Promise.all(keptUnder.map(([a, l]) => hc(["label", a, ...l])));
   } catch (e) {
     notify({ title: `Couldn't restart ${app.name}`, body: String(e.message ?? e), level: "error" });
   }

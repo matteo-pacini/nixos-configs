@@ -6,7 +6,8 @@
 //   row that is the space itself.
 // - A checkout row is a space, called by its branch.
 // - An agent is one line under its space, boxed where it stands when it needs
-//   you (with what it asks) or has finished; its sub-agents hang under it.
+//   you (with what it asks) or has finished; its sub-agents hang under it, and
+//   a click opens one in its own peek window (the agent-peek mod).
 // Click a space to show it, an agent to focus it, a machine or folder to fold
 // it; right-click for a menu; drag a folder within its machine, a worktree
 // within its folder. The header counts the agents that need you or are done;
@@ -115,6 +116,21 @@ function folderItems(f) {
 }
 
 const menuItems = (p) => (p.folder ? folderItems(p.folder) : agentItems(p));
+
+// A sub-agent opens in a window of its own, the agent-peek bar over its
+// terminal, rather than in Herdr's peek, whose bar a layout can't replace and
+// so can't carry the keep-cache-warm switch. One window per agent: opening it
+// again replaces it, where it was left. It doesn't take the keyboard until its
+// terminal is clicked: pane.focus finds only the layout's own blocks.
+function peekAgent(address) {
+  openOverlay({
+    kind: "window", key: `peek-${address}`, width: 820, height: 520,
+    layout: { type: "column", children: [
+      { type: "block", size: { px: 30 }, content: { mod: "agent-peek", props: { terminal: address } } },
+      { type: "block", content: { terminal: address } },
+    ] },
+  });
+}
 
 export default class Tree extends View {
   init(_props, cx) {
@@ -546,12 +562,13 @@ export default class Tree extends View {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.hover))
       .hover((el) => el.bg(t.hover))
-      .on_click(() => run("terminal.peek", { terminal: k.address }))
+      .on_click(() => peekAgent(k.address))
       .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), (el) => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.labels?.[NAME] || k.name || k.template || k.program?.name || k.address))
+      .when(Boolean(k.labels?.[KEEP]), (el) => el.child(svg("mods/pane-header/flame.svg").size(10).flex_none().mr(6).text_color(t.ansi2)))
       .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, kidStatus(k, this.listed))));
   }
 
