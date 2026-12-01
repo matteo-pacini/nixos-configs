@@ -217,8 +217,11 @@ pane. `lib/agents.js` does the work and `lib/end.js` says what it will do.
   line. Off, with "needs you", while the agent waits on a prompt: the Enter
   would answer it.
 - **Close** is `hc kill`, which ends the sub-agents with it, then `hc rm` of
-  it and every terminal under it, in one `sh -c` so a dialog closed midway
-  can't leave it half done. The pane closes. Claude Code runs SessionEnd with
+  every terminal under it, in one `sh -c` so a dialog closed midway can't
+  leave it half done. It is removed too unless its parent is live: hc types
+  "Read: hc read <address>" into the parent, so a closed sub-agent stays,
+  ended (hidden from `hc ls`, shown by `hc ls --all`), for that read, and
+  its parent removes it as it would any helper. The pane closes. Claude Code runs SessionEnd with
   reason `other`, so the session stays resumable by hand
   (`claude --resume <id>`), but its terminal is gone, so a reboot doesn't
   resume it.

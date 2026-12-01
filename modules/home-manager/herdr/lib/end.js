@@ -108,8 +108,22 @@ export function endPlan({ verb, address, agents, terms }) {
 export function endHeight(plan) {
   // A box of sub-agents: gap, head 16 + gap 4 + padding 8 + border 2, 24 a row.
   const box = (n) => (n ? 14 + 30 + 24 * n : 0);
-  // A line: gap, 19 a row, wrapping at about 56 characters.
-  const text = (lines) => lines.reduce((h, l) => h + 14 + 19 * Math.ceil(l.text.length / 56), 0);
+  // A line: gap, 19 a row, wrapping at about 56 characters. It wraps between
+  // words, so a long word (a session id in "claude --resume <id>") moves
+  // whole to the next row and leaves the rest of its row empty.
+  const rows = (text) => {
+    let n = 1, at = 0;
+    for (const w of text.split(" ")) {
+      if (at && at + 1 + w.length <= 56) at += 1 + w.length;
+      else {
+        if (at) n++;
+        n += Math.max(0, Math.ceil(w.length / 56) - 1);
+        at = w.length % 56 || Math.min(w.length, 56);
+      }
+    }
+    return n;
+  };
+  const text = (lines) => lines.reduce((h, l) => h + 14 + 19 * rows(l.text), 0);
   const body = text(plan.lines) + box(plan.kids.length) + box(plan.inner.length);
   // Padding, title and its sub line, the body or two 2-row lines, a spacer, the buttons.
   return 36 + 42 + Math.max(body, 2 * (14 + 38)) + 14 + 14 + 32;
