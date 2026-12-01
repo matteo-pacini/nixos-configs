@@ -143,6 +143,21 @@ test("two headers on one place run git there once", async () => {
   assert.equal(text(find(b.render(), "ph-branch-p7")), "master↑2");
 });
 
+test("the pane buttons keep their place, and act only while the header is hovered", async () => {
+  const view = setup([anchor])("p1");
+  await view.tick();
+  const ids = ["ph-r-p1", "ph-d-p1", "ph-z-p1", "ph-x-p1"];
+  let tree = view.render();
+  assert.ok(ids.every((id) => find(tree, id)), "laid out while not hovered");
+  calls.length = 0;
+  find(tree, "ph-x-p1").on.on_click({}, view.cx);
+  assert.deepEqual(calls.filter(([n]) => n === "run"), []);
+  tree.on.on_hover(true, view.cx);
+  tree = view.render();
+  find(tree, "ph-x-p1").on.on_click({}, view.cx);
+  assert.deepEqual(calls.filter(([n]) => n === "run"), [["run", "pane.close", { pane: "p1" }]]);
+});
+
 // A turn: the pane works, then stops; `during` runs while it works.
 async function turn(ps, view, during) {
   ps[0] = { ...anchor, status: "working" };

@@ -219,9 +219,11 @@ test("an agent shows its tab only when its space has several", async () => {
   const world = { spaces: [[space("one", "one"), null], [space("two", "two", { tabs: [{ id: "a" }, { id: "b" }] }), null]],
     agents: [agent("t1", "one", "idle", { tab_name: "1" }), agent("t2", "two", "idle", { tab_name: "2" })] };
   const { view, cx } = await start(world);
-  const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
-  assert.equal(texts(find(view.render(cx), "ag-t1")).includes("T1"), false);
-  assert.equal(texts(find(view.render(cx), "ag-t2")).includes("T2"), true);
+  const tree = view.render(cx);
+  assert.equal(find(tree, "tab-t1"), null);
+  // A tab icon and the number, not "T2", which reads like the address t2.
+  const tab = find(tree, "tab-t2");
+  assert.deepEqual(tab.kids.map((k) => k.arg ?? k.kids), ["mods/space-tree/tab.svg", ["2"]]);
 });
 
 // Space "main" (nixos at ~/nixos) with three agents: one in its own checkout,
@@ -250,13 +252,49 @@ test("an agent row shows its pane's branch label only when the pane works elsewh
   assert.ok(find(find(tree, "ag-t3"), "bl-t3"));
 });
 
-test("a sidebar label is compact: another repo shows its name only, the tooltip the whole place", async () => {
+test("the branch is the row's second line: the repo's name and branch for another repo, the branch for a worktree", async () => {
   const { view, cx } = await start(placesWorld());
   const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
-  const repo = find(view.render(cx), "bl-t2");
-  assert.deepEqual(texts(repo), ["herdr"]);
-  assert.equal(repo.tip, "Another repo: herdr · fix-x\nClick: copy fix-x");
-  assert.ok(texts(find(view.render(cx), "bl-t3")).includes("feat/peek"));
+  const tree = view.render(cx);
+  const row = find(tree, "ag-t2");
+  // The name keeps the first line to itself.
+  assert.deepEqual(row.kids.map((k) => k.key), [null, "bl-t2"]);
+  assert.deepEqual(texts(find(tree, "bl-t2")), ["herdr", "·", "fix-x"]);
+  assert.deepEqual(texts(find(tree, "bl-t3")), ["feat/peek"]);
+});
+
+test("a click on the second line copies the branch and doesn't focus the pane", async () => {
+  const { view, cx } = await start({ ...placesWorld(), mock: { exec: async () => ({ code: 0, stdout: "", stderr: "" }), window: () => ({ active: false, platform: "linux" }) } });
+  let stopped = false;
+  calls.length = 0;
+  find(view.render(cx), "bl-t2").on.on_click({}, { ...cx, stop_propagation: () => { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(ran().length, 0);
+});
+
+test("an agent that needs you shows what it asks on the second line, not its branch", async () => {
+  const world = placesWorld();
+  world.agents[1] = agent("t2", "main", "blocked");
+  world.terminals = [{ address: "t2", state: "live", labels: { "agent.ask": "Bash: git rebase" } }];
+  const { view, cx } = await start(world);
+  const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
+  const tree = view.render(cx);
+  assert.equal(find(tree, "bl-t2"), null);
+  assert.ok(texts(find(tree, "ag-t2")).includes("Bash: git rebase"));
+  assert.equal(find(tree, "ag-t2").tip.split("\n")[1], "herdr · fix-x", "the branch is in the tooltip, under the name");
+});
+
+test("a right-clicked row has no tooltip until the pointer leaves it", async () => {
+  const { view, cx } = await start(oneAgent());
+  // An element with no tooltip set has no string `tip`.
+  const tipped = () => typeof find(view.render(cx), "ag-t1").tip === "string";
+  assert.equal(tipped(), true);
+  find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
+  assert.equal(tipped(), false);
+  find(view.render(cx), "ag-t1").on.on_hover(true, cx);
+  assert.equal(tipped(), false, "still on the row");
+  find(view.render(cx), "ag-t1").on.on_hover(false, cx);
+  assert.equal(tipped(), true);
 });
 
 test("an agent row has no label while its pane's git is unknown", async () => {
@@ -287,13 +325,30 @@ test("a single row has the +N chip too, and none when every pane is at home", as
   assert.equal(find(home.view.render(home.cx), "also-solar"), null);
 });
 
-test("⌖ marks the folder row of a pinned space, and a pinned single row, with the folder in its tooltip", async () => {
+test("a pin marks the pinned checkout's row, and a pinned single row, with the folder in its tooltip", async () => {
   const none = await start(repoWorld());
-  assert.equal(find(none.view.render(none.cx), "pin-main"), null);
+  assert.equal(find(none.view.render(none.cx), "pin-wt1"), null);
   const { view, cx } = await start({ ...repoWorld(), homes: { wt1: `${HOME}/wt/a`, solar: `${HOME}/solar` } });
   const tree = view.render(cx);
-  assert.equal(find(find(tree, "folder-main"), "pin-main").tip, `Home pinned: ${HOME}/wt/a`);
+  assert.equal(find(find(tree, "space-wt1"), "pin-wt1").tip, `Home pinned: ${HOME}/wt/a`);
+  assert.equal(find(find(tree, "space-wt2"), "pin-wt2"), null);
+  assert.equal(find(find(tree, "folder-main"), "pin-main"), null);
   assert.equal(find(find(tree, "space-solar"), "pin-solar").tip, `Home pinned: ${HOME}/solar`);
+});
+
+test("a folded folder row shows the pin of a checkout inside it", async () => {
+  const { view, cx } = await start({ ...repoWorld(), homes: { wt1: `${HOME}/wt/a` } });
+  press(view, cx, "folder-main");
+  assert.equal(find(find(view.render(cx), "folder-main"), "pin-main").tip, `Home pinned: ${HOME}/wt/a`);
+});
+
+test("the rail shows a dot only on a space that is working, needs you or is done", async () => {
+  const world = { spaces: ["working", "blocked", "done", "idle", null].map((s, i) => [space(`s${i}`, `f${i}`, { status: s }), null]),
+    mock: { layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 44 } }] }) } };
+  const { view, cx } = await start(world);
+  const tree = view.render(cx);
+  const dots = world.spaces.map(([s]) => find(tree, `space-${s.id}`).kids.length - 1);
+  assert.deepEqual(dots, [1, 1, 1, 0, 0]);
 });
 
 test("a pinned space keeps its folder group whatever its first pane does", async () => {
@@ -400,6 +455,25 @@ test("a sub-agent row's right-click opens Quit and Close, 200 wide; a click stil
   assert.equal(find(tree, "tm-2"), null);
 });
 
+test("a menu that starts with Quit opens with nothing selected; ↓ and ↑ start the selection", async () => {
+  const world = { ...oneAgent("idle"), terminals: [{ address: "t1", state: "live", labels: {} },
+    { address: "t9", parent: "t1", state: "live", labels: {}, name: "explore", report: { app: "claude-code" } }] };
+  const keys = async (...pressed) => {
+    const { view, cx } = await start({ ...world, props: { menu: "t9", sub: true, app: "claude-code", blocked: false, overlay: "ov" } });
+    calls.length = 0;
+    for (const key of pressed) find(view.render(cx), "tree-menu").on.on_key_down({ key }, cx);
+    return opened().map((o) => o.props.end?.verb);
+  };
+  assert.deepEqual(await keys("enter"), [], "Enter alone ends nothing");
+  assert.deepEqual(await keys("down", "enter"), ["quit"]);
+  assert.deepEqual(await keys("up", "enter"), ["close"], "↑ from nothing is the last item");
+  // The agent menu starts with Rename: selected as before.
+  const { view, cx } = await start({ ...oneAgent(), props: { menu: "t1", app: "codex", overlay: "ov" } });
+  calls.length = 0;
+  find(view.render(cx), "tree-menu").on.on_key_down({ key: "enter" }, cx);
+  assert.deepEqual(opened().map((o) => Object.keys(o.props)), [["rename", "value", "claude"]]);
+});
+
 test("Claude Code's own sub-agents show as a chip with their count, and in the tooltip", async () => {
   const inner = JSON.stringify([{ description: "Find space anchor code", type: "Explore", status: "running" }, { description: "Review", type: "general-purpose", status: "idle" }]);
   const { view, cx } = await start(oneAgent("working", { "agent.subagents": inner }));
@@ -407,6 +481,15 @@ test("Claude Code's own sub-agents show as a chip with their count, and in the t
   assert.match(view.details("lead", { "agent.subagents": inner }, Date.now()), /\n2 sub-agents inside\n/);
   const quiet = await start(oneAgent("working", { "agent.subagents": "" }));
   assert.equal(find(quiet.view.render(quiet.cx), "inner-t1"), null);
+});
+
+test("a Claude Code session nobody named has its made-up title in the tooltip, under its name", async () => {
+  const { view } = await start(oneAgent());
+  const labels = { "claude.auto_title": "Webapp-login hc helper run", "agent.model": "Haiku 5.5" };
+  assert.equal(view.details("webapp", labels, Date.now(), false, null, true),
+    "webapp\nClaude Code's title: Webapp-login hc helper run\nHaiku 5.5\nRight-click for options");
+  assert.equal(view.details("webapp", labels, Date.now(), false, null, false), "webapp\nHaiku 5.5\nRight-click for options");
+  assert.equal(view.details("webapp", { "agent.model": "Haiku 5.5" }, Date.now(), false, null, true), "webapp\nHaiku 5.5\nRight-click for options");
 });
 
 // The dialog for `end`, with `exec` and `hc` handlers; its first job has run.
@@ -430,6 +513,17 @@ test("Close asks first for a working agent, then ends it and closes itself", asy
   await Promise.all(tasks);
   assert.deepEqual(calls.filter(([n]) => n === "exec" || n === "closeOverlay").map(([n, a, b]) => (n === "exec" ? [n, a, b.slice(2)] : [n, a])),
     [["exec", "sh", ["close", "1", "0", "t1"]], ["closeOverlay", "ov"]]);
+});
+
+test("the resume command shows whole in its own box, and a click copies it", async () => {
+  const { view, cx } = await dialog(oneAgent("working", { "codex.session": "019a2c4e-77b1-7f02-9c3d-5e8f1a2b3c4d" }), { verb: "close", address: "t1", start: false });
+  assert.deepEqual(lines(view, cx), ["It is working. Closing stops it mid-turn.", "Its pane closes. This still opens the session:"]);
+  const box = find(view.render(cx), "end-cmd-1");
+  assert.deepEqual(texts(box), ["codex resume 019a2c4e-77b1-7f02-9c3d-5e8f1a2b3c4d"]);
+  assert.match(box.tip, /copy codex resume 019a2c4e/);
+  calls.length = 0;
+  box.on.on_click({}, cx);
+  assert.deepEqual(calls.filter(([n]) => n === "exec").map(([, , args]) => args.at(-1)), ["codex resume 019a2c4e-77b1-7f02-9c3d-5e8f1a2b3c4d"]);
 });
 
 test("a dialog opened to start runs at once", async () => {

@@ -1,8 +1,10 @@
 # Claude Code statusLine command for every herdr-core host.
 # Renders the in-pane status line with ccstatusline and, inside a herdr-core
 # terminal, sets context usage, prompt-cache expiry and lifetime, model, effort,
-# version and the session's name (claude.name, absent until it has one) as
-# terminal labels for the mods to draw. They count the cache down themselves.
+# version and the session's name as terminal labels for the mods to draw:
+# claude.name for a name a person gave, claude.auto_title for the title Claude
+# Code made up for a session nobody named; at most one of them is set. They
+# count the cache down themselves.
 # Also where the agent works (agent.dir, and agent.worktree and
 # agent.worktree_branch inside a worktree; lib/place.js), labelled only when
 # that changes, as the status line runs after every message.
@@ -14,7 +16,7 @@ if [ -n "${HC_TERMINAL_ID:-}" ]; then
   # Expiry comes from Claude Code, not the transcript: requests that write no
   # transcript entry (the away summary) refresh the cache too. A null expiry
   # with caching observed means the last response missed the cache: 0, cold.
-  IFS=$'\037' read -r pct ktokens cache_seen session cache_until cache_ttl model effort version name dir worktree worktree_branch <<EOF
+  IFS=$'\037' read -r pct ktokens cache_seen session cache_until cache_ttl model effort version name transcript dir worktree worktree_branch <<EOF
 $(printf '%s' "$input" | jq -r '
   [ (.context_window.used_percentage // "" | tostring)
   , ((.context_window.total_input_tokens // 0) / 1000 | floor | tostring)
@@ -28,6 +30,7 @@ $(printf '%s' "$input" | jq -r '
   , (.effort.level // "")
   , (.version // "")
   , (.session_name // "")
+  , (.transcript_path // "")
   , (.workspace.current_dir // "")
   , (.worktree.path // "")
   , (.worktree.branch // "")
@@ -45,6 +48,27 @@ EOF
 
   # The place last labelled, so an unchanged one isn't sent again.
   state="${XDG_RUNTIME_DIR:-/tmp}/herdr-statusline/$HC_TERMINAL_ID"
+
+  # session_name is also the title Claude Code makes up for a session nobody
+  # named. A given name (/rename, or claude-title.sh's sessionTitle) is the
+  # transcript's last custom-title; a made-up one never is. The answer is kept
+  # in "$state.name" for this session and name, so the transcript is read
+  # only when either changes.
+  given=""
+  if [ -n "$name" ]; then
+    key="$session"$'\037'"$name"
+    known=$(cat "$state.name" 2>/dev/null || true)
+    if [ "${known%$'\037'*}" = "$key" ]; then
+      given=${known##*$'\037'}
+    else
+      last=$(grep -F '"type":"custom-title"' "$transcript" 2>/dev/null | tail -n 1 | jq -r '.customTitle // ""' 2>/dev/null || true)
+      if [ "$last" = "$name" ]; then given=1; fi
+      { mkdir -p "${state%/*}" && printf '%s' "$key"$'\037'"$given" >"$state.name"; } 2>/dev/null || true
+    fi
+  fi
+  auto=$name
+  if [ -n "$given" ]; then auto=""; else name=""; fi
+
   here="$dir"$'\037'"$worktree"$'\037'"$worktree_branch"
   place=()
   if [ "$(cat "$state" 2>/dev/null)" != "$here" ]; then
@@ -54,7 +78,7 @@ EOF
   # An empty value removes the label.
   if hc label "$HC_TERMINAL_ID" "agent.ctx=${pct%%.*}" "agent.ctxk=${pct:+$ktokens}" \
     "${cache[@]}" "agent.model=$model" \
-    "agent.effort=$effort" "agent.version=$version" "claude.name=$name" "${place[@]}" \
+    "agent.effort=$effort" "agent.version=$version" "claude.name=$name" "claude.auto_title=$auto" "${place[@]}" \
     >/dev/null 2>&1 && [ "${#place[@]}" -gt 0 ]; then
     { mkdir -p "${state%/*}" && printf '%s' "$here" >"$state"; } 2>/dev/null || true
   fi

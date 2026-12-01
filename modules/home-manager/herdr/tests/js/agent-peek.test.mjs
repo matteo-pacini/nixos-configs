@@ -63,23 +63,37 @@ test("the switch toggles the branch", async () => {
   assert.deepEqual(asked(), [["hc", ["label", "t9", "agent.keep_warm=1"]]]);
 });
 
-test("↗ go to closes the dialog before it focuses the agent's pane", () => {
+test("Go to pane closes the dialog before it focuses the agent's pane", () => {
   const { view, cx } = start({ panes: [{ pane: "p7", terminal: "t9" }] });
   const b = find(view.render(cx), "keep");
-  assert.equal(text(b), "↗ go to");
+  assert.equal(text(b), "Go to pane");
   calls.length = 0;
   b.on.on_click({}, cx);
   assert.deepEqual(asked(), [["closeOverlay", "o1"], ["run", "pane.focus", { pane: "p7" }]]);
 });
 
-test("↗ keep gives a pane-less agent a tab; ✕ closes", () => {
+test("Open in tab gives a pane-less agent a tab; ✕ closes", () => {
   const { view, cx } = start();
   calls.length = 0;
-  find(view.render(cx), "keep").on.on_click({}, cx);
+  const b = find(view.render(cx), "keep");
+  assert.equal(text(b), "Open in tab");
+  b.on.on_click({}, cx);
   assert.deepEqual(asked(), [["closeOverlay", "o1"], ["run", "terminal.keep", { terminal: "t9" }]]);
   calls.length = 0;
   find(view.render(cx), "close").on.on_click({}, cx);
   assert.deepEqual(asked(), [["closeOverlay", "o1"]]);
+});
+
+test("the state reads as the tree's: done is idle, error needs you", () => {
+  const state = (status) => {
+    const { view, cx } = start({ term: kid({}, { status }) });
+    const tree = view.render(cx);
+    const mark = find(tree, "peek-state").kids[0];
+    return [text(find(tree, "peek-word")), mark.kind === "svg" ? mark.arg : text(mark)];
+  };
+  assert.deepEqual(state("done"), ["idle", ""]);
+  assert.deepEqual(state("error"), ["needs you", "!"]);
+  assert.deepEqual(state("working"), ["working", "mods/workspace-chrome/spinner.svg"]);
 });
 
 test("the bar redraws every 30 s for the countdown", () => {

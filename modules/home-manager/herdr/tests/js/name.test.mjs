@@ -38,6 +38,17 @@ test("agentName: Claude Code is its session's name, never the title it makes up"
   assert.equal(agentName(claude(), undefined), "Claude Code");
 });
 
+test("agentName: a Claude Code session nobody named is its folder, never its made-up title", () => {
+  const auto = { "claude.auto_title": "Webapp-login hc helper run" };
+  assert.equal(agentName(claude(), term({ ...auto, "agent.dir": "/home/ada/r/webapp/" }, { cwd: "/home/ada" })), "webapp");
+  assert.equal(agentName(claude({ cwd: "/home/ada/r/notes" }), term(auto, { cwd: "/home/ada" })), "notes");
+  assert.equal(agentName(claude(), term(auto, { cwd: "/home/ada/r/helper" })), "helper");
+  assert.equal(agentName(claude(), term({ "claude.name": "new-sunshine", "agent.dir": "/r/webapp" })), "new-sunshine");
+  assert.equal(paneName(pane({ cwd: "/r/notes" }), term(auto)), "notes");
+  assert.equal(agentName(claude(), term(auto)), "Claude Code");
+  assert.equal(agentName(claude(), term(auto, { cwd: "/" })), "Claude Code");
+});
+
 test("paneName: an agent pane is named as its sidebar row", () => {
   for (const labels of [{ "agent.name": "herdr-cleanup" }, {}]) {
     assert.equal(paneName(pane(), term(labels)), agentName(claude(), term(labels)));
@@ -62,6 +73,7 @@ test("renameValue: the label; for Claude Code, else the session's name", () => {
   assert.equal(renameValue(claude(), term({ "agent.name": "herdr-cleanup" })), "herdr-cleanup");
   assert.equal(renameValue(claude(), term({ "claude.name": "new-sunshine" })), "new-sunshine");
   assert.equal(renameValue(claude(), term({})), "", "not the title Claude Code made up");
+  assert.equal(renameValue(claude(), term({ "claude.auto_title": "Fix labels", "agent.dir": "/r/webapp" })), "");
   assert.equal(renameValue(pane(), undefined), "");
   assert.equal(renameValue({ address: "t9", app: "codex" }, term({ "claude.name": "left-behind" })), "");
   assert.equal(renameValue({ address: "t9", app: "codex", title: "review" }, term({})), "");

@@ -77,7 +77,9 @@ Rules the mods follow, and new ones should too:
   on its own row, in that state's color (fill `+14`, border `+40`). Nothing
   is pinned or listed twice.
 - **Sizes.**
-  - Folder row: 28 high, radius 6. Checkout and agent rows: 26 high.
+  - Folder row: 28 high, radius 6. Checkout and agent rows: 26 high; an
+    agent row with a second line (where it works, away from its space) is
+    40 high.
   - Menu item: 31 high (44 with a sub line), px 8, gap 9, radius 7, in a
     popup with p 5.
   - Dialog: p 18, title 15/600, buttons 32 high with radius 8. The primary

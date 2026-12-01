@@ -4,13 +4,16 @@
 //
 // The name is the terminal's `agent.name` label, else its title. Not for
 // Claude Code, whose title is one it makes up until the session is named:
-// there the name is the session's own (`claude.name`, from
-// scripts/claude-statusline.sh), else "Claude Code". A Claude Code session
+// there the name is the one a person gave the session (`claude.name`, from
+// scripts/claude-statusline.sh), else the folder it works in, else
+// "Claude Code". Its made-up title (`claude.auto_title`) is never the name;
+// space-tree's tooltip shows it beside the name. A Claude Code session
 // takes a rename made here as its name at its next message
 // (scripts/claude-title.sh), which removes the label, so for Claude Code the
 // label only lasts until then.
 
 import { openOverlay } from "herdr";
+import { DIR } from "./place.js";
 
 /** The person's name for an agent. */
 export const NAME = "agent.name";
@@ -20,8 +23,11 @@ const BASE = "agent.name_base";
 // The Claude Code session NAME was set for: scripts/claude-title.sh gives the
 // name to no other.
 const FOR = "agent.name_session";
-// A Claude Code session's name, absent until it has one.
+// A Claude Code session's name, set only when a person gave it.
 const SESSION_NAME = "claude.name";
+/** The title Claude Code made up for a session nobody named; absent once
+ *  it is named. */
+export const AUTO_TITLE = "claude.auto_title";
 const SESSION = "claude.session";
 
 /** A terminal title without the status glyph a program puts in front of it. */
@@ -30,11 +36,19 @@ export const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 /** Whether `a` (an agents() or panes() entry) is a Claude Code agent. */
 export const isClaude = (a) => a?.app === "claude-code";
 
-/** The name of agent `a` (an agents() entry); `term` is its terminals() entry,
- *  if listed yet. */
+/** The last part of a path; "" for none. */
+const base = (path) => (path ?? "").replace(/\/+$/, "").split("/").pop();
+
+/** The name of agent `a` (an agents() or panes() entry); `term` is its
+ *  terminals() entry, if listed yet. A Claude Code session nobody named is
+ *  called after the folder it works in: its status line's `agent.dir`, else
+ *  `a.cwd`, else `term.cwd`. */
 export function agentName(a, term) {
   const own = term?.labels?.[NAME] || term?.name;
-  if (isClaude(a)) return own || term?.labels?.[SESSION_NAME] || "Claude Code";
+  if (isClaude(a)) {
+    return own || term?.labels?.[SESSION_NAME]
+      || base(term?.labels?.[DIR] || a.cwd || term?.cwd) || "Claude Code";
+  }
   return own || clean(a.title) || a.program?.name || a.address;
 }
 
@@ -46,8 +60,9 @@ export function paneName(p, term) {
 }
 
 /** The name the Rename dialog starts from for `a` (an agents() or panes()
- *  entry): the label, or for Claude Code the session's name, since saving
- *  renames the session. */
+ *  entry): the label, or for Claude Code the name a person gave the
+ *  session, since saving renames the session. Never the folder or a made-up
+ *  title. */
 export function renameValue(a, term) {
   return term?.labels?.[NAME] || (isClaude(a) && term?.labels?.[SESSION_NAME]) || "";
 }
