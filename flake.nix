@@ -523,6 +523,9 @@
       checks = inputs.nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-darwin" ] (
         system:
         import ./modules/home-manager/herdr/tests { pkgs = inputs.nixpkgs.legacyPackages.${system}; }
+        // import ./modules/home-manager/claude-code/tests {
+          pkgs = inputs.nixpkgs.legacyPackages.${system};
+        }
         // inputs.nixpkgs.lib.optionalAttrs (system == "x86_64-linux") (
           import ./modules/home-manager/desk/tests {
             pkgs = inputs.nixpkgs.legacyPackages.${system};
