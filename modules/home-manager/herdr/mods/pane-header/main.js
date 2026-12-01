@@ -13,8 +13,8 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, props, run, theme, home, settings } from "herdr";
 import { APPS, agentVersion, restartAgent } from "./lib/agents.js";
-import { icon } from "./lib/ui.js";
-import { warmth, setWarm } from "./lib/warm.js";
+import { icon, warmSwitch } from "./lib/ui.js";
+import { warmth, branch } from "./lib/warm.js";
 import { paneName } from "./lib/name.js";
 
 function folder(cwd) {
@@ -48,28 +48,6 @@ export default class Pane extends View {
       .child(svg(`mods/pane/${icon}.svg`).size(14));
   }
 
-  // The keep-cache-warm switch; `w` is warmth()'s answer for this pane. Off,
-  // it is only its flame until the pointer is on the header.
-  warmSwitch(t, p, w) {
-    const filled = ["warm", "refreshing", "working"].includes(w.kind);
-    const bare = !w.on && !this.hovered;
-    const color = filled ? t.ansi2 : w.kind === "cold" ? t.ansi3 : bare || w.kind === "short" ? t.dim : t.muted;
-    return div().id(`ph-warm-${p.pane}`).flex_none().px(bare ? 3 : 8).h(20).rounded(6).flex().items_center().gap(5)
-      .text_size(11).font_semibold().text_color(color)
-      .when(filled, (el) => el.bg(t.ansi2 + "26"))
-      .when(!filled && !bare, (el) => el.border_1().border_color(w.kind === "cold" ? t.ansi3 + "66" : w.kind === "short" ? t.border : t.input))
-      .when(w.kind !== "short", (el) => el.cursor_pointer().hover((s) => s.bg(color + (filled ? "40" : "1a"))))
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        if (w.kind !== "short") setWarm(p.terminal, !w.on);
-      })
-      .when(Boolean(w.tip), (el) => el.tooltip(w.tip))
-      .child(w.kind === "refreshing"
-        ? svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().spin(900)
-        : svg("mods/pane-header/flame.svg").size(11).flex_none())
-      .when(!bare, (el) => el.child(w.text));
-  }
-
   render(cx) {
     const t = theme();
     const p = this.me();
@@ -82,7 +60,7 @@ export default class Pane extends View {
     const term = APPS[p.app] ? self : null;
     const { app, running, latest, outdated, session } = agentVersion(p.app, p.terminal, term?.labels, cx);
     const busy = st === "working" || st === "blocked";
-    const warm = p.app === "claude-code" && term ? warmth(term.labels, st, Date.now()) : null;
+    const warm = p.app === "claude-code" && term ? warmth(term.labels, st, Date.now(), branch(terminals(), p.terminal)) : null;
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
@@ -111,7 +89,7 @@ export default class Pane extends View {
           .tooltip(busy ? "Wait until it's idle" : "Exit and resume this session on the installed version")
           .child(`Restart on ${latest}`))))
       .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
-      .when(Boolean(warm), (el) => el.child(this.warmSwitch(t, p, warm)))
+      .when(Boolean(warm), (el) => el.child(warmSwitch(t, `ph-warm-${pane}`, p.terminal, warm, this.hovered)))
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))

@@ -159,6 +159,34 @@ test("a sub-agent that needs you counts through its parent, and is drawn under i
   assert.equal(drawn(view, cx, "sub-t9"), true);
 });
 
+test("a click on a sub-agent opens its own peek window over its terminal", async () => {
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
+    terminals: [{ address: "t1", labels: {} }, { address: "t9", parent: "t1", state: "live", labels: {}, name: "explore" }] };
+  const { view, cx } = await start(world);
+  calls.length = 0;
+  find(view.render(cx), "sub-t9").on.on_click({}, cx);
+  const opened = calls.filter(([n]) => n === "openOverlay").map(([, spec]) => spec);
+  assert.deepEqual(opened, [{
+    kind: "window", key: "peek-t9", width: 820, height: 520,
+    layout: { type: "column", children: [
+      { type: "block", size: { px: 30 }, content: { mod: "agent-peek", props: { terminal: "t9" } } },
+      { type: "block", content: { terminal: "t9" } },
+    ] },
+  }]);
+  assert.deepEqual(ran(), [], "no pane.focus: it finds only the layout's own blocks");
+});
+
+test("a kept-warm sub-agent's row has the flame", async () => {
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
+    terminals: [{ address: "t1", labels: {} },
+      { address: "t9", parent: "t1", state: "live", labels: { "agent.keep_warm": "1" }, name: "warm" },
+      { address: "t8", parent: "t1", state: "live", labels: {}, name: "cold" }] };
+  const { view, cx } = await start(world);
+  const flames = (id) => JSON.stringify(find(view.render(cx), id)).includes("flame.svg");
+  assert.equal(flames("sub-t9"), true);
+  assert.equal(flames("sub-t8"), false);
+});
+
 test("dragging a folder moves all its spaces, within the machine", async () => {
   const { view, cx } = await start(repoWorld());
   assert.deepEqual(drag(view, cx, "space-games", "folder-main"), [
