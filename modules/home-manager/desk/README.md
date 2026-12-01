@@ -131,6 +131,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `backlight` | The built-in panel's backlight, by its name under `/sys/class/backlight`: XF86MonBrightnessUp and XF86MonBrightnessDown (F2 and F1 on the MacBook) set it 5 % up and down with `brightnessctl -d <name>` (installed with it), held keys repeating, also while locked, on one cheat-sheet row in "Audio and media"; the [OSD](#osd) shows its level when it changes. The user needs write access to it (NightSprings-NixOS: brightnessctl's udev rule, `services.udev.packages` in `hosts/NightSprings-NixOS/desktop.nix`) or a logind session brightnessctl can reach. null: no brightness binds, no brightness OSD | null | `apple-panel-bl` |
 | `kvm.hub`, `monitors.*.kvm` | The USB hub (vendor, product, port) of the KVM switch the monitors marked `kvm` come through: off in Hyprland while it is gone ([KVM switch](#kvm-switch)); the system side's udev rule. null: nothing of this runs | null | the Genesys `05e3:0610` at `5-1`; the ASUS and the Dell |
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
+| `lidSwitch` | The lid's switch, by its name in `hyprctl devices` (`switches`): while the lid is closed the built-in panel stays off, with or without another monitor on ([Built-in panel](#built-in-panel)). Needs `internalOutput`. null: the lid is not read | null | `Apple SMC power/lid events` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
 | `power.{enable,low,critical,efficientRefresh,sysfsCapacity}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on |
 | `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
@@ -153,6 +154,7 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
+  `lid` (the switch's name, only with `lidSwitch` set),
   `kvm` (the `kvm` monitors' outputs, only with `kvm.hub` set),
   `backlight` (the device name, only with `backlight` set),
   `power = true` (only with `power.enable`),
@@ -203,13 +205,34 @@ when one is. Hyprland's own stand-in output, `FALLBACK`, does not count. It
 changes only the `disabled` key of the panel's rule (`hl.monitor` with the
 same `output` keeps the rule's other keys), and only when the answer
 changes; Hyprland applies the rule at its next frame. No process runs for
-it, and the lid is not read.
+it.
+
+- **The lid** (with `lidSwitch` set; NightSprings-NixOS: `Apple SMC
+  power/lid events`): while it is closed the panel is off, whatever else is
+  on. With no external on, Hyprland then has no monitor and runs on
+  `FALLBACK`, which holds the workspaces; the session keeps running. Its
+  state is read from logind's `LidClosed` (`busctl get-property`) each time
+  the config runs, at login and at every reload (no answer: open), and then
+  followed through two binds Hyprland runs for the switch,
+  `switch:on:<name>` (closed) and `switch:off:<name>` (open), each with
+  `locked`, `ignore_mods` and `dont_inhibit`, so they also fire under the
+  lock screen, with keys held and while a window inhibits shortcuts (read
+  in Hyprland 0.57's `keybinds/Manager.cpp`, `canInvokeNow`). They have no
+  description, so the cheat sheet does not list them. When the lid closes
+  over the panel with no external on, the panel's workspace from 1 to 10 is
+  kept, and the panel comes back on it when the lid opens (not across a
+  reload, which forgets it: then 1). Opening the lid with an external on
+  changes nothing.
 
 - **At login** the config runs before any output exists, so the panel's
-  rule is on; it lights, then goes off when an external comes up. **At a
-  reload** the config runs with the monitors there are, so the rule is
-  right at once. The handlers are Hyprland's, dropped and set again at every
-  reload.
+  rule is on (off with the lid closed); it lights, then goes off when an
+  external comes up. A login with the lid closed and no external has no
+  monitor at all: read in Hyprland 0.57's `state/FallbackState.cpp`,
+  `FALLBACK` comes after 2 s and goes again at its first frame (the
+  `start` event), so the session runs with no output until the lid opens or
+  an external comes (not seen on the machine). **At a reload** the config runs with the monitors there
+  are, so the rule is right at once. The handlers and the lid's binds are
+  Hyprland's, dropped and set again at every reload.
 - **Workspaces** move by Hyprland's own rules (read in Hyprland 0.57's
   `state/workspace/LifecyclePolicy.cpp`, `LifecyclePolicyAdapter.cpp` and
   `PlacementController.cpp`): a monitor turned off or unplugged hands its
@@ -222,8 +245,9 @@ it, and the lid is not read.
   12 (`FALLBACK` held 11). So `internal.lua` picks two workspaces itself
   (`hl.dispatch`):
   - **taking over**, when `FALLBACK` leaves: the last workspace from 1 to 10
-    switched to on an external (`workspace.active`), or 1, recreated on the
-    panel if it was destroyed;
+    switched to on an external (`workspace.active`), or the one the panel
+    showed when the lid closed over it, or 1, recreated on the panel if it
+    was destroyed;
   - **handing back**, when an external comes on: `name:<internalOutput>`, a
     workspace no rule binds, if the panel showed one from 1 to 10.
     Otherwise Hyprland plugs the gap the returning workspace leaves on the
@@ -2894,7 +2918,15 @@ config on GitHub's runners, cause not known.
   and with both lit, and while away: with hot-plug held and no EDID (the
   externals off by connector name, with and without the state file at
   load), then the return with and without the EDID back, and with a clean
-  drop, then the return; and `kvm.lua`'s `dark()` and sysfs reader alone. Each
+  drop, then the return; with the lid (logind's answer faked, the switch
+  binds fired as Hyprland fires them): closed undocked (the panel off,
+  `FALLBACK`), closed and opened on 3 with and without a window, closed and
+  opened docked, closed then the KVM away with hot-plug held and with a
+  clean drop, then opened after a switch to 7, the KVM away and back while
+  closed, docked while closed, the session's start closed undocked and
+  docked, a reload closed undocked and docked, and the binds after a
+  reload; `wanted()` with the lid closed, and the reading of `busctl`'s
+  answer; and `kvm.lua`'s `dark()` and sysfs reader alone. Each
   case checks the rule changes made and the monitors left on, and the
   workspace cases what each monitor shows and holds
   (`tests/hypr/internal.lua`). Under 1 s.
