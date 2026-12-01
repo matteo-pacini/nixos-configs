@@ -52,8 +52,24 @@ function sent(st) {
     return copy(st, { refused: null });
 }
 
+// The percent shown: the battery driver's own `sysfsCapacity` when the helper
+// sends one, else UPower's Percentage. UPower 1.91.5 computes Percentage from
+// energy on MacBooks, which can sit under the driver's figure, the one the
+// charge limit acts on: 79.76 while the battery is held at 80.
 function pct(snap) {
-    return Math.round(Math.max(0, Math.min(100, Number(snap.percent) || 0)));
+    const raw = typeof snap.sysfsCapacity === "number" ? snap.sysfsCapacity : Number(snap.percent) || 0;
+    return Math.round(Math.max(0, Math.min(100, raw)));
+}
+
+// Seconds left to the charge limit, or 0 for unknown or already there.
+// UPower's TimeToFull is the time to 100%: this takes the share of it left
+// to the limit, from UPower's unrounded percent, which TimeToFull comes from.
+function timeToLimit(snap) {
+    const p = Number(snap.percent) || 0;
+    const end = Number(snap.endThreshold) || 0;
+    if (!(snap.timeToFull > 0) || p >= end || p >= 100)
+        return 0;
+    return Math.round(snap.timeToFull * (end - p) / (100 - p));
 }
 
 // The charge limit is on: the battery supports one and UPower has it enabled.
@@ -153,7 +169,8 @@ function status(snap, limits) {
     }
     case "charging": {
         const to = limitOn(snap) ? `Charging to the ${end}% limit` : "Charging";
-        return snap.timeToFull > 0 ? `${to} · about ${duration(snap.timeToFull)}` : to;
+        const time = limitOn(snap) ? timeToLimit(snap) : snap.timeToFull;
+        return time > 0 ? `${to} · about ${duration(time)}` : to;
     }
     case "held":
         return `Plugged in · held at the ${end}% limit`;
@@ -328,4 +345,4 @@ function hints(st, limits) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { PRESETS, initial, apply, healthy, helperLost, sent, level, kind, clock, duration, bar, status, picker, charge, stats, figures, refusedText, view, key, hints };
+    module.exports = { PRESETS, initial, apply, healthy, helperLost, sent, level, kind, pct, timeToLimit, clock, duration, bar, status, picker, charge, stats, figures, refusedText, view, key, hints };

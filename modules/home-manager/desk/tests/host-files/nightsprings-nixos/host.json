@@ -11,7 +11,8 @@
   "power": {
     "critical": 10,
     "efficientRefresh": 60,
-    "low": 20
+    "low": 20,
+    "sysfsCapacity": true
   },
   "system": {
     "ac": "macsmc-ac",

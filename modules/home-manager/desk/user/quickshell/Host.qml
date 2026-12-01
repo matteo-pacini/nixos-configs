@@ -31,7 +31,8 @@ Singleton {
     // system/profile.js): {} without one, which reads only /proc.
     readonly property var system: file.system ?? ({})
     // The power panel and battery item (custom.desk.power): { low, critical,
-    // efficientRefresh }, or null on a host without them.
+    // efficientRefresh, sysfsCapacity (only when true) }, or null on a host
+    // without them.
     readonly property var power: file.power ?? null
 
     // shell.qml's components that belong to an optional panel.

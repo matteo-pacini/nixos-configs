@@ -331,6 +331,35 @@ async def services(address):
     check("stdin closed: exit 0", 0, code)
     await upower.stop()
     await ppd.stop()
+    await sysfs_capacity(address)
+
+
+async def sysfs_capacity(address):
+    """--sysfs-capacity: the driver's `capacity`, named by NativePath as UPower
+    gives it (a full sysfs path), from a fake /sys."""
+    sysfs = os.path.join(WORK, "sys")
+    supply = os.path.join(sysfs, "class", "power_supply", "test-battery")
+    os.makedirs(supply, exist_ok=True)
+    with open(os.path.join(supply, "capacity"), "w") as f:
+        f.write("80\n")
+    upower = await start_upower(address, {BAT: battery(
+        NativePath=Variant("s", "/sys/devices/platform/test/power_supply/test-battery"))})
+    ppd = await start_ppd(address, [PPD], "balanced")
+    env = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=address, DESK_POWER_SYSFS=sysfs)
+    helper = await Helper.start(env, "--sysfs-capacity")
+    check("sysfs capacity read beside UPower's percent", snap(sysfsCapacity=80), await helper.line())
+    with open(os.path.join(supply, "capacity"), "w") as f:
+        f.write("81\n")
+    await upower.change(BAT, DEVICE, {"Percentage": Variant("d", 80.2)})
+    check("sysfs capacity read again when UPower's battery changes",
+          snap(percent=80.2, sysfsCapacity=81), await helper.line())
+    os.remove(os.path.join(supply, "capacity"))
+    await upower.change(BAT, DEVICE, {"Percentage": Variant("d", 80.0)})
+    check("sysfs capacity unreadable: null", snap(percent=80.0, sysfsCapacity=None), await helper.line())
+    rest, code = await helper.close()
+    check("--sysfs-capacity: exit 0", 0, code)
+    await upower.stop()
+    await ppd.stop()
 
 
 # ---- refresh rate in Efficient ------------------------------------------------

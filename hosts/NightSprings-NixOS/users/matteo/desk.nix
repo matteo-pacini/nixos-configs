@@ -83,10 +83,12 @@
     kvm.typecReprobe = true;
 
     # The battery item and the power panel; the built-in panel runs at 60 Hz
-    # in Efficient on battery.
+    # in Efficient on battery. The percent is the SMC's, as its charge limit
+    # sees it.
     power = {
       enable = true;
       efficientRefresh = 60;
+      sysfsCapacity = true;
     };
 
     # The MacBook keyboard and the ALT keyboard have no Print key.

@@ -105,10 +105,36 @@ t("status lines", () => {
     assert.equal(s("01-battery"), "On battery · about 4 h 10 min left");
     assert.equal(s("01b-estimating"), "On battery · estimating the time left");
     assert.equal(s("02-low"), "On battery, low · about 52 min left");
-    assert.equal(s("04-charging"), "Charging to the 80% limit · about 55 min");
+    // 55 min to 100% from 46%: 34 of the 54 points left are to the limit.
+    assert.equal(s("04-charging"), "Charging to the 80% limit · about 35 min");
     assert.equal(s("05-limited"), "Plugged in · held at the 80% limit");
     assert.equal(s("06-topping-up"), "Plugged in · topping up to 100%");
     assert.equal(s("07-full"), "Plugged in · full");
+});
+
+t("time to the limit: TimeToFull scaled from the unrounded percent", () => {
+    const charging = changes => Object.assign({}, fixture("04-charging").snap, changes);
+    assert.equal(P.timeToLimit(charging({})), Math.round(3300 * 34 / 54));
+    assert.equal(P.timeToLimit(charging({ percent: 79.76, timeToFull: 6000 })), Math.round(6000 * 0.24 / 20.24));
+    assert.equal(P.timeToLimit(charging({ percent: 80 })), 0);
+    assert.equal(P.timeToLimit(charging({ percent: 85 })), 0);
+    assert.equal(P.timeToLimit(charging({ percent: 100, endThreshold: 100 })), 0);
+    assert.equal(P.timeToLimit(charging({ timeToFull: 0 })), 0);
+    const st = snap => P.status(snap, LIMITS);
+    assert.equal(st(charging({ percent: 80 })), "Charging to the 80% limit");
+    // With the limit off, TimeToFull is the time to 100% already.
+    assert.equal(st(charging({ limited: false, thresholdSupported: false })), "Charging · about 55 min");
+});
+
+t("percent: the driver's capacity over UPower's when sent", () => {
+    const held = changes => Object.assign({}, fixture("05-limited").snap, changes);
+    assert.equal(P.pct(held({ percent: 79.76, sysfsCapacity: 80 })), 80);
+    assert.equal(P.pct(held({ percent: 79.4 })), 79);
+    assert.equal(P.pct(held({ percent: 79.4, sysfsCapacity: 80 })), 80);
+    assert.equal(P.pct(held({ percent: 80.4, sysfsCapacity: 79 })), 79);
+    assert.equal(P.pct(held({ percent: 79.4, sysfsCapacity: null })), 79);
+    const b = P.bar({ snap: held({ percent: 79.4, sysfsCapacity: 80 }) }, LIMITS);
+    assert.deepEqual([b.text, b.fill], ["80%", 0.8]);
 });
 
 t("picker: enabled on battery, greyed and ringed on AC with the strip", () => {
