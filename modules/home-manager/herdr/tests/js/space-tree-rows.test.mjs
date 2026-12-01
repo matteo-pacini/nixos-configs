@@ -245,6 +245,15 @@ test("an agent row shows its pane's branch label only when the pane works elsewh
   assert.ok(find(find(tree, "ag-t3"), "bl-t3"));
 });
 
+test("a sidebar label is compact: another repo shows its name only, the tooltip the whole place", async () => {
+  const { view, cx } = await start(placesWorld());
+  const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
+  const repo = find(view.render(cx), "bl-t2");
+  assert.deepEqual(texts(repo), ["herdr"]);
+  assert.equal(repo.tip, "Another repo: herdr · fix-x\nClick: copy fix-x");
+  assert.ok(texts(find(view.render(cx), "bl-t3")).includes("feat/peek"));
+});
+
 test("an agent row has no label while its pane's git is unknown", async () => {
   const world = placesWorld();
   delete world.git[`${HOME}/herdr`];

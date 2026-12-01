@@ -221,7 +221,7 @@ export default class Tree extends View {
 
   spaceMenu(w) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "space-menu", kind: "popup", width: 260, height: 280, props: { tab: "space", target: { id: w.id } } });
+    openOverlay({ mod: "space-menu", kind: "popup", width: 300, height: 280, props: { tab: "space", target: { id: w.id } } });
   }
 
   initMenu(cx) {
@@ -553,9 +553,10 @@ export default class Tree extends View {
       .when(Boolean(pic), (el) => el.child(div().id(`fold-${key}`)
         .when(subs.length > 0, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); this.toggle(key, cx); }))
         .child(pic)))
-      .child(div().flex_1().min_w(0).truncate().when(boxed, (el) => el.font_medium())
+      // Beside a branch label the name keeps 48 px, so the row still says whose it is.
+      .child(div().flex_1().min_w(away ? 48 : 0).truncate().when(boxed, (el) => el.font_medium())
         .text_color(urgency === "idle" && !a.focused ? t.muted : t.foreground).child(name))
-      .when(Boolean(away), (el) => el.child(branchLabel(t, `bl-${a.address}`, away, 17)))
+      .when(Boolean(away), (el) => el.child(branchLabel(t, `bl-${a.address}`, away, 17, true)))
       .when(subs.length > 0 && this.closed.has(key), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(String(subs.length))))
       .when(outdated, (el) => el.child(div().size(5).flex_none().rounded(3).bg(ORANGE)))
       .when(Boolean(labels?.[KEEP]), (el) => el.child(svg("mods/pane-header/flame.svg").size(10).flex_none().text_color(t.ansi2)))
