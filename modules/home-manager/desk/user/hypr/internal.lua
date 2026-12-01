@@ -1,5 +1,7 @@
 -- The built-in panel (custom.desk.internalOutput): on while no other monitor
--- is on, off while at least one is. monitors.lua calls follow() after the
+-- is on, off while at least one is, and off while the lid is closed (with
+-- custom.desk.lidSwitch), even with no other monitor on: Hyprland then runs
+-- on its FALLBACK output. monitors.lua calls follow() after the
 -- host's monitor rules, so the panel's own rule (mode, position, cm) is in
 -- place and only its `disabled` key changes here. Hyprland moves the
 -- workspaces itself: a monitor turned off hands its workspaces to the first
@@ -15,11 +17,18 @@ local FALLBACK = "FALLBACK"
 -- The workspaces the bindings reach (bindings.lua, SUPER + 1 to 0).
 local FIRST, LAST = 1, 10
 
--- Whether the internal panel should be on: no monitor other than `internal`
--- is enabled. `monitors` is a list of { name, enabled } (Hyprland's monitor
--- objects, or plain tables). A monitor being removed is still listed while
--- monitor.removed runs, but already off.
-function M.wanted(monitors, internal)
+-- logind's view of the lid. busctl prints "b true" or "b false".
+local LID_COMMAND = "busctl --timeout=2 get-property org.freedesktop.login1 /org/freedesktop/login1 "
+    .. "org.freedesktop.login1.Manager LidClosed 2>/dev/null"
+
+-- Whether the internal panel should be on: the lid is not `closed` and no
+-- monitor other than `internal` is enabled. `monitors` is a list of { name,
+-- enabled } (Hyprland's monitor objects, or plain tables). A monitor being
+-- removed is still listed while monitor.removed runs, but already off.
+function M.wanted(monitors, internal, closed)
+    if closed then
+        return false
+    end
     for _, m in ipairs(monitors) do
         if m.name ~= internal and m.name ~= FALLBACK and m.enabled then
             return false
@@ -37,13 +46,34 @@ local function panelOn(monitors, internal)
     end
 end
 
+-- Whether logind reports the lid closed, read through `command` (a shell
+-- command printing busctl's answer; default: logind's LidClosed). Anything
+-- but "b true", including no answer, is open.
+function M.lidClosed(command)
+    local p = io.popen(command or LID_COMMAND)
+    if not p then
+        return false
+    end
+    local out = p:read("a") or ""
+    p:close()
+    return out:match("^b true") ~= nil
+end
+
 -- Sets the panel's rule from the monitors there are now, and again on every
 -- monitor added or removed, and picks the workspace the panel shows while it
--- takes over. Hyprland drops these handlers at a reload, which runs the
--- config, and so this, again.
-function M.follow(internal)
+-- takes over. Hyprland drops these handlers and binds at a reload, which runs
+-- the config, and so this, again.
+-- `lid`: the lid switch's name as Hyprland lists it (`hyprctl devices`), or
+-- nil to ignore the lid. Its state is read once here (`opts.lidClosed`, a
+-- function, replaces M.lidClosed for the tests), then followed through
+-- switch binds.
+function M.follow(internal, lid, opts)
+    opts = opts or {}
+    local closed = lid ~= nil and (opts.lidClosed or M.lidClosed)()
     local on = nil
-    -- The last workspace from FIRST to LAST switched to on an external.
+    -- The workspace from FIRST to LAST the panel takes over on: the last one
+    -- switched to on an external, or the one the panel showed when the lid
+    -- closed over it with no external on.
     local last = nil
 
     local function show(workspace)
@@ -52,7 +82,7 @@ function M.follow(internal)
 
     local function sync()
         local monitors = hl.get_monitors({ all = true })
-        local want = M.wanted(monitors, internal)
+        local want = M.wanted(monitors, internal, closed)
         -- Only on a change: turning the panel off or on is itself a monitor
         -- removed or added.
         if want ~= on then
@@ -65,11 +95,17 @@ function M.follow(internal)
             -- focus) would make the plug that external's active workspace.
             -- Showing a workspace no rule binds first avoids that; it is
             -- emptied, and destroyed, when the panel goes. The focus is still
-            -- on the panel here.
+            -- on the panel here. With no external on (the lid closed), the
+            -- workspaces go to FALLBACK and nothing takes one back: the
+            -- panel's is kept for when the lid opens.
             local panel = panelOn(monitors, internal)
             local active = panel and panel.active_workspace
             if not want and active and active.id and active.id >= FIRST and active.id <= LAST then
-                show("name:" .. internal)
+                if M.wanted(monitors, internal) then
+                    last = active.id
+                else
+                    show("name:" .. internal)
+                end
             end
         end
     end
@@ -86,7 +122,7 @@ function M.follow(internal)
     -- that, and take FIRST back as on any return (sync()).
     local function land(monitors)
         local panel = panelOn(monitors, internal)
-        if not (panel and M.wanted(monitors, internal)) then
+        if not (panel and M.wanted(monitors, internal, closed)) then
             return
         end
         local target = last or FIRST
@@ -97,6 +133,19 @@ function M.follow(internal)
     end
 
     sync()
+    if lid then
+        -- A switch's "on" is libinput's LIBINPUT_SWITCH_STATE_ON, for a lid
+        -- closed. locked: also under the lock screen; ignore_mods: whatever
+        -- keys are held; dont_inhibit: also while a window inhibits shortcuts.
+        local function follow(state)
+            return function()
+                closed = state
+                sync()
+            end
+        end
+        hl.bind("switch:on:" .. lid, follow(true), { locked = true, ignore_mods = true, dont_inhibit = true })
+        hl.bind("switch:off:" .. lid, follow(false), { locked = true, ignore_mods = true, dont_inhibit = true })
+    end
     hl.on("monitor.added", sync)
     hl.on("monitor.removed", sync)
     hl.on("monitor.removed", function(monitor)

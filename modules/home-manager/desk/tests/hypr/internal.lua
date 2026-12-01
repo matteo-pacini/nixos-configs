@@ -8,6 +8,11 @@
 -- `hyprctl eval`, as desk-kvm calls it), its state file and its reading of
 -- DRM's connectors, which the model fakes.
 --
+-- With host.lua's `lid`, the lid too: logind's LidClosed read at each load
+-- (faked), and the switch binds internal.lua sets, fired as Hyprland fires
+-- them (src/keybinds/Manager.cpp onSwitchOnEvent: "switch:on:<name>" for a
+-- lid closed, "switch:off:<name>" for open).
+--
 -- The model follows the source (src/output/Monitor.cpp, src/state/
 -- FallbackState.cpp, src/state/MonitorState.cpp, src/config/shared/monitor/
 -- MonitorRuleManager.cpp, src/state/workspace/{LifecyclePolicy,
@@ -87,6 +92,9 @@ local calls -- every hl.monitor call, as "eDP-1 off" / "eDP-1 on"
 local pending -- an hl.monitor call not yet applied
 local rules -- the externals' rules set since the config ran (kvm.lua), in Hyprland's order: { output, disabled }
 local dark -- an external's name -> true: on in Hyprland, but DRM gives it no CRTC
+local binds -- key string -> the function hl.bind was given
+local lidClosed -- what logind answers for LidClosed
+local lidName -- host.lua's `lid`
 
 local function find(name)
     for i, m in ipairs(monitors) do
@@ -495,6 +503,15 @@ hl = {
     dispatch = function(dispatcher)
         dispatcher()
     end,
+    bind = function(keys, f, opts)
+        assert(type(f) == "function", "a bind needs a function")
+        assert(
+            opts and opts.locked and opts.ignore_mods and opts.dont_inhibit,
+            "a switch bind must fire while locked, with keys held and while shortcuts are inhibited"
+        )
+        assert(binds[keys] == nil, "bound twice: " .. keys)
+        binds[keys] = f
+    end,
     workspace_rule = function()
         assert(loadingHost, "a workspace rule outside host.lua")
     end,
@@ -515,8 +532,10 @@ end
 local function load()
     handlers = {}
     rules = {}
+    binds = {}
     loadingHost = true
     local host = dofile(hostLua)
+    lidName = host.lid
     host.monitors()
     loadingHost = false
     assert(panelRule, "host.lua has no rule for " .. INTERNAL)
@@ -531,13 +550,19 @@ local function load()
         end
         dofile(kvmLua).setup(host.kvm, { state = KVM_STATE, drm = drm })
     end
-    dofile(internalLua).follow(INTERNAL)
+    dofile(internalLua).follow(INTERNAL, host.lid, {
+        lidClosed = function()
+            return lidClosed
+        end,
+    })
 end
 
 local steps = {}
 -- Hyprland starting: the config runs before any output exists.
--- `away`: with the state file from an earlier session's away().
-function steps.start(away)
+-- `away`: with the state file from an earlier session's away(); `closed`:
+-- with the lid closed.
+function steps.start(away, closed)
+    lidClosed = closed == true
     monitors, enabled, workspaces, focus = {}, {}, {}, nil
     remembered, returns, later = {}, {}, {}
     fallbackOn, fallbackQueued = false, false
@@ -603,6 +628,14 @@ end
 -- it on.
 function steps.dark(name)
     dark[name] = true
+end
+-- The lid closes or opens: logind's answer changes, and Hyprland runs the
+-- switch's bind for the new state.
+function steps.lid(state)
+    assert(state == "closed" or state == "open", "lid: closed or open")
+    lidClosed = state == "closed"
+    local f = assert(binds[(lidClosed and "switch:on:" or "switch:off:") .. lidName], "no bind for the lid")
+    f()
 end
 -- A window opens on workspace id.
 function steps.window(id)
@@ -683,6 +716,9 @@ local back = {
 -- Hyprland adds the outputs present at its start in one go, the externals
 -- with no EDID; desk-kvm's `start` finds no hub and calls away().
 local startBlind = { { "start" }, { "plug", "eDP-1" }, { "plugBlind", "ASUS", "Dell" }, { "frame" } }
+local undocked = { { "start" }, { "plug", "eDP-1" }, { "frame" } }
+local closeLid = { { "lid", "closed" }, { "frame" } }
+local openLid = { { "lid", "open" }, { "frame" } }
 local blindCalls =
     { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "ASUS by name off", "Dell by name off", "eDP-1 on" }
 local function plus(list, ...)
@@ -1101,6 +1137,111 @@ local cases = {
         "ASUS Dell",
         "ASUS=1 (1), Dell=6 (6)",
     },
+    {
+        "lid closed undocked: the panel off, FALLBACK holds the session",
+        seq(undocked, closeLid),
+        { "eDP-1 on", "eDP-1 off" },
+        "FALLBACK",
+        "FALLBACK=11 (11)",
+    },
+    {
+        "lid closed on 3 undocked, then open: the panel back on 3",
+        seq(undocked, { { "switch", 3 } }, closeLid, openLid),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=3 (3)",
+    },
+    {
+        "lid closed on 3 with a window there, then open: the panel on 3 with it",
+        seq(undocked, { { "switch", 3 }, { "window", 3 } }, closeLid, openLid),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=3 (3)",
+    },
+    {
+        "lid closed docked: no rule change, the externals keep 1 and 6",
+        seq(docked, closeLid),
+        { "eDP-1 on", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "lid opened docked: no rule change",
+        seq(docked, closeLid, openLid),
+        { "eDP-1 on", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "lid closed, then the KVM away with HPD held: the panel stays off, FALLBACK",
+        seq(docked, closeLid, away),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off" },
+        "FALLBACK",
+        "FALLBACK=11 (11)",
+    },
+    {
+        "lid closed, the KVM takes both externals: the panel stays off, FALLBACK",
+        seq(docked, closeLid, { { "unplug", "ASUS", "Dell" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off" },
+        "FALLBACK",
+        "FALLBACK=11 (11)",
+    },
+    {
+        "lid closed after switching to 7, the KVM away, the lid opens: the panel takes over on 7",
+        seq(docked, { { "switch", 7 } }, closeLid, away, openLid),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=7 (7)",
+    },
+    {
+        "lid closed, the KVM away and back: the externals on 1 and 6, the panel never on",
+        seq(docked, closeLid, away, back),
+        { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "ASUS on", "Dell on" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "lid closed undocked, then docked: the externals take 1 and 6, the panel stays off",
+        seq(undocked, closeLid, { { "plug", "ASUS", "Dell" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "session start with the lid closed, undocked: the panel never on; the lid opens: on 1",
+        seq({ { "start", false, true }, { "plug", "eDP-1" }, { "frame" } }, openLid),
+        { "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "session start with the lid closed, docked: the panel never on",
+        seq({ { "start", false, true }, { "plug", "eDP-1", "ASUS", "Dell" }, { "frame" } }),
+        { "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "a reload with the lid closed, undocked: the panel stays off",
+        seq(undocked, closeLid, { { "reload" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 off" },
+        "FALLBACK",
+        "FALLBACK=11 (11)",
+    },
+    {
+        "a reload with the lid closed, docked: the panel stays off",
+        seq(docked, closeLid, { { "reload" }, { "frame" } }),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 off" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "after a reload with the lid closed the new binds follow the lid: open, the panel on",
+        seq(undocked, closeLid, { { "reload" }, { "frame" } }, openLid),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
 }
 
 local failed = 0
@@ -1175,6 +1316,10 @@ check("wanted: FALLBACK is no external", true, M.wanted({ { name = "FALLBACK", e
 check("wanted: an external connected but off is no external", true,
     M.wanted({ { name = "DP-1", enabled = false } }, "eDP-1"))
 check("wanted: an external on", false, M.wanted({ { name = "DP-2", enabled = true } }, "eDP-1"))
+check("wanted: only the panel, the lid closed", false, M.wanted({ { name = "eDP-1", enabled = true } }, "eDP-1", true))
+check("lidClosed: logind says true", true, M.lidClosed("echo 'b true'"))
+check("lidClosed: logind says false", false, M.lidClosed("echo 'b false'"))
+check("lidClosed: no answer is open", false, M.lidClosed("exit 1"))
 
 -- kvm.lua's dark() and its sysfs reader on their own.
 local K = dofile(kvmLua)

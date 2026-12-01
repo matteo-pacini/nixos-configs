@@ -140,7 +140,7 @@ let
         powerKeyMenu = ${luaValue cfg.powerKeyMenu},
     ${
       lib.optionalString (cfg.internalOutput != null) "    internal = ${luaValue cfg.internalOutput},\n"
-    }${
+    }${lib.optionalString (cfg.lidSwitch != null) "    lid = ${luaValue cfg.lidSwitch},\n"}${
       lib.optionalString (cfg.kvm.hub != null)
         "    kvm = { ${lib.concatMapStringsSep ", " luaValue kvmOutputs} },\n"
     }${
@@ -375,6 +375,13 @@ in
       default = null;
       example = "eDP-1";
       description = "The built-in panel's connector: Hyprland turns it on while no other monitor is on and off while one is, live as monitors come and go. Its entry in `monitors` gives its mode; the bar shows every workspace on it. null: no built-in panel.";
+    };
+
+    lidSwitch = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "Lid Switch";
+      description = "The lid's switch, by its name in `hyprctl devices` (`switches`): while the lid is closed Hyprland keeps `internalOutput` off, even with no other monitor on. Its state comes from logind's `LidClosed` when the config runs, then from the switch's events. null: the lid is not read.";
     };
 
     backlight = lib.mkOption {
@@ -652,6 +659,10 @@ in
           cfg.internalOutput != null
           -> lib.any (m: m.output == cfg.internalOutput && !m.disabled) cfg.monitors;
         message = "custom.desk.internalOutput needs an entry in custom.desk.monitors with that output, not disabled.";
+      }
+      {
+        assertion = cfg.lidSwitch != null -> cfg.internalOutput != null;
+        message = "custom.desk.lidSwitch needs custom.desk.internalOutput.";
       }
       {
         assertion = (cfg.kvm.hub != null) == (kvmOutputs != [ ]);

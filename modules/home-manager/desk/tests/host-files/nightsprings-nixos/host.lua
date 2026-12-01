@@ -6,6 +6,7 @@ return {
     gaming = false,
     powerKeyMenu = false,
     internal = "eDP-1",
+    lid = "Apple SMC power/lid events",
     kvm = { "desc:ASUSTek COMPUTER INC ROG PG278QR #ASO0f7HLJ+Pd", "desc:Dell Inc. DELL U2719D 7CGY223" },
     backlight = "apple-panel-bl",
     power = true,
