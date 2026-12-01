@@ -142,3 +142,12 @@ test("endHeight: grows with lines and boxes, never below the failure states", ()
   const big = { lines: [{ text: "x".repeat(60) }, { text: "y" }, { text: "z" }], kids: [{}, {}], inner: [{}] };
   assert.equal(endHeight(big), 36 + 42 + (14 + 38 + 14 + 19 + 14 + 19) + (44 + 48) + (44 + 24) + 14 + 14 + 32);
 });
+
+test("endHeight: a session id wraps whole, so the resume line takes three rows", () => {
+  // endPlan's Close line for a Claude Code agent with a real session id: 95
+  // characters, which the dialog draws on three rows (the id doesn't fit
+  // after "claude --resume" and moves down whole). Two rows cut off the buttons.
+  const line = "Its pane closes. claude --resume 5c05c735-5a89-49a1-80d1-d4bfeede114d still opens the session.";
+  const plan = { lines: [{ text: line, tone: "muted" }], kids: [{}], inner: [] };
+  assert.equal(endHeight(plan), 36 + 42 + (14 + 19 * 3) + (44 + 24) + 14 + 14 + 32);
+});

@@ -429,7 +429,7 @@ test("Close asks first for a working agent, then ends it and closes itself", asy
   assert.deepEqual(lines(view, cx), ["Ending lead…"]);
   await Promise.all(tasks);
   assert.deepEqual(calls.filter(([n]) => n === "exec" || n === "closeOverlay").map(([n, a, b]) => (n === "exec" ? [n, a, b.slice(2)] : [n, a])),
-    [["exec", "sh", ["close", "1", "t1"]], ["closeOverlay", "ov"]]);
+    [["exec", "sh", ["close", "1", "0", "t1"]], ["closeOverlay", "ov"]]);
 });
 
 test("a dialog opened to start runs at once", async () => {
@@ -468,7 +468,7 @@ test("a quit that didn't take offers Close, which closes it", async () => {
   find(view.render(cx), "end-go").on.on_click({}, cx);
   await Promise.all(tasks);
   assert.deepEqual(calls.filter(([n]) => n === "exec" || n === "closeOverlay").map(([n, a, b]) => (n === "exec" ? [n, a, b.slice(2)] : [n, a])),
-    [["exec", "sh", ["close", "1", "t1"]], ["closeOverlay", "ov"]]);
+    [["exec", "sh", ["close", "1", "0", "t1"]], ["closeOverlay", "ov"]]);
 });
 
 test("the dialog lists the sub-agents that end with it, in a box", async () => {

@@ -42,3 +42,4 @@ export const closeOverlay = stub("closeOverlay");
 export const props = stub("props");
 export const home = stub("home");
 export const keys = stub("keys");
+export const knownAgents = stub("knownAgents");

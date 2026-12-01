@@ -141,18 +141,20 @@ export async function quitAgent(address, app, { working } = {}) {
   throw Object.assign(new Error("it didn't quit"), { code: "timeout" });
 }
 
-// Kills the first $1 terminals named after it, then removes them all. One
-// script, so a dialog closed midway can't leave it half done (AGENTS.md). A
-// terminal already gone or ended is no failure; any other kill failure stops
-// it before anything is removed. `hc rm` only takes an ended terminal, so it
-// is retried while a kill lands.
-const CLOSE = `n=$1; shift; i=0
+// Of the terminals named after $1 and $2, kills the first $1, then removes
+// all but the first $2. One script, so a dialog closed midway can't leave it half done
+// (AGENTS.md). A terminal already gone or ended is no failure; any other kill
+// failure stops it before anything is removed. `hc rm` only takes an ended
+// terminal, so it is retried while a kill lands.
+const CLOSE = `n=$1 keep=$2; shift 2; i=0
 for t in "$@"; do
   [ "$i" -lt "$n" ] || break; i=$((i + 1))
   err=$(hc kill "$t" 2>&1 >/dev/null); c=$?
   case $c in 0|3|11) ;; *) printf '%s\\n' "$err" >&2; exit 1 ;; esac
 done
+i=0
 for t in "$@"; do
+  i=$((i + 1)); [ "$i" -gt "$keep" ] || continue
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     hc rm "$t" >/dev/null 2>&1 && break
     hc get "$t" >/dev/null 2>&1 || break
@@ -160,9 +162,11 @@ for t in "$@"; do
   done
 done`;
 
-async function killAndRemove(kill, rm) {
+// Kills `kill` and removes them and `rm`; with `keep`, the killed ones stay,
+// ended, and only `rm` is removed.
+async function killAndRemove(kill, rm, { keep = false } = {}) {
   if (!kill.length && !rm.length) return;
-  const r = await exec("sh", ["-c", CLOSE, "close", String(kill.length), ...kill, ...rm]);
+  const r = await exec("sh", ["-c", CLOSE, "close", String(kill.length), String(keep ? kill.length : 0), ...kill, ...rm]);
   if (r.code !== 0) {
     const err = (r.stderr ?? "").trim();
     let why = err;
@@ -182,12 +186,17 @@ function subtree(terms, address) {
 }
 
 /** Ends the terminal at `address` and the sub-agents under it (`hc kill`),
- *  and removes it and every terminal under it, ended ones too (`hc rm`).
+ *  and removes every terminal under it, ended ones too (`hc rm`). It removes
+ *  `address` itself only when it has no live parent: a live parent gets hc's
+ *  exit note, "Read: hc read <address>", so the ended terminal stays for
+ *  that read, and the parent removes it as it would any helper of its own.
  *  Throws Error("hc kill failed: …") when the kill failed; then nothing was
- *  removed. A terminal that has already ended is removed. */
+ *  removed. A terminal that has already ended is removed, as above. */
 export async function closeAgent(address) {
-  const under = subtree(terminals(), address).map((k) => k.address);
-  await killAndRemove([address], under);
+  const terms = terminals();
+  const under = subtree(terms, address).map((k) => k.address);
+  const parent = terms.find((k) => k.address === terms.find((k) => k.address === address)?.parent);
+  await killAndRemove([address], under, { keep: parent?.state === "live" });
 }
 
 /** Ends the agent at `address`. "close" is closeAgent. "quit" ends and

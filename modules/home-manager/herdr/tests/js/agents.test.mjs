@@ -377,6 +377,27 @@ test("closeAgent: a failed kill changes nothing and says why", async () => {
   assert.deepEqual(h.log(), ["kill nexus/t4k"], "nothing removed");
 });
 
+test("closeAgent: a sub-agent whose parent lives is killed but kept, for the parent's `hc read`", async () => {
+  // hc types "<hc>t2 … exited (exit 129). Read: hc read t2</hc>" into t1:
+  // removing t2 would leave that read with "no terminal".
+  const h = fakeHc({ t1: "live", t2: "live", t3: "dying" });
+  mock({ exec: h.exec, terminals: () => tree });
+  await closeAgent("t2");
+  const log = h.log();
+  assert.deepEqual(log.filter((l) => l.startsWith("kill")), ["kill t2"]);
+  assert.ok(!log.includes("rm t2"), "not removed");
+  assert.equal(h.left("t2"), true, "its record stays, ended");
+  assert.equal(h.left("t3"), false, "what was under it goes: its notes went to t2");
+  assert.equal(h.left("t1"), true);
+});
+
+test("closeAgent: a sub-agent whose parent has ended is removed", async () => {
+  const h = fakeHc({ t2: "live" });
+  mock({ exec: h.exec, terminals: () => [{ address: "t1", state: "finished" }, { address: "t2", parent: "t1", state: "live" }] });
+  await closeAgent("t2");
+  assert.equal(h.left("t2"), false);
+});
+
 test("endAgent: quit leaves the agent's shell, and ends the sub-agents that would outlive it", async () => {
   const h = fakeHc({ t1: "live", t2: "live", t3: "live", t4: "finished" });
   let quit = false;
