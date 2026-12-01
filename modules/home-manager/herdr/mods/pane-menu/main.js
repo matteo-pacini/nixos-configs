@@ -74,7 +74,8 @@ async function addContext(terminal, pane, level) {
   const self = agents().find((a) => a.address === terminal);
   if (!self) return fail(`${terminal} is gone`);
   const host = (await exec("uname", ["-n"])).stdout.trim();
-  const text = contextPrompt({ level, self, agents: agents(), spaces: spaces(), names: (m) => m ?? host, now: new Date() });
+  const labelsOf = (address) => terminals().find((k) => k.address === address)?.labels;
+  const text = contextPrompt({ level, self, agents: agents(), spaces: spaces(), panes: panes(), labelsOf, names: (m) => m ?? host, now: new Date() });
   if (!(await copy(text))) return fail("the clipboard didn't take it");
   notify({ title: "Copied herdr context", body: "Paste it into the agent.", level: "success" });
   run("pane.focus", { pane });

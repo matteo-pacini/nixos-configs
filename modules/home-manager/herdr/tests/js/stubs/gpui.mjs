@@ -3,6 +3,7 @@
 // that returns the element, except:
 //   id(x)            -> el.key
 //   child / children -> el.kids
+//   tooltip(text)    -> el.tip
 //   when(cond, fn)   -> fn(el) when cond is truthy
 //   on_*(…, fn)      -> el.on[name] = fn (its last argument), e.g. el.on.on_click;
 //                       one given a button first is also el.on[`${name}_${button}`],
@@ -17,6 +18,9 @@ const RECORDED = {
   },
   children(el, cs) {
     el.kids.push(...cs);
+  },
+  tooltip(el, text) {
+    el.tip = text;
   },
 };
 

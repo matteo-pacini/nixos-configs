@@ -1,32 +1,24 @@
 // The status bar for the focused terminal: a copy of herdr-app's shipped
 // `workspace-status` mod (machine, agents, palette hint) with that terminal's
-// branch and ahead/behind, and its GitHub pull request's state and checks.
-// It follows the focused terminal's live folder, so a cd in any pane moves
-// it; the sidebar (space-tree) shows each space's own branch.
+// address and its branch's GitHub pull request, state and checks. It follows
+// where the focused pane works (lib/place.js paneCwd), so a cd in any pane
+// moves it; the pane headers and the sidebar show each pane's branch.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, focused, theme, run, window, keys, settings, home } from "herdr";
+import { spaces, agents, panes, terminals, focused, theme, run, window, keys, settings } from "herdr";
 import { location, openUrl } from "./lib/ui.js";
 import { gitInfo, origin, plain } from "./lib/git.js";
-import { lookup, nextDelay, counts, tooltip, checksUrl, onGitHub, relation } from "./lib/pr.js";
+import { lookup, nextDelay, counts, tooltip, checksUrl, onGitHub } from "./lib/pr.js";
+import { paneCwd } from "./lib/place.js";
 
 // How often a place's git is looked at again while the window is in front:
-// commits and pushes from outside a pane's turn move ahead/behind.
+// commits and pushes from outside a pane's turn move the branch.
 const FALLBACK = 30000;
 // Narrower than this, the PR title goes and a failed check's name shortens.
 const WIDE = 1000;
 
 const where = (loc) => JSON.stringify([loc.on ?? null, loc.cwd]);
-
-// A space's anchor: its first terminal's live folder, else where it was made
-// (as space-tree and the shipped mods take a space's repo).
-function anchorOf(space, ps) {
-  if (!space) return null;
-  const tabs = new Set((space.tabs ?? []).map((c) => c.id));
-  const cwd = ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || space.folder;
-  return cwd ? { on: space.machine ?? null, cwd } : null;
-}
 
 export default class StatusBar extends View {
   init(_props, cx) {
@@ -35,7 +27,9 @@ export default class StatusBar extends View {
     this.origins = {}; // info.repo -> origin URL or null
     this.prs = {}; // JSON [repo, branch] -> { pr (null: none), next }
     this.pending = new Set();
-    this.here = null; // the focused terminal's { on, cwd }, kept while a mod pane has focus
+    // The focused terminal's { on, cwd, terminal (its address, null: unknown) },
+    // kept while a mod pane has focus.
+    this.here = null;
     this.width = Infinity;
     this.busy = false;
     cx.timer.every(500, (cx) => this.tick(cx));
@@ -45,29 +39,28 @@ export default class StatusBar extends View {
   // a cd), the focused pane's command or turn just ended, the fallback is due,
   // or the PR's next look is.
   tick(cx) {
-    const ps = panes();
     const f = focused();
-    const pane = f?.pane ? ps.find((p) => p.pane === f.pane) : null;
+    const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
     if (!(pane && !pane.terminal)) {
       const loc = location();
-      if (loc.cwd) this.here = { on: loc.on, cwd: loc.cwd };
+      const labels = pane ? terminals().find((k) => k.address === pane.terminal)?.labels : null;
+      const cwd = pane ? paneCwd(pane, labels) || loc.cwd : loc.cwd;
+      if (cwd) this.here = { on: loc.on, cwd, terminal: pane?.terminal ?? f?.terminal ?? null };
     }
-    this.anchor = anchorOf(spaces().find((s) => s.active), ps);
     const busy = Boolean(pane?.terminal) && (pane.status === "working" || !(pane.program?.shell || pane.program?.agent));
     const ended = this.busy && !busy;
     this.busy = busy;
     const now = Date.now();
-    for (const loc of [this.here, this.anchor]) {
-      if (!loc) continue;
-      const k = where(loc);
-      if (!(k in this.git) || (loc === this.here && ended) || (window()?.active && now - (this.checked[k] ?? 0) > FALLBACK)) this.pending.add(k);
+    if (this.here) {
+      const k = where(this.here);
+      if (!(k in this.git) || ended || (window()?.active && now - (this.checked[k] ?? 0) > FALLBACK)) this.pending.add(k);
     }
     const g = this.here && this.git[where(this.here)];
     const p = g && this.prKey(g);
     if (p && (!this.prs[p] || now >= this.prs[p].next || ended)) this.pending.add(`pr:${where(this.here)}`);
     if (this.pending.size) this.refresh(cx);
     // A place already looked at has nothing to fetch, so nothing else redraws.
-    const shown = JSON.stringify([this.here, this.anchor]);
+    const shown = JSON.stringify(this.here);
     if (shown !== this.shown) {
       this.shown = shown;
       cx.notify();
@@ -135,23 +128,11 @@ export default class StatusBar extends View {
     return key ? `${key}  commands` : "commands";
   }
 
-  // `a`: the space anchor's git info, null outside git, undefined until looked at.
-  branch(g, a, t) {
-    const rel = a === undefined ? "same" : relation(g, a);
-    const mono = settings().font_family ?? "JetBrains Mono";
-    const count = (text, color) => div().flex_none().text_size(11).font_semibold().text_color(color).child(text);
-    const path = this.here.on ? this.here.cwd : this.here.cwd.replace(new RegExp(`^${home().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=/|$)`), "~");
-    return h_flex().id("branch").flex_none().gap(6).items_center()
-      .child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none())
-      .when(rel === "repo", (el) => el.child(div().text_color(t.foreground).child(`${g.name} ·`)))
-      .child(g.branch ? div().font_family(mono).text_size(11).text_color(t.accent).child(g.branch) : div().text_color(t.dim).child("detached"))
-      .when(g.ahead > 0, (el) => el.child(count(`↑${g.ahead}`, t.ansi2)))
-      .when(g.behind > 0, (el) => el.child(count(`↓${g.behind}`, t.ansi3)))
-      .when(rel !== "same", (el) => el.tooltip([
-        "Outside this space",
-        `This pane: ${path} · ${g.branch ?? "detached"}`,
-        `The space: ${a ? `${a.name} · ${a.branch ?? "detached"}` : "not in a repo"}`,
-      ].join("\n")));
+  // The terminal's address, drawn as pane-header draws it, so it's clear which
+  // pane the rest of the bar describes.
+  address(terminal, t) {
+    return div().id("address").flex_none().px(5).h(17).rounded(4).bg(t.hover).flex().items_center()
+      .font_family(settings().font_family ?? "JetBrains Mono").text_size(10.5).text_color(t.muted).child(terminal);
   }
 
   pr(pr, wide, t) {
@@ -191,9 +172,9 @@ export default class StatusBar extends View {
     const list = agents();
     const needs = list.filter((a) => a.status === "blocked").length;
     const g = this.here ? this.git[where(this.here)] : null;
-    const a = this.anchor ? this.git[where(this.anchor)] : null;
     const p = g ? this.prKey(g) : null;
     const pr = p ? this.prs[p]?.pr : null;
+    const none = Boolean(p && this.prs[p] && !pr);
     const live = pr && (pr.state === "open" || pr.state === "draft");
     const wide = this.width >= WIDE;
     const caution = (id, icon, text) => h_flex().id(id).min_w(0).gap(6).items_center()
@@ -204,8 +185,9 @@ export default class StatusBar extends View {
         if (size.width !== this.width) { this.width = size.width; cx.notify(); }
       })
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
-      .when(Boolean(g), (el) => el.child(this.branch(g, a, t)))
+      .when(Boolean(g && this.here.terminal), (el) => el.child(this.address(this.here.terminal, t)))
       .when(Boolean(pr), (el) => el.child(this.pr(pr, wide, t)))
+      .when(none, (el) => el.child(div().id("no-pr").min_w(0).truncate().text_color(t.dim).child(`no PR for ${g.branch}`)))
       .when(Boolean(live && pr.changes), (el) => el.child(caution("changes", "changes", "changes requested")))
       .when(Boolean(live && pr.conflicts), (el) => el.child(caution("conflicts", "conflicts", `conflicts with ${pr.base ?? "the base branch"}`)))
       .when(Boolean(live && pr.worst), (el) => el.child(this.checks(pr, wide, t)))

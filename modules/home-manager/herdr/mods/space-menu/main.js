@@ -4,17 +4,13 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, spaces, panes, hc } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, spaces, panes, terminals, shared, setShared, hc } from "herdr";
 import { gitInfo } from "./lib/git.js";
 import { MENU_PROBE, sh, fields, backItem } from "./lib/back.js";
+import { HOMES, place, livePlace } from "./lib/place.js";
 
 const ROW = 31;
-
-// Where a space is now: its first terminal's live folder, else where it was made.
-function place(s) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
-}
+const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 
 const shortcut = (name) => keys().find((b) => b.section === "global" && b.action === name)?.keys ?? "";
 
@@ -28,7 +24,12 @@ export default class SpaceMenu extends View {
     this.git = undefined;
     this.probe = null;
     if (!this.space) return;
-    const where = place(this.space), on = this.space.machine;
+    const labels = new Map(terminals().map((k) => [k.address, k.labels]));
+    this.labelsOf = (address) => labels.get(address) ?? null;
+    // The menu has no git of the pinned folder to tell it is gone: a gone one
+    // shows as not a repo here, and Unpin is the way out.
+    this.where = place(this.space, panes(), shared(HOMES), () => false, this.labelsOf);
+    const where = this.where, on = this.space.machine;
     cx.spawn(async (cx) => {
       try {
         this.git = await gitInfo(where, on);
@@ -60,13 +61,24 @@ export default class SpaceMenu extends View {
     const r = g?.info;
     const why = g === undefined ? "checking\u2026" : g.away ?? (g.none ? "not a git repo" : g.unsure ? "git didn\u2019t answer" : "");
     const worktree = (label, action, size) => ({ label, icon: "mods/workspace-chrome/git-branch.svg", hint: why, off: Boolean(why),
-      act: () => openOverlay({ mod: "worktree", kind: "dialog", ...size, props: { space: s.id, action } }) });
+      act: () => openOverlay({ mod: "worktree", kind: "dialog", ...size, props: { space: s.id, action, folder: this.where } }) });
     const back = r && this.probe ? backItem(this.probe, s) : null;
+    const homes = shared(HOMES) ?? {}, pin = homes[s.id];
+    const setHome = (folder) => {
+      const next = { ...(shared(HOMES) ?? {}) };
+      if (folder) next[s.id] = folder;
+      else delete next[s.id];
+      setShared(HOMES, next);
+    };
     return [
       { label: "Rename", icon: "mods/workspace-chrome/square-pen.svg", hint: shortcut("space.rename"), act: () => run("space.rename", { id: s.id }) },
       worktree("New worktree", "new", { width: 440, height: 260 }),
       worktree("Open worktree", "open", { width: 560, height: 480 }),
       ...(r?.linked ? [worktree("Remove worktree", "remove", { width: 440, height: 260 })] : []),
+      pin
+        ? { label: "Unpin", icon: "mods/workspace-chrome/pin-off.svg", sep: true, hint: base(pin), act: () => setHome(null) }
+        : { label: "Pin this checkout as the space’s home", icon: "mods/workspace-chrome/pin.svg", sep: true,
+          act: () => setHome(livePlace(s, panes(), this.labelsOf)) },
       ...(back ? [{ label: back.label, icon: "mods/back-to-master/back.svg", sep: true, hint: back.hint, off: Boolean(back.hint),
         line: back.hint ? "" : "stash or commit, then switch",
         act: () => openOverlay({ mod: "back-to-master", kind: "dialog", modal: true, width: 440, height: 400, props: { space: s.id } }) }] : []),

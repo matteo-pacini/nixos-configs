@@ -43,6 +43,7 @@ decide what this machine's app draws, not which labels its agents set.
 | `agent.name`, `agent.name_base`, `agent.name_session` | the person, from `space-tree`'s or `pane-menu`'s Rename (`lib/name.js`); removed by `claude-title.sh` once Claude Code has the name, or when another session runs there | `lib/name.js` (`space-tree`, `pane-header`, `pane-menu`); `claude-title.sh` |
 | `claude.name` (the session's name; absent until it has one) | `claude-statusline.sh` | `lib/name.js` |
 | `claude.title` | `claude-title.sh` (Claude hooks) | `claude-title.sh` |
+| `agent.dir`, `agent.worktree`, `agent.worktree_branch` (the session's working folder, and the worktree it entered: `workspace.current_dir`, `worktree.path`, `worktree.branch`) | `claude-statusline.sh`, only when one of them changed | `lib/place.js` `paneCwd` (`pane-header`, `agent-peek`, `space-tree`, `space-menu`, `status-bar`); `lib/context.js` |
 
 Codex's hooks call `herdr-codex-labels` and `herdr-agent-ask`, and Claude
 Code's call `herdr-agent-ask`, by their path in the Home Manager profile,
@@ -291,12 +292,55 @@ symlinks, and activation copies each enabled mod into
   counts both, and a click on a count goes to the next one, opening whatever
   it was folded into.
 
+Where a space is, and so which folder it sits in, is `lib/place.js`'s
+`place()`, the one rule `space-tree`, `space-menu` and the pane headers share:
+the space's pinned home, else its first pane with a folder in tab order, else
+the folder it was made in. Without a pin, a space follows that first pane: a
+`cd` there moves the whole space to another folder. "Pin this checkout as the
+space's home" in the space menu stores the space's current place in
+`shared("space.homes")` (per computer, like the avatar colors), and the
+folder row shows ⌖. A pinned folder that is gone (a removed worktree) falls
+back to the live rule; "Unpin" removes it.
+
+A pane works where its program is, which can be elsewhere than its space
+(see [Where a pane works](#where-a-pane-works)). An agent row whose pane is in
+a linked worktree of the space's repo, or in another repo, carries the same
+branch label as its pane header; one in the space's own checkout carries
+none. A checkout row whose space has panes in other checkouts ends in "+N",
+and its tooltip names them.
+
 Machines and folders fold; folded, they show the most urgent state inside.
 A folder drags within its machine (all its spaces move together) and a
 worktree within its folder; `lib/tree.js` turns a drop into `space.move`
 calls. A machine that is away keeps the rows it had, dimmed, without agents.
 The mod also draws its own overlays, told apart by their props: the agent
 menu, the folder menu and the Rename agent dialog.
+
+## Where a pane works
+
+A pane works in its program's live folder (`panes()`' `cwd`), except a Claude
+Code pane: its process stays where `claude` started, so a `cd` in its Bash
+tool or a worktree it entered never shows there. Its status line reports both
+(`agent.dir`, `agent.worktree`), and `lib/place.js`'s `paneCwd` prefers them.
+
+- **Pane header.** After the name and before the folder, a branch label says
+  where the pane works (`lib/ui.js` `branchLabel`): quiet (muted, branch icon)
+  in the space's own checkout; the compare icon in `ansi5`, the branch in
+  `accent` and an `ansi5` edge in a linked worktree of the space's repo; the
+  repo's name, then the branch, with an `ansi3` edge in another repo. Ahead
+  and behind follow (`ansi2`, `ansi3`); a detached HEAD shows `@` and the
+  short commit, dim. Outside a repo there is no label. The folder shrinks
+  first; a click on the label copies the branch. The sub-agent peek bar
+  (`agent-peek`) shows the same label.
+- **Status bar.** It follows the focused pane: its address, then the pull
+  request of that pane's branch and its checks, or "no PR for <branch>". The
+  branch and ahead/behind are on the pane's label, so the bar doesn't repeat
+  them. A pane outside a repo shows neither.
+- **Copy herdr context** names the agent's own folder and branch, not its
+  space's.
+- **Git costs.** Each mod asks git once per place however many panes share
+  it, when the place is new, when a command or turn there ended, and every
+  30 s (60 s in the sidebar) while the window is in front.
 
 ## The layout
 

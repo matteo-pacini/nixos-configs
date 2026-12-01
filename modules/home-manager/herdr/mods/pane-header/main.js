@@ -1,7 +1,9 @@
 // A pane's header, for layouts that frame their panes:
 //   { "tab": "active", "pane": { "header": { "content": { "mod": "pane-header" } } } }
 // Shows the program's icon (the app's program table), the terminal's address,
-// the agent's name (lib/name.js) or the terminal's title, the folder, and the
+// the agent's name (lib/name.js) or the terminal's title, the branch label of
+// where the pane works (lib/placegit.js; none outside git), that folder (for
+// Claude Code, the one it reports: lib/place.js paneCwd), and the
 // agent's status; buttons split, zoom and close
 // this pane. Props from the app: { pane, terminal }. Click: focus the pane.
 // A Claude Code pane also gets the keep-cache-warm switch (lib/warm.js).
@@ -13,9 +15,11 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, props, run, theme, home, settings } from "herdr";
 import { APPS, agentVersion, restartAgent } from "./lib/agents.js";
-import { icon, warmSwitch } from "./lib/ui.js";
+import { icon, warmSwitch, branchLabel } from "./lib/ui.js";
 import { warmth, branch } from "./lib/warm.js";
 import { paneName } from "./lib/name.js";
+import { badge } from "./lib/place.js";
+import { Watch, known, places, spaceOf } from "./lib/placegit.js";
 
 function folder(cwd) {
   if (!cwd) return "";
@@ -28,6 +32,13 @@ export default class Pane extends View {
     this.hovered = false;
     // The switch counts the cache down in minutes.
     cx.timer.every(30000, (cx) => cx.notify());
+    this.watch = new Watch();
+    cx.timer.every(1000, (cx) => {
+      const p = this.me();
+      if (!p) return;
+      const busy = Boolean(p.terminal) && (p.status === "working" || !(p.program?.shell || p.program?.agent));
+      this.watch.tick(cx, places(p, spaceOf(p.tab)), busy);
+    });
   }
 
   me() {
@@ -61,6 +72,8 @@ export default class Pane extends View {
     const { app, running, latest, outdated, session } = agentVersion(p.app, p.terminal, term?.labels, cx);
     const busy = st === "working" || st === "blocked";
     const warm = p.app === "claude-code" && term ? warmth(term.labels, st, Date.now(), branch(terminals(), p.terminal)) : null;
+    const { here, home: spaceHome } = places(p, spaceOf(p.tab));
+    const b = badge(known(here), known(spaceHome));
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
@@ -88,7 +101,9 @@ export default class Pane extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); restartAgent(p.terminal, app, session); }))
           .tooltip(busy ? "Wait until it's idle" : "Exit and resume this session on the installed version")
           .child(`Restart on ${latest}`))))
-      .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
+      .when(Boolean(b), (el) => el.child(branchLabel(t, `ph-branch-${pane}`, b)))
+      // The folder gives way first, before the name and the branch label.
+      .child(div().id(`ph-dir-${pane}`).flex_1().min_w(0).flex_shrink(20).truncate().text_color(t.dim).child(folder(here?.cwd)))
       .when(Boolean(warm), (el) => el.child(warmSwitch(t, `ph-warm-${pane}`, p.terminal, warm, this.hovered)))
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))

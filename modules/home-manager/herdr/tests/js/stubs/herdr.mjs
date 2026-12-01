@@ -40,3 +40,5 @@ export const terminals = stub("terminals");
 export const setAgentOrder = stub("setAgentOrder");
 export const closeOverlay = stub("closeOverlay");
 export const props = stub("props");
+export const home = stub("home");
+export const keys = stub("keys");
