@@ -13,7 +13,7 @@ unproven; check it before relying on anything.
 ## What this is
 
 A Hyprland 0.57 session under UWSM, the only desktop on the machine, started
-by greetd (automatic login once per boot, tuigreet after a logout), with a
+by greetd (automatic login once per boot, the login screen after a logout), with a
 desktop shell written in
 QML for Quickshell 0.3.2: bar, launcher, notifications, OSD, cheat sheet,
 session menu, polkit dialog, network, audio, calendar, system, Bluetooth,
@@ -226,7 +226,7 @@ user as written.
 **Pure logic.** Decisions live in plain `.js` files that QML imports and node
 runs (see "Practices"). Run them with
 `nix shell nixpkgs#nodejs -c node <test.js> <library>`. Every check, what it
-covers and which run in CI: README, "Tests" (the 40 checks defined in
+covers and which run in CI: README, "Tests" (the 42 checks defined in
 `tests/default.nix`).
 One check: `nix build .#checks.x86_64-linux.<name>`; all but `hypr-config`:
 `nix build -L .#checks.x86_64-linux.brightfalls-tests`, which is what CI
@@ -526,6 +526,10 @@ Eyes: the owner, at the machine, does the step that matters.
 - **The lock** (`lock.qml`, `lock/`, `Theme.qml`, `LockState.qml`,
   `desk-lock` PAM, `desk-unlock.sh`): a fault locks the owner out. The
   preview, then the owner unlocks a real lock; the recovery tried.
+- **The login screen** (`greeter.qml`, `greeter/`, `lock/LockFace.qml`,
+  `common/MenuBox.qml`, `../../nixos/desk-greeter/`): a fault there leaves
+  tuigreet, or a hung screen until Ctrl+Alt+BackSpace. Headless runs and
+  the nest, then the owner logs out and in on each monitor setup.
 - **Bluetooth pairing** (`Agent.qml`, `PairModal.qml`, `bt-agent.py`): it
   answers BlueZ. The owner pairs a real phone.
 - **The office light and blind, the fleet's switch, boot, mode and reboot**
@@ -545,7 +549,7 @@ not.
 
 | Path | What |
 |------|------|
-| `../../nixos/desk.nix` | System side, the NixOS `custom.desk.enable`: Hyprland with UWSM and the hidden plain entry, greetd and tuigreet, gnome-keyring and gcr-ssh-agent, gvfs, udisks2, upower, sushi, the portal config, the apps and thumbnailers, `desk-lock` PAM service, Fira Sans and Adwaita fonts, and every generated `locked.json` |
+| `../../nixos/desk.nix` | System side, the NixOS `custom.desk.enable`: Hyprland with UWSM and the hidden plain entry, greetd (in `../../nixos/desk-greeter/`), gnome-keyring and gcr-ssh-agent, gvfs, udisks2, upower, sushi, the portal config, the apps and thumbnailers, `desk-lock` PAM service, Fira Sans and Adwaita fonts, and every generated `locked.json` |
 | `../../../hosts/BrightFalls/desktop-hyprland.nix` | BrightFalls' hardware for the session: udev GPU links, logind keys; enables the system side and sets its `user` and audio devices |
 | `../../../hosts/BrightFalls/users/matteo/desk.nix` | BrightFalls' `custom.desk` values: monitors, panels, gaming, power key, rescue binds, DRM devices, the office secret |
 | `default.nix` | User side, the Home Manager `custom.desk` options (README, "Per-host data") and what they generate (`~/.local/share/desk/host.json` and `hypr/host.lua`, the hyprpaper config, `uwsm/env-hyprland`): the two layers, the shell's reload after a switch (`deskReloadShell`), the `desk-unlock` and `desk-nest` packages, the commands binds and panels run, the `quickshell` and `hyprpaper` user services (the wallpaper's config), the Tailscale panel's mesh-host file (`~/.local/share/desk/tailscale/hosts.json`, from `lib/ssh-mesh.nix` and `lib/host-kinds.nix`), imports `calendar.nix` and `desktop.nix` |
@@ -563,9 +567,9 @@ not.
 | `desk-unlock.sh` | Recovery from a text console when the lock screen dies |
 | `desk-kvm.sh` | `desk-kvm away\|back\|start`: the KVM switch's user units (`desk-kvm@`, `desk-kvm-start`) call `hypr/kvm.lua`'s `desk_kvm` over `hyprctl eval`, with the waits and the hub check; not on PATH (README, "KVM switch") |
 | `desk-nest.nix`, `desk-nest.sh` | `desk-nest`, the shell from a checkout in a sealed nested Hyprland (README, "desk-nest"): the host check, the sandbox, the detached supervisor holding one lock per nest name, the synced copy of the tree, fixtures, IPC and screenshots through `nsenter`, the lock's stand-in, `down`. Every program it runs, outside and inside, comes from the `.nix` |
-| `nest/` | desk-nest's harness, read from the checkout, never installed: `dev.qml` (the root: any subset of `shell.qml`'s components from `$NEST_STATE/harness.json`, loaded and unloaded in place; IPC `shell` and `harness`), `fakes/fakes.py` (every fake, stub and wrapper, chosen by the name it runs as; protocol in its docstring) and `fakes/bin/` (a link per name), `fixtures/` (`index`, the seed for the private homes, captured binds, network and notification samples), `hypr/nest.lua` (the nested compositor's config), `pam/` (the lock's stand-in check) |
+| `nest/` | desk-nest's harness, read from the checkout, never installed: `dev.qml` (the root: any subset of `shell.qml`'s components from `$NEST_STATE/harness.json`, loaded and unloaded in place; IPC `shell` and `harness`), `fakes/fakes.py` (every fake, stub and wrapper, chosen by the name it runs as; protocol in its docstring) and `fakes/bin/` (a link per name), `fixtures/` (`index`, the seed for the private homes, captured binds, network and notification samples), `hypr/nest.lua` (the nested compositor's config), `pam/` (the lock's stand-in check), `greetd/fake-greetd.py` (the login screen's stand-in greetd) |
 | `gen-emoji.py` | Generates `user/quickshell/launcher/emoji.txt` (not installed) |
-| `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-kvm/` (desk-kvm.sh against a fake `hyprctl`, `sleep` and sysfs), `desk-config-links.nix` (the config links and the reload hook, evaluated from each desk host's Home Manager configuration), `host-files/brightfalls/` (the frozen copies of BrightFalls' generated `host.lua`, `host.json` and hyprpaper config, the `host-files` check; `host-files/nightsprings-nixos/`, NightSprings-NixOS' `host.lua` and `host.json`), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `bar-workspaces/` (common/workspaces.js under node), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node; `test-mbp16.js`: mbp16.js, the `mbp16-machine` check; `test-profile.js`: profile.js, BrightFalls' recorded reads and NightSprings-NixOS' invented sysfs in `fixtures/`, the `system-profile` check), `display-layout/` (display-layout.sh against a fake hyprctl and BrightFalls' `host.lua`), `hypr/` (`run.sh verify`: the Lua with BrightFalls' and NightSprings-NixOS' `host.lua` through `Hyprland --verify-config`, the `hypr-config` check; `internal.lua`: `hypr/internal.lua` and `hypr/kvm.lua` against a model of Hyprland's monitor and workspace handling and lid switch binds, the `hypr-internal` check; `input.lua`: `hypr/input.lua` with each host.lua and none, the `hypr-input` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `power-panel/` (power.js under node, hand-written helper lines in `fixtures/`), `osd/` (osd/backlight.js under node, the `osd-brightness` check), `power-helper/` (desk-power against a private D-Bus daemon and a fake hyprctl), `desk-nest/` (desk-nest.sh against fakes), `nest-fakes/` (the nest's fakes through the panels' `.js` under node), `nest-commands/` (every command the shell starts against the fakes and `allowlist`), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, and `--dev`: `nest/dev.qml` at the root of a copy, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `builtins.js` + `v4/`: calls to built-in methods Qt's JavaScript engine lacks, `allowlist`: accepted warnings with their causes) |
+| `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-kvm/` (desk-kvm.sh against a fake `hyprctl`, `sleep` and sysfs), `desk-config-links.nix` (the config links and the reload hook, evaluated from each desk host's Home Manager configuration), `host-files/brightfalls/` (the frozen copies of BrightFalls' generated `host.lua`, `host.json` and hyprpaper config, the `host-files` check; `host-files/nightsprings-nixos/`, NightSprings-NixOS' `host.lua` and `host.json`), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `bar-workspaces/` (common/workspaces.js under node), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node; `test-mbp16.js`: mbp16.js, the `mbp16-machine` check; `test-profile.js`: profile.js, BrightFalls' recorded reads and NightSprings-NixOS' invented sysfs in `fixtures/`, the `system-profile` check), `display-layout/` (display-layout.sh against a fake hyprctl and BrightFalls' `host.lua`), `hypr/` (`run.sh verify`: the Lua with BrightFalls' and NightSprings-NixOS' `host.lua` through `Hyprland --verify-config`, the `hypr-config` check; `internal.lua`: `hypr/internal.lua` and `hypr/kvm.lua` against a model of Hyprland's monitor and workspace handling and lid switch binds, the `hypr-internal` check; `input.lua`: `hypr/input.lua` with each host.lua and none, the `hypr-input` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `greeter/` (`test-greeter.js`: greeter.js under node, the `greeter` check; `run.sh`: desk-greeter and desk-greeter-shell against fakes, the `desk-greeter` check; `hypr.sh`: the login screen's Hyprland config through `Hyprland --verify-config`, in the `hypr-config` check), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `power-panel/` (power.js under node, hand-written helper lines in `fixtures/`), `osd/` (osd/backlight.js under node, the `osd-brightness` check), `power-helper/` (desk-power against a private D-Bus daemon and a fake hyprctl), `desk-nest/` (desk-nest.sh against fakes), `nest-fakes/` (the nest's fakes through the panels' `.js` under node), `nest-commands/` (every command the shell starts against the fakes and `allowlist`), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, and `--dev`: `nest/dev.qml` at the root of a copy, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `builtins.js` + `v4/`: calls to built-in methods Qt's JavaScript engine lacks, `allowlist`: accepted warnings with their causes) |
 | `defaults/hypr/` | Read-only layer: `rescue.lua` (terminal, reload, exit, then the host's rescue binds from `host.lua`), `theme.lua`; the generated `host.lua` is installed beside them |
 | `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/users/matteo/gaming.nix`) |
 | `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, given to monitors by BrightFalls' `custom.desk.monitors` and matched by description (README, "Wallpaper") |
@@ -594,17 +598,18 @@ per file:
 | `Notifications.qml` | Notification server, the cards' windows (normal and critical), DND, IPC |
 | `Osd.qml` | The pill: volume, mute, output, Bluetooth, and brightness with `osd/backlight.js` (its decisions; node-tested) |
 | `Cheatsheet.qml` | Keybinding sheet from `hyprctl -j binds` |
-| `SessionMenu.qml`, `Polkit.qml` | Centred modals |
+| `SessionMenu.qml`, `Polkit.qml` | Centred modals (the session menu's box is `common/MenuBox.qml`) |
 | `Network.qml`, `Audio.qml`, `Calendar.qml`, `System.qml`, `BluetoothPanel.qml`, `Office.qml`, `Fleet.qml`, `Tailscale.qml`, `Tokens.qml`, `Weather.qml`, `Power.qml` | The eleven drop-down panels (each the biggest file of its feature) |
 | `CalendarFull.qml` | The calendar's big view: a centred card 80 % of the monitor, blurred behind (layer rule in `hypr/rules.lua`), in `Dropdowns` as `calendarfull`, no bar item |
 | `Lockscreen.qml`, `LockState.qml` | The shell's side of the lock: IPC `lockscreen`, hold, sleep inhibitor; the launch command and `held` state |
 | `lock.qml` | The lock process itself (a separate Quickshell config) |
+| `greeter.qml` | The login screen, greetd's greeter (a separate Quickshell config, run as the greeter user by `../../nixos/desk-greeter/`; README, "Login screen") |
 
 Directories (`import qs.<dir>`):
 
 | Directory | What |
 |-----------|------|
-| `common/` | Shared by panels: `Style.qml` (singleton: bar metrics, `panelTop`, edge, radius, the cards' `growDuration`, surface, soft, track, scrim colours), `Dropdowns.qml` (singleton registry: `add()` a panel, `closeOthers()`, `anchor()`/`centre()` for placement), `DropCard.qml` (the card, shadow, placement and eased height), `KeyHints.qml` (the drop-downs' footer: hints that wrap, or a wrapped `message` in their place), `LockedList.qml` (loads `locked.json` for an area), `NixTag.qml`, `SectionHeader.qml`, `workspaces.js` (the bar's workspaces per monitor, by connector, `desc:` or the built-in panel; node-tested), `notify.js` (the `gdbus … Notify` command for the shell's three notification senders, its text quoted so gdbus passes it unchanged; node-tested) |
+| `common/` | Shared by panels: `Style.qml` (singleton: bar metrics, `panelTop`, edge, radius, the cards' `growDuration`, surface, soft, track, scrim colours), `Dropdowns.qml` (singleton registry: `add()` a panel, `closeOthers()`, `anchor()`/`centre()` for placement), `MenuBox.qml` (a centred modal's rows, keycaps and hints, with select, step, second-press arming and keys: the session menu's and the login screen's power menu), `DropCard.qml` (the card, shadow, placement and eased height), `KeyHints.qml` (the drop-downs' footer: hints that wrap, or a wrapped `message` in their place), `LockedList.qml` (loads `locked.json` for an area), `NixTag.qml`, `SectionHeader.qml`, `workspaces.js` (the bar's workspaces per monitor, by connector, `desc:` or the built-in panel; node-tested), `notify.js` (the `gdbus … Notify` command for the shell's three notification senders, its text quoted so gdbus passes it unchanged; node-tested) |
 | `launcher/` | `Calc.qml` (parser, evaluator), `Emoji.qml` (lazy list, search), `emoji.txt` (generated) |
 | `notifications/` | `Card.qml` (one card), `Entry.qml` (timeout, replacement, leave animation) |
 | `network/` | `NetworkPanel.qml` (singleton shared with the bar: `screen`, `toggleRequested`), `SpeedTest.qml` (providers, process, parsing), `Gauge.qml`, `PasswordModal.qml` (the Wi-Fi password modal: masked field, `take()` hands the text over once and empties it), `wifi.js` (all Wi-Fi decisions: section state, rows and order, security words, band and channel, nmcli's access point list, password check, the join/forget/cancel machine and its effects, hints, details, bar look; node-tested) |
@@ -619,7 +624,8 @@ Directories (`import qs.<dir>`):
 | `weather/` | `WeatherShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-weather` always and restarts it, `st`, the open panel's `ui`, `key()`, `send()`, radar off on every close, the minute tick, the coast file), `weather.js` (all weather decisions: applying helper events, which reset the back-off, the forecast and radar pages' views, the bar view, keys, the footer, the errors; node-tested), `paths.js` (the drawings' geometry: art paths, scene layout, rain groups, the radar's projection; node-tested), the drawings `ConditionArt.qml`, `SkyScene.qml`, `HoursStrip.qml`, `RadarMap.qml`, `SensorRow.qml` (the outdoor sensor's battery and link row) (with `ArtSun.qml`, `ArtMoon.qml`, `ArtCloud.qml`, `WarnTriangle.qml`, `SectionLine.qml`), `Tints.qml` (singleton: the art-only tints), `Preview.qml` (every drawing with fixed inputs, for a temporary window; not loaded) |
 | `power/` | `PowerShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-power` on a host with `custom.desk.power` and restarts it, `st`, `limits`, `key()`, `send()`, the lock on an unplug with the lid closed, with `custom.desk.lidLock`), `power.js` (all power decisions: applying the helper's lines, an unplug (`unplugged()`) and logind's lid answer, what the battery is doing, low and critical, the bar look, the panel's view, the picker, the charge button, keys, the footer; node-tested), `Battery.qml` (the drawn battery with its limit tick and bolt, for the bar and the panel) |
 | `tray/` | `TrayMenu.qml` (root component: a tray icon's right-click menu over DBusMenu with `QsMenuOpener`, `tray` in `Dropdowns`; no IPC, no bind, no footer), `TrayShared.qml` (shared singleton: `screen`, `openRequested(item, screen)`), `menu.js` (header name, entry marks; node-tested) |
-| `lock/` | `LockFace.qml`, one monitor's lock face; used only by `lock.qml` |
+| `lock/` | `LockFace.qml`, one monitor's lock face; used by `lock.qml`, and by `greeter.qml` through its optional properties |
+| `greeter/` | `greeter.js`, the login screen's decisions: the field's monitor, greetd's events, the notes (node-tested) |
 
 Imports: each panel imports its own directory and `qs.common`; `Bar.qml`
 imports every feature directory; `Osd.qml` imports `qs.bluetooth` (it shows
@@ -627,7 +633,9 @@ imports every feature directory; `Osd.qml` imports `qs.bluetooth` (it shows
 root `LockState`. No cycles: keep it that way, and don't make one panel
 import another to talk to it (use `Dropdowns`, or D-Bus as Reminders does).
 The lock (`lock.qml`, `lock/`) imports only `Theme.qml`, so a change to
-`Theme.qml` can break the next lock: test it in the lock preview.
+`Theme.qml` can break the next lock: test it in the lock preview. The login
+screen (`greeter.qml`) imports `Theme.qml`, `lock/`, `common/` and
+`greeter/`: a change to `LockFace.qml` or `common/MenuBox.qml` reaches it.
 
 Names to know: the singleton each panel shares with the bar is
 `network/NetworkPanel.qml`, `audio/AudioPanel.qml`,
@@ -682,6 +690,17 @@ usage through `desk-tokens` and the plan limits from the status line's file,
 read-only), weather panel (Super+H: sky, figures, warnings, hours, days, air
 quality and the outdoor sensor's battery and link row, and the radar page
 on M, through `desk-weather`).
+
+**The login screen** (README, "Login screen"), replacing tuigreet after a
+logout, on both desk hosts. Simulated: `greeter.qml` in a headless sway
+(two 2560x1440 outputs, then one 3456x2160 at scale 2) against the
+stand-in greetd: the field on the origin output, a wrong then a right
+password, `start_session` with the session's command, `launched` written,
+the power menu armed; `desk-greeter`'s fallbacks against fakes (the
+`desk-greeter` check). Checked: the config with each host's `host.lua`
+(`hypr-config`). Not done: a run in desk-nest, any run under the real
+greetd, Hyprland as the greeter user, the real monitors, lid and KVM, the
+real PAM delay, tuigreet taking over on VT 1.
 
 **The shell's reload after a switch** (README, "Activation"). Proven on
 real hardware: a switch replaced the three links, `home-manager-matteo`'s

@@ -6,6 +6,8 @@ import qs
 // waiting notifications. `lock` is the lock.qml root, which holds the state
 // and takes the keys; every monitor forwards its keys there, because the
 // compositor gives the keyboard to whichever lock surface the pointer is on.
+// The login screen (greeter.qml) draws the same face through the optional
+// properties below; left at their defaults they draw nothing.
 //
 // Motion is decoration only: keys reach `lock` from the first frame whatever
 // is still easing in, and nothing here delays the unlock.
@@ -15,6 +17,14 @@ Rectangle {
     required property var lock
     // Shows the field, its notes and the notification count.
     property bool main: false
+    // On the main monitor: a name over the field, the field's text while
+    // checking, a line at the bottom left, and a key and what it does at the
+    // bottom right.
+    property string user: ""
+    property string checkingLabel: "checking…"
+    property string corner: ""
+    property string hintKey: ""
+    property string hintAction: ""
 
     // Sizes follow the monitor's width, as in the approved mockup.
     readonly property real u: width / 100
@@ -255,6 +265,16 @@ Rectangle {
                 y: (1 - face.fieldIntro) * face.u * 1.5
             }
 
+            Text {
+                visible: face.user !== ""
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: face.user
+                textFormat: Text.PlainText
+                color: Theme.foreground
+                font.family: Theme.fontUi
+                font.pixelSize: Math.round(face.u * 1.25)
+            }
+
             Rectangle {
                 id: field
 
@@ -320,7 +340,7 @@ Rectangle {
                     text: {
                         switch (field.state) {
                         case "checking":
-                            return "checking…";
+                            return face.checkingLabel;
                         case "wrong":
                             return "wrong password";
                         case "unlocking":
@@ -404,5 +424,44 @@ Rectangle {
         color: Theme.comment
         font.family: Theme.fontMono
         font.pixelSize: Math.round(face.u * 0.62)
+    }
+
+    Text {
+        visible: face.main && face.corner !== ""
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: face.u * 1.6
+        anchors.bottomMargin: face.u * 1.3
+        opacity: face.intro
+        text: face.corner
+        textFormat: Text.PlainText
+        color: Theme.comment
+        font.family: Theme.fontMono
+        font.pixelSize: Math.round(face.u * 0.62)
+    }
+
+    Row {
+        visible: face.main && face.hintKey !== ""
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: face.u * 1.6
+        anchors.bottomMargin: face.u * 1.3
+        spacing: face.u * 0.4
+        opacity: face.intro
+
+        Text {
+            text: face.hintKey
+            color: Theme.cyan
+            font.family: Theme.fontMono
+            font.weight: Font.Medium
+            font.pixelSize: Math.round(face.u * 0.62)
+        }
+
+        Text {
+            text: face.hintAction
+            color: Theme.comment
+            font.family: Theme.fontMono
+            font.pixelSize: Math.round(face.u * 0.62)
+        }
     }
 }
