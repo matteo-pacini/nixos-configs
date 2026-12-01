@@ -194,7 +194,10 @@ let
       };
 in
 {
-  imports = [ ./desk-audio ];
+  imports = [
+    ./desk-audio
+    ./desk-greeter
+  ];
 
   options.custom.desk =
     let
@@ -294,25 +297,6 @@ in
         security.pam.services.desk-lock.enableGnomeKeyring = true;
       }
       {
-        # Hyprland on VT 1. The first login of each boot needs no password (the
-        # whole system is encrypted). After a logout, tuigreet asks for the password.
-        services.greetd = {
-          enable = true;
-          useTextGreeter = true;
-          settings =
-            let
-              # The Exec line of hyprland-uwsm.desktop.
-              session = "${lib.getExe config.programs.uwsm.package} start -e -D Hyprland hyprland.desktop";
-            in
-            {
-              initial_session = {
-                inherit (cfg) user;
-                command = session;
-              };
-              default_session.command = "${lib.getExe pkgs.tuigreet} --time --remember --cmd '${session}'";
-            };
-        };
-
         programs.dconf.enable = true;
 
         # The secret service and the SSH agent (SSH_AUTH_SOCK is

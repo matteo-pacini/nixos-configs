@@ -23,6 +23,7 @@ harmless wl-copy the nest compositor's clipboard
 site LockState.qml command LockState.qml's own command array
 site SessionMenu.qml LockState.command LockState.qml's command array
 site SessionMenu.qml entry.command the entries' command arrays in SessionMenu.qml
+site greeter.qml entry.command the power entries' command arrays in greeter.qml
 site Launcher.qml command the uwsm array a line above
 site Tailscale.qml d.command tailscale/tailscale.js, decide()'s command arrays
 site network/SpeedTest.qml provider.command the providers' command arrays in network/SpeedTest.qml

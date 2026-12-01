@@ -192,6 +192,8 @@ plant "QML call to a missing function" 'Bar.qml:[0-9]+: .*has no function "toogl
 plant "bind with an argument too many" 'launcher.toggle .* takes 0 argument\(s\), the call passes 1' bindings.lua 's/qs ipc call launcher toggle/qs ipc call launcher toggle 1/'
 plant "IPC function with an untyped parameter" 'lockscreen.hold: parameter "pid" needs one of the types' Lockscreen.qml 's/function hold(pid: int)/function hold(pid)/'
 plant "built-in method V4 lacks" '^Power.qml:[0-9]+: Array.prototype.flat is not in' Power.qml 's/model: parent\.cells$/model: parent.cells.flat()/'
+plant "misspelt Greetd member in the login screen" 'greeter.qml:[0-9]+:[0-9]+: .*"creatSession"' greeter.qml 's/Greetd\.createSession(user)/Greetd.creatSession(user)/'
+plant "unknown LockFace property in the login screen" 'greeter.qml:[0-9]+:[0-9]+: .*"hintKee"' greeter.qml 's/hintKey: "F12"/hintKee: "F12"/'
 plant "two handlers on one target" 'target "launcher" is also declared' Cheatsheet.qml 's/target: "cheatsheet"/target: "launcher"/'
 if [ -n "$dev" ]; then
   plant "unknown component in dev.qml" 'dev.qml:[0-9]+:.*Weathr' dev.qml 's/^        Weather {}$/        Weathr {}/'
