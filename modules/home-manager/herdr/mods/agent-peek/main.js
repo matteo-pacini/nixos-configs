@@ -1,12 +1,10 @@
-// The bar on top of a sub-agent's peek window, which space-tree opens over the
+// The bar on top of a sub-agent's peek dialog, which space-tree opens over the
 // agent's terminal: who it is, how it's doing and who started it, the
 // keep-cache-warm switch on a Claude Code agent (lib/warm.js), ↗ to go to its
 // pane (or, without one, keep it as a tab of the shown space) and ✕ to close.
 // Props: { terminal, overlay }.
 // Derived from herdr-app's shipped `peek` mod, whose bar this one replaces
 // for the sidebar: a layout can't replace Herdr's own.
-// The window drags by any press nothing stops, so every control here stops
-// its press.
 
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -34,7 +32,6 @@ export default class AgentPeek extends View {
       .text_color(t.muted)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
         onClick();
@@ -70,7 +67,7 @@ export default class AgentPeek extends View {
       .when(Boolean(parent), (el) => el.child(div().truncate().text_color(t.dim).child(`from ${parent.labels?.[NAME] || parent.name || parent.address}`)))
       .child(div().flex_1())
       .when(Boolean(warm), (el) => el.child(warmSwitch(t, "peek-warm", terminal, warm, this.hovered)))
-      // Closed first: pane.focus by terminal would pick this window's block.
+      // Closed first: pane.focus by terminal would pick this dialog's block.
       .child(this.button(t, "keep", home ? "↗ go to" : "↗ keep", () => {
         closeOverlay(overlay);
         run(home ? "pane.focus" : "terminal.keep", home ? { pane: home.pane } : { terminal });

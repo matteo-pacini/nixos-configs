@@ -159,7 +159,7 @@ test("a sub-agent that needs you counts through its parent, and is drawn under i
   assert.equal(drawn(view, cx, "sub-t9"), true);
 });
 
-test("a click on a sub-agent opens its own peek window over its terminal", async () => {
+test("a click on a sub-agent opens its own peek dialog over its terminal", async () => {
   const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
     terminals: [{ address: "t1", labels: {} }, { address: "t9", parent: "t1", state: "live", labels: {}, name: "explore" }] };
   const { view, cx } = await start(world);
@@ -167,7 +167,7 @@ test("a click on a sub-agent opens its own peek window over its terminal", async
   find(view.render(cx), "sub-t9").on.on_click({}, cx);
   const opened = calls.filter(([n]) => n === "openOverlay").map(([, spec]) => spec);
   assert.deepEqual(opened, [{
-    kind: "window", key: "peek-t9", width: 820, height: 520,
+    kind: "dialog", width: 820, height: 520,
     layout: { type: "column", children: [
       { type: "block", size: { px: 30 }, content: { mod: "agent-peek", props: { terminal: "t9" } } },
       { type: "block", content: { terminal: "t9" } },

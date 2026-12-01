@@ -137,10 +137,10 @@ The switch covers a branch of the agent tree, by the terminals' `parent`:
   sub-agents under it, and its tooltip says a click stops them all. Off, the
   tooltip says how many a click would cover.
 - **Sub-agents in the sidebar.** A kept-warm sub-agent's row has the flame,
-  as an agent row does. A click on a sub-agent opens it in a window of its own
-  (`space-tree`'s `peekAgent`): the `agent-peek` bar over its terminal, one
-  window per agent (key `peek-<address>`). It takes the keyboard when its
-  terminal is clicked: `pane.focus` finds only the layout's own terminal
+  as an agent row does. A click on a sub-agent opens it in a dialog of its own
+  (`space-tree`'s `peekAgent`): the `agent-peek` bar over its terminal. Like
+  Herdr's peek, it dims the window behind it and a click beside it closes it.
+  It takes the keyboard when its terminal is clicked: `pane.focus` finds only the layout's own terminal
   blocks, not a window's. Herdr's own
   peek (Ctrl-click on an address) has no switch: a layout can't replace its
   bar.
@@ -286,7 +286,7 @@ symlinks, and activation copies each enabled mod into
   gave the space shows before the branch, unless the branch or the repo
   already says it.
 - **Agent**: under its space, in tab and pane order, its sub-agents under it.
-  A click on a sub-agent opens it in its own peek window (`agent-peek`).
+  A click on a sub-agent opens it in its own peek dialog (`agent-peek`).
   One that needs you or has finished is boxed where it stands; the header
   counts both, and a click on a count goes to the next one, opening whatever
   it was folded into.
@@ -353,7 +353,7 @@ there, the workbench's mods are not.
   can render a view and click it. `lib/hosts.js` resolves to
   `stubs/hosts.mjs`. `space-tree.test.mjs` does this for every "+" that makes
   a space, `space-tree-rows.test.mjs` for the tree's rows, chips and drags,
-  and `agent-peek.test.mjs` for the peek window's bar.
+  and `agent-peek.test.mjs` for the peek dialog's bar.
 - **Scripts** (`tests/scripts/run.sh <scripts dir>`) run each hook with a fake
   `hc` that logs its arguments. `claude-limits.sh` runs with a fake `date` (the
   clock), a fake `npx` (the renderer) and a temporary `XDG_RUNTIME_DIR`.

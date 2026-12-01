@@ -4,7 +4,7 @@ import { mock, calls } from "herdr";
 import { find } from "gpui-kit";
 import AgentPeek from "../../mods/agent-peek/main.js";
 
-// The sub-agent peek window's bar: its switch and buttons, and what they ask
+// The sub-agent peek dialog's bar: its switch and buttons, and what they ask
 // herdr for.
 
 const NOW_S = Math.floor(Date.now() / 1000);
@@ -44,28 +44,16 @@ test("no switch on a sub-agent that isn't Claude Code", () => {
   assert.equal(find(view.render(cx), "peek-warm"), null);
 });
 
-test("the switch toggles the branch without a drag", async () => {
+test("the switch toggles the branch", async () => {
   const { view, cx } = start();
   const sw = find(view.render(cx), "peek-warm");
-  cx.stopped = false;
-  sw.on.on_mouse_down_left({}, cx);
-  assert.equal(cx.stopped, true, "its press doesn't move the window");
   calls.length = 0;
   sw.on.on_click({}, cx);
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(asked(), [["hc", ["label", "t9", "agent.keep_warm=1"]]]);
 });
 
-test("every button stops its press", () => {
-  const { view, cx } = start();
-  for (const id of ["keep", "close"]) {
-    cx.stopped = false;
-    find(view.render(cx), id).on.on_mouse_down_left({}, cx);
-    assert.equal(cx.stopped, true, id);
-  }
-});
-
-test("↗ go to closes the window before it focuses the agent's pane", () => {
+test("↗ go to closes the dialog before it focuses the agent's pane", () => {
   const { view, cx } = start({ panes: [{ pane: "p7", terminal: "t9" }] });
   const b = find(view.render(cx), "keep");
   assert.equal(text(b), "↗ go to");
