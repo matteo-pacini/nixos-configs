@@ -25,7 +25,7 @@ function repo(over = {}) {
 test("a linked worktree: its repo, branch and ahead/behind against origin's default", async () => {
   repo();
   const { info } = await gitInfo("/h/.herdr/worktrees/r/feat-x/sub", null);
-  assert.deepEqual(info, { name: "r", branch: "feat/x", ahead: 5, behind: 3, repo: '[null,"/h/r/.git"]', top: "/h/.herdr/worktrees/r/feat-x", linked: true });
+  assert.deepEqual(info, { name: "r", branch: "feat/x", oid: "abc", ahead: 5, behind: 3, repo: '[null,"/h/r/.git"]', top: "/h/.herdr/worktrees/r/feat-x", linked: true });
   // Every call runs in the folder asked about, on its machine.
   assert.ok(calls.every(([, , , opts]) => opts.cwd === "/h/.herdr/worktrees/r/feat-x/sub" && opts.on === null));
 });

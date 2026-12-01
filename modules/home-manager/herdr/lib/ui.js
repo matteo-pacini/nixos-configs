@@ -1,8 +1,9 @@
 // Small pieces several mods draw or read the same way.
 
 import { div, svg, image } from "gpui-kit";
-import { exec, focused, layout, panes, spaces, window } from "herdr";
+import { exec, focused, layout, panes, spaces, window, settings } from "herdr";
 import { setWarm } from "./warm.js";
+import { copy } from "./context.js";
 
 /** A program's icon (`program` as herdr reports it: { icon, tint }) at `size`
  *  px, tinted `color` when it's a tintable SVG; null when it has none. */
@@ -61,4 +62,44 @@ export function warmSwitch(t, id, address, w, hovered) {
       ? svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().spin(900)
       : svg("mods/pane-header/flame.svg").size(11).flex_none())
     .when(!bare, (el) => el.child(w.text));
+}
+
+/** A pane's branch label (`b`, lib/place.js badge()), as pane-header, the
+ *  agent peek and space-tree's agent rows draw it: quiet on the space's own
+ *  checkout, an ansi5 edge for a linked worktree, the repo's name and an
+ *  ansi3 edge for another repo, ahead/behind after the branch, `@ sha` when
+ *  detached. `id` is the element's id, `h` its height. It keeps its width,
+ *  up to 320 px. `compact` (a sidebar row): at most 96 px and cut before the
+ *  name beside it when the row is narrow, with only the repo's name for
+ *  another repo and no ahead/behind; the tooltip names the whole place. A
+ *  click copies the branch (the commit, detached) and goes no further. */
+export function branchLabel(t, id, b, h = 19, compact = false) {
+  const mono = settings().font_family ?? "JetBrains Mono";
+  const text = b.branch ?? b.sha ?? "";
+  const edge = { worktree: t.ansi5, repo: t.ansi3 }[b.kind];
+  const count = (n, c) => div().flex_none().font_family(mono).text_color(c).child(n);
+  const tip = `${b.kind === "repo" ? `Another repo: ${b.repo} · ` : b.kind === "worktree" ? "A worktree: " : ""}${b.branch ?? `@ ${b.sha ?? "detached"}`}`;
+  return div().id(id).flex().h(h).px(7).gap(5).rounded(5).items_center()
+    .when(!compact, (el) => el.flex_none().max_w(320))
+    .when(compact, (el) => el.min_w(24).max_w(96).flex_shrink(4).overflow_hidden())
+    .text_size(10.5)
+    .bg(edge ? edge + "14" : t.hover)
+    .when(Boolean(edge), (el) => el.border_1().border_color(edge + "45"))
+    .cursor_pointer()
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      if (text) copy(text);
+    })
+    .tooltip(`${tip}\nClick: copy ${text}`)
+    .when(b.kind === "repo", (el) => el
+      .child(div().min_w(0).truncate().text_size(11).text_color(t.foreground).child(b.repo))
+      .when(!compact, (el) => el.child(div().flex_none().text_color(t.dim).child("·"))))
+    .when(!(compact && b.kind === "repo"), (el) => el
+      .when(!b.branch, (el) => el.child(div().min_w(0).truncate().font_family(mono).text_color(t.dim).child(`@ ${b.sha ?? "detached"}`)))
+      .when(Boolean(b.branch), (el) => el
+        .when(b.kind !== "repo", (el) => el.child(svg(`mods/workspace-chrome/${b.kind === "worktree" ? "git-compare" : "git-branch"}.svg`)
+          .size(11).flex_none().text_color(b.kind === "worktree" ? t.ansi5 : t.muted)))
+        .child(div().min_w(0).truncate().font_family(mono).text_color(b.kind === "same" ? t.muted : t.accent).child(b.branch))))
+    .when(!compact && b.ahead > 0, (el) => el.child(count(`↑${b.ahead}`, t.ansi2)))
+    .when(!compact && b.behind > 0, (el) => el.child(count(`↓${b.behind}`, t.ansi3)));
 }

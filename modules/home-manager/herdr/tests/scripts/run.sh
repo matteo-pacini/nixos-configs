@@ -395,12 +395,14 @@ check "claude-limits: inside herdr, the file too" "1900" "$(jq .written_at "$lfi
 # ---- claude-statusline.sh ----
 # Status-line input with `prompt_cache` = $1, as Claude Code 2.1.322 sends it,
 # cut to the fields the script reads. `hc get` answers with a terminal whose
-# agent.cache_session label is $CACHE_OF.
+# agent.cache_session label is $CACHE_OF; `hc label` fails when $LABEL_FAILS
+# is set.
 mkdir "$work/slbin"
 cat >"$work/slbin/hc" <<EOF
 #!$BASH
 if [ "\$1" = get ]; then printf '{"labels":{"agent.cache_session":"%s"}}\n' "\${CACHE_OF:-}"; exit; fi
 printf '%s\n' "\$@" >>"\$HC_LOG"
+[ -z "\${LABEL_FAILS:-}" ]
 EOF
 chmod +x "$work/slbin/hc"
 cache() {
@@ -432,6 +434,34 @@ check "claude-statusline: the session's name, spaces and all" "claude.name=new s
   "$(: >"$HC_LOG"; echo '{"session_id":"s1","session_name":"new sunshine"}' |
     HC_TERMINAL_ID=t4 PATH="$work/slbin:$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
     grep '^claude\.name' "$HC_LOG")"
+
+# Where the agent works: `workspace` and, inside a worktree, `worktree` = $2,
+# as Claude Code sends them, on terminal $T (t5); prints the place labels sent.
+place() {
+  : >"$HC_LOG"
+  jq -nc --arg d "$1" --argjson w "${2:-null}" '{session_id: "s1", workspace: {current_dir: $d, project_dir: "/r/nixos-configs"}}
+    + (if $w then {worktree: $w} else {} end)' |
+    HC_TERMINAL_ID="${T:-t5}" PATH="$work/slbin:$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
+  grep -E '^agent\.(dir|worktree)' "$HC_LOG" | paste -sd ' '
+}
+peek='{"name":"peek","path":"/r/nixos-configs/.claude/worktrees/peek","branch":"feat/peek","original_cwd":"/r/nixos-configs"}'
+check "claude-statusline: the first run labels where it works" "agent.dir=/r/nixos-configs agent.worktree= agent.worktree_branch=" \
+  "$(place /r/nixos-configs)"
+check "claude-statusline: the same place again isn't sent" "" "$(place /r/nixos-configs)"
+check "claude-statusline: nor are the other labels held back" "label t5 agent.ctx= agent.ctxk=" "$(sed -n '1,4p' "$HC_LOG" | paste -sd ' ')"
+check "claude-statusline: a cd labels it again" "agent.dir=/r/herdr agent.worktree= agent.worktree_branch=" "$(place /r/herdr)"
+check "claude-statusline: a worktree's path and branch" \
+  "agent.dir=/r/nixos-configs/.claude/worktrees/peek agent.worktree=/r/nixos-configs/.claude/worktrees/peek agent.worktree_branch=feat/peek" \
+  "$(place /r/nixos-configs/.claude/worktrees/peek "$peek")"
+check "claude-statusline: leaving it clears them" "agent.dir=/r/nixos-configs agent.worktree= agent.worktree_branch=" \
+  "$(place /r/nixos-configs)"
+check "claude-statusline: each terminal keeps its own" "agent.dir=/r/nixos-configs agent.worktree= agent.worktree_branch=" \
+  "$(T=t6 place /r/nixos-configs)"
+check "claude-statusline: a failed label is sent again" "agent.dir=/r/a agent.worktree= agent.worktree_branch=" \
+  "$(LABEL_FAILS=1 place /r/a >/dev/null; place /r/a)"
+check "claude-statusline: outside herdr, labels nothing" "" \
+  "$(: >"$HC_LOG"; echo '{"session_id":"s1","workspace":{"current_dir":"/r/b"}}' |
+    (unset HC_TERMINAL_ID; PATH="$work/slbin:$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null); cat "$HC_LOG")"
 
 # ---- claude-title.sh ----
 # `hc get` answers with terminal t7 as `hc get --json` gives it, cut to what

@@ -9,21 +9,24 @@ import Tree from "../../mods/space-tree/main.js";
 
 const HOME = "/home/u";
 const space = (id, folder, extra = {}) => ({ id, name: id, named: false, machine: null, active: false, status: null, folder: `${HOME}/${folder}`, tabs: [{ id: `tab-${id}` }], ...extra });
-const git = (name, branch = "master", linked = false) => ({ name, branch, linked, repo: JSON.stringify([null, `${HOME}/${name}/.git`]) });
+const git = (name, branch = "master", linked = false, top = `${HOME}/${name}`) => ({ name, branch, linked, top, ahead: 0, behind: 0, repo: JSON.stringify([null, `${HOME}/${name}/.git`]) });
+const key = (folder) => JSON.stringify([null, folder]);
 const agent = (address, spaceId, status = "idle", extra = {}) => ({ address, pane: `p-${address}`, space: spaceId, tab_name: "1", status, app: "codex", program: { name: "Codex" }, title: address, focused: false, ...extra });
 
-// `world.spaces`: [space, its git or null]. Returns a started view.
+// `world.spaces`: [space, its git or null]; `world.panes`: panes(); `world.git`:
+// more places' git by folder; `world.homes`: shared("space.homes"). Returns a
+// started view.
 async function start(world) {
   const store = { "machines.folded": JSON.stringify(world.folded ?? []), folded: JSON.stringify(world.closed ?? []) };
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
   mock({
     spaces: () => world.spaces.map(([s]) => s),
-    panes: () => [],
+    panes: () => world.panes ?? [],
     machines: () => [],
     hc: async () => ({ code: 0, stdout: JSON.stringify({ machines: [] }) }),
     layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 268 } }] }),
     theme: () => new Proxy({}, { get: (_t, k) => `t.${String(k)}` }),
-    shared: () => undefined,
+    shared: (k) => (k === "space.homes" ? world.homes : undefined),
     setShared: () => {},
     settings: () => ({}),
     window: () => ({ active: false }),
@@ -41,6 +44,7 @@ async function start(world) {
   view.init({}, cx);
   await Promise.all(tasks);
   for (const [s, g] of world.spaces) view.git[JSON.stringify([s.machine, s.folder])] = g;
+  for (const [folder, g] of Object.entries(world.git ?? {})) view.git[key(folder)] = g;
   return { view, cx, store };
 }
 
@@ -101,7 +105,7 @@ test("right-click: space-menu on a space, the folder menu on a folder", async ()
   assert.equal(menu("space-wt1").mod, "space-menu");
   assert.equal(menu("space-solar").mod, "space-menu");
   assert.deepEqual(menu("folder-main"), { mod: "space-tree", kind: "popup", width: 200, height: 103,
-    props: { folder: { space: "main", machine: null, root: `${HOME}/nixos` } } });
+    props: { folder: { space: "main", machine: null, root: `${HOME}/nixos`, place: `${HOME}/nixos` } } });
 });
 
 test("agents are drawn under their space, and hidden with a folded folder", async () => {
@@ -213,4 +217,124 @@ test("an agent shows its tab only when its space has several", async () => {
   const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
   assert.equal(texts(find(view.render(cx), "ag-t1")).includes("T1"), false);
   assert.equal(texts(find(view.render(cx), "ag-t2")).includes("T2"), true);
+});
+
+// Space "main" (nixos at ~/nixos) with three agents: one in its own checkout,
+// one in another repo, one in a worktree of nixos.
+const placesWorld = (extra = {}) => ({
+  ...repoWorld(),
+  panes: [
+    { pane: "p-t1", terminal: "t1", tab: "tab-main", cwd: `${HOME}/nixos/sub`, app: "codex" },
+    { pane: "p-t2", terminal: "t2", tab: "tab-main", cwd: `${HOME}/herdr`, app: "codex" },
+    { pane: "p-t3", terminal: "t3", tab: "tab-main", cwd: `${HOME}/wt/peek`, app: "codex" },
+  ],
+  git: {
+    [`${HOME}/nixos/sub`]: git("nixos"),
+    [`${HOME}/herdr`]: git("herdr", "fix-x"),
+    [`${HOME}/wt/peek`]: git("nixos", "feat/peek", true, `${HOME}/wt/peek`),
+  },
+  agents: [agent("t1", "main"), agent("t2", "main"), agent("t3", "main")],
+  ...extra,
+});
+
+test("an agent row shows its pane's branch label only when the pane works elsewhere than its space", async () => {
+  const { view, cx } = await start(placesWorld());
+  const tree = view.render(cx);
+  assert.equal(find(tree, "bl-t1"), null);
+  assert.ok(find(find(tree, "ag-t2"), "bl-t2"));
+  assert.ok(find(find(tree, "ag-t3"), "bl-t3"));
+});
+
+test("a sidebar label is compact: another repo shows its name only, the tooltip the whole place", async () => {
+  const { view, cx } = await start(placesWorld());
+  const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
+  const repo = find(view.render(cx), "bl-t2");
+  assert.deepEqual(texts(repo), ["herdr"]);
+  assert.equal(repo.tip, "Another repo: herdr · fix-x\nClick: copy fix-x");
+  assert.ok(texts(find(view.render(cx), "bl-t3")).includes("feat/peek"));
+});
+
+test("an agent row has no label while its pane's git is unknown", async () => {
+  const world = placesWorld();
+  delete world.git[`${HOME}/herdr`];
+  const { view, cx } = await start(world);
+  assert.equal(find(view.render(cx), "bl-t2"), null);
+});
+
+test("a checkout row counts the other checkouts its panes work in, each once, and lists them", async () => {
+  const world = placesWorld();
+  world.panes.push({ pane: "p-t4", terminal: "t4", tab: "tab-main", cwd: `${HOME}/herdr`, app: null });
+  const { view, cx } = await start(world);
+  const chip = find(view.render(cx), "also-main");
+  assert.deepEqual(chip.kids, ["+2"]);
+  assert.equal(chip.tip, "herdr · fix-x\nworktree · feat/peek");
+  assert.equal(find(view.render(cx), "also-wt1"), null);
+});
+
+test("a single row has the +N chip too, and none when every pane is at home", async () => {
+  const first = { pane: "p-s", terminal: "ts", tab: "tab-solar", cwd: `${HOME}/solar`, app: null };
+  const world = { ...repoWorld(), panes: [first, { pane: "p-h", terminal: "th", tab: "tab-solar", cwd: `${HOME}/herdr`, app: null }],
+    git: { [`${HOME}/herdr`]: git("herdr", "fix-x") } };
+  const { view, cx } = await start(world);
+  assert.deepEqual(find(view.render(cx), "also-solar").kids, ["+1"]);
+  const home = await start({ ...repoWorld(), panes: [first, { ...first, pane: "p-2", cwd: `${HOME}/solar/src` }],
+    git: { [`${HOME}/solar/src`]: git("solar") } });
+  assert.equal(find(home.view.render(home.cx), "also-solar"), null);
+});
+
+test("⌖ marks the folder row of a pinned space, and a pinned single row, with the folder in its tooltip", async () => {
+  const none = await start(repoWorld());
+  assert.equal(find(none.view.render(none.cx), "pin-main"), null);
+  const { view, cx } = await start({ ...repoWorld(), homes: { wt1: `${HOME}/wt/a`, solar: `${HOME}/solar` } });
+  const tree = view.render(cx);
+  assert.equal(find(find(tree, "folder-main"), "pin-main").tip, `Home pinned: ${HOME}/wt/a`);
+  assert.equal(find(find(tree, "space-solar"), "pin-solar").tip, `Home pinned: ${HOME}/solar`);
+});
+
+test("a pinned space keeps its folder group whatever its first pane does", async () => {
+  // wt1's first pane went to solar: by the live rule wt1 joins solar's folder.
+  const moved = { ...repoWorld(), panes: [{ pane: "p-w", terminal: "tw", tab: "tab-wt1", cwd: `${HOME}/solar`, app: null }] };
+  const live = await start(moved);
+  assert.equal(drawn(live.view, live.cx, "folder-solar"), true);
+  const pinned = await start({ ...moved, homes: { wt1: `${HOME}/wt/a` } });
+  assert.equal(drawn(pinned.view, pinned.cx, "folder-solar"), false);
+  assert.equal(drawn(pinned.view, pinned.cx, "space-wt1"), true);
+});
+
+test("a pinned home that git says is gone falls back to the live rule", async () => {
+  const moved = { ...repoWorld(), panes: [{ pane: "p-w", terminal: "tw", tab: "tab-wt1", cwd: `${HOME}/solar`, app: null }],
+    homes: { wt1: `${HOME}/gone` }, git: { [`${HOME}/gone`]: null } };
+  const { view, cx } = await start(moved);
+  assert.equal(drawn(view, cx, "folder-solar"), true);
+});
+
+test("pinned homes of closed spaces are dropped", async () => {
+  const { view, cx } = await start({ ...repoWorld(), homes: { main: `${HOME}/nixos`, closed: "/x" } });
+  calls.length = 0;
+  view.render(cx);
+  assert.deepEqual(calls.filter(([n, k]) => n === "setShared" && k === "space.homes").map(([, , v]) => v), [{ main: `${HOME}/nixos` }]);
+});
+
+test("git is looked at for each pane's place too, once per place", async () => {
+  const world = placesWorld();
+  world.panes.push({ pane: "p-t4", terminal: "t4", tab: "tab-main", cwd: `${HOME}/herdr`, app: null });
+  const { view } = await start(world);
+  view.git = {};
+  const due = view.due(Date.now(), world.spaces.map(([s]) => s), world.panes);
+  for (const f of [`${HOME}/nixos/sub`, `${HOME}/herdr`, `${HOME}/wt/peek`]) assert.ok(due.has(key(f)), f);
+  // The four spaces besides main, and main's three pane places (its own is its first pane's).
+  assert.equal(due.size, 7);
+});
+
+test("a pane's turn ending looks again at its own place and its space's", async () => {
+  const world = placesWorld();
+  const { view } = await start(world);
+  const sp = world.spaces.map(([s]) => s);
+  const busy = world.panes.map((p) => (p.pane === "p-t2" ? { ...p, status: "working" } : { ...p, program: { shell: true } }));
+  view.due(Date.now(), sp, busy);
+  const idle = world.panes.map((p) => ({ ...p, program: { shell: true } }));
+  const due = view.due(Date.now(), sp, idle);
+  assert.ok(due.has(key(`${HOME}/herdr`)));
+  assert.ok(due.has(key(`${HOME}/nixos/sub`)));
+  assert.equal(due.has(key(`${HOME}/solar`)), false);
 });

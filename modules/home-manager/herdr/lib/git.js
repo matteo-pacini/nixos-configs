@@ -22,9 +22,10 @@ export async function gitInfo(cwd, on) {
   const top = (await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on })).stdout.trim();
   const common = (await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on })).stdout.trim();
   const name = common.endsWith("/.git") ? base(common.slice(0, -5)) : base(common).replace(/\.git$/, "");
-  const info = { name, branch: null, ahead: 0, behind: 0, repo: JSON.stringify([on, common]), top, linked: common !== `${top}/.git` };
+  const info = { name, branch: null, oid: null, ahead: 0, behind: 0, repo: JSON.stringify([on, common]), top, linked: common !== `${top}/.git` };
   for (const line of r.stdout.split("\n")) {
-    if (line.startsWith("# branch.head ")) info.branch = line.slice(14) === "(detached)" ? null : line.slice(14);
+    if (line.startsWith("# branch.oid ")) info.oid = line.slice(13) === "(initial)" ? null : line.slice(13);
+    else if (line.startsWith("# branch.head ")) info.branch = line.slice(14) === "(detached)" ? null : line.slice(14);
     else if (line.startsWith("# branch.ab ")) {
       const [a, b] = line.slice(12).split(" ");
       info.ahead = Math.abs(parseInt(a, 10)) || 0;

@@ -19,7 +19,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, hc, theme, shared, setShared, setAgentOrder, settings, watchFolder, window, layout, notify, props } from "herdr";
-import { icon, find, narrow } from "./lib/ui.js";
+import { icon, find, narrow, branchLabel } from "./lib/ui.js";
+import { HOMES, paneCwd, place, placeKey, badge, elsewhere } from "./lib/place.js";
 import { HOSTS, SELF } from "./lib/hosts.js";
 import { gitInfo, plain } from "./lib/git.js";
 import { APPS, agentVersion, restartAgent } from "./lib/agents.js";
@@ -31,13 +32,6 @@ import { top, folders, label, drop, accepts, next } from "./lib/tree.js";
 // name hc uses) is drawn as a server with no OS.
 const hostOf = (name) => HOSTS[name?.toLowerCase()] ?? { label: name, device: "server", os: null };
 
-// Where a space is now: its first terminal's live folder, else where it was made.
-// `ps`: panes(), read once by the caller (each read copies every pane).
-function place(s, ps) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
-}
-const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
@@ -103,10 +97,10 @@ function agentItems(p) {
 }
 
 // The folder menu's items; `f` is { space (one of the repo's), machine, root
-// (the main checkout, null for a bare repo) }.
+// (the main checkout, null for a bare repo), place (where that space is) }.
 function folderItems(f) {
   const worktree = (label, action, size) => ({ label, icon: "git-branch",
-    act: () => openOverlay({ mod: "worktree", kind: "dialog", ...size, props: { space: f.space, action } }) });
+    act: () => openOverlay({ mod: "worktree", kind: "dialog", ...size, props: { space: f.space, action, folder: f.place } }) });
   return [
     worktree("New worktree", "new", { width: 440, height: 260 }),
     worktree("Open worktree", "open", { width: 560, height: 480 }),
@@ -137,10 +131,10 @@ export default class Tree extends View {
   init(_props, cx) {
     if (props()?.rename) return this.initRename();
     if (props()?.menu || props()?.folder) return this.initMenu(cx);
-    this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
-    this.checked = {}; // where() -> when it was last looked at
-    this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
-    this.pending = new Set(); // where()s to look at next
+    this.git = {}; // placeKey() -> lib/git.js info, null: not a repo
+    this.checked = {}; // placeKey() -> when it was last looked at
+    this.unsure = new Set(); // placeKey()s git couldn't answer for (a machine away)
+    this.pending = new Set(); // placeKey()s to look at next
     this.busy = {}; // pane -> an agent working or a program in front of its shell
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its where() at the last look
@@ -220,13 +214,14 @@ export default class Tree extends View {
 
   folderMenu(f) {
     const common = JSON.parse(f.key)[1];
-    const p = { folder: { space: f.rows[0].w.id, machine: f.machine, root: common.endsWith("/.git") ? common.slice(0, -5) : null } };
+    const p = { folder: { space: f.rows[0].w.id, machine: f.machine, root: common.endsWith("/.git") ? common.slice(0, -5) : null,
+      place: this.placeOf(f.rows[0].w, this.ps) } };
     openOverlay({ mod: "space-tree", kind: "popup", width: 200, height: menuItems(p).length * 31 + 10, props: p });
   }
 
   spaceMenu(w) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "space-menu", kind: "popup", width: 260, height: 240, props: { tab: "space", target: { id: w.id } } });
+    openOverlay({ mod: "space-menu", kind: "popup", width: 300, height: 280, props: { tab: "space", target: { id: w.id } } });
   }
 
   initMenu(cx) {
@@ -268,6 +263,7 @@ export default class Tree extends View {
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
+    this.terms = new Map(terminals().map((k) => [k.address, k]));
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes());
     if (due.size) this.refreshGit(due, cx);
@@ -276,22 +272,27 @@ export default class Tree extends View {
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
   // command or an agent's turn just ended (a checkout, a commit, edits), those on
-  // a machine that is back, and repos in view whose fallback is due.
+  // a machine that is back, and repos in view whose fallback is due. Places are
+  // the spaces' and their panes'.
   due(now, sp, ps) {
     // Moved there: what it knew of that place may be old.
     const at = {};
-    for (const s of sp) at[s.id] = where(s, ps);
-    const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
+    for (const s of sp) at[s.id] = this.where(s, ps);
+    const spaceOf = {};
+    for (const s of sp) for (const t of s.tabs ?? []) spaceOf[t.id] = s;
+    const paneAt = {};
+    for (const p of ps) if (p.terminal && spaceOf[p.tab]) paneAt[p.pane] = this.paneKey(spaceOf[p.tab], p);
+    const keys = new Set([...Object.values(at), ...Object.values(paneAt)].filter((k) => k && JSON.parse(k)[1]));
     const due = new Set([...keys].filter((k) => !(k in this.git)));
     for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && keys.has(k)) due.add(k);
     this.at = at;
-    const spaceOf = {};
-    for (const s of sp) for (const t of s.tabs ?? []) spaceOf[t.id] = s;
     const busy = {};
     for (const p of ps) {
       if (!p.terminal || !spaceOf[p.tab]) continue;
       busy[p.pane] = p.status === "working" || !(p.program?.shell || p.program?.agent);
-      if (this.busy[p.pane] && !busy[p.pane]) this.sameRepo(at[spaceOf[p.tab].id], keys).forEach((k) => due.add(k));
+      if (this.busy[p.pane] && !busy[p.pane]) {
+        for (const k of [at[spaceOf[p.tab].id], paneAt[p.pane]]) if (k) this.sameRepo(k, keys).forEach((k) => due.add(k));
+      }
     }
     this.busy = busy;
     for (const m of machines()) {
@@ -312,6 +313,33 @@ export default class Tree extends View {
   sameRepo(key, keys) {
     const repo = this.git[key]?.repo;
     return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
+  }
+
+  labelsOf(address) {
+    return this.terms?.get(address)?.labels ?? null;
+  }
+
+  // A pinned folder is gone once git said for sure it isn't a repo; one never
+  // looked at isn't.
+  gone(on, folder) {
+    const k = placeKey(on, folder);
+    return this.git[k] === null && !this.unsure.has(k);
+  }
+
+  // Where space `s` is (lib/place.js place()), and the key its git is kept under.
+  placeOf(s, ps) {
+    return place(s, ps, shared(HOMES), (f) => this.gone(s.machine, f), (k) => this.labelsOf(k));
+  }
+
+  where(s, ps) {
+    return placeKey(s.machine, this.placeOf(s, ps));
+  }
+
+  // The key pane `p` of space `s` keeps its git under; null when nothing says
+  // where it works.
+  paneKey(s, p) {
+    const cwd = paneCwd(p, p.terminal ? this.labelsOf(p.terminal) : null);
+    return cwd ? placeKey(s.machine, cwd) : null;
   }
 
   refreshMachines(cx) {
@@ -497,7 +525,9 @@ export default class Tree extends View {
   // when that's running out) and state. Blocked or done, it is boxed in that
   // state's color, a blocked one with what it asks on a second line. `lead`:
   // how far in its icon starts.
-  agentRows(t, a, lead, tabbed, now, cx) {
+  // `w`: its space. Its pane's branch label shows when that works in another
+  // checkout than the space.
+  agentRows(t, a, lead, tabbed, now, cx, w) {
     const key = `ag-${a.address}`;
     const term = this.terms.get(a.address);
     const labels = term?.labels;
@@ -518,12 +548,15 @@ export default class Tree extends View {
       ? subs.map((s) => s.t).find((k) => kidStatus(k, this.listed) === "blocked")
       : null;
     const ask = (kid?.labels ?? labels)?.["agent.ask"];
+    const away = w ? this.paneBadge(w, a) : null;
     const line = h_flex().gap(8).items_center()
       .when(Boolean(pic), (el) => el.child(div().id(`fold-${key}`)
         .when(subs.length > 0, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); this.toggle(key, cx); }))
         .child(pic)))
-      .child(div().flex_1().min_w(0).truncate().when(boxed, (el) => el.font_medium())
+      // Beside a branch label the name keeps 48 px, so the row still says whose it is.
+      .child(div().flex_1().min_w(away ? 48 : 0).truncate().when(boxed, (el) => el.font_medium())
         .text_color(urgency === "idle" && !a.focused ? t.muted : t.foreground).child(name))
+      .when(Boolean(away), (el) => el.child(branchLabel(t, `bl-${a.address}`, away, 17, true)))
       .when(subs.length > 0 && this.closed.has(key), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(String(subs.length))))
       .when(outdated, (el) => el.child(div().size(5).flex_none().rounded(3).bg(ORANGE)))
       .when(Boolean(labels?.[KEEP]), (el) => el.child(svg("mods/pane-header/flame.svg").size(10).flex_none().text_color(t.ansi2)))
@@ -546,6 +579,39 @@ export default class Tree extends View {
           .child(ask ? (kid ? `${kid.labels?.[NAME] || kid.name || "Sub-agent"}: ${ask}` : ask) : "Needs you")))
       : row.h(26).pl(lead).pr(8).when(a.focused, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover));
     return [drawn, ...(this.closed.has(key) ? [] : subs.map((s) => this.subRow(t, s, lead)))];
+  }
+
+  // Agent `a`'s pane's badge() in space `w`, when it works elsewhere than `w`.
+  paneBadge(w, a) {
+    const p = this.ps.find((p) => p.pane === a.pane);
+    const k = p ? this.paneKey(w, p) : null;
+    const b = k ? badge(this.git[k], this.git[this.where(w, this.ps)]) : null;
+    return b?.kind === "worktree" || b?.kind === "repo" ? b : null;
+  }
+
+  // The other checkouts space `w`'s panes work in (lib/place.js elsewhere());
+  // none until the space's own git is known.
+  others(w) {
+    const a = this.git[this.where(w, this.ps)];
+    if (a === undefined) return [];
+    const tabs = new Set((w.tabs ?? []).map((c) => c.id));
+    return elsewhere(a, this.ps.filter((p) => tabs.has(p.tab)).map((p) => this.git[this.paneKey(w, p)] ?? null));
+  }
+
+  // "+N" for the other checkouts `w`'s panes work in, one per line in its
+  // tooltip; null when there are none.
+  alsoChip(w, t) {
+    const o = this.others(w);
+    if (!o.length) return null;
+    const tip = o.map((b) => `${b.kind === "repo" ? b.repo : "worktree"} · ${b.branch ?? `@ ${b.sha ?? "detached"}`}`).join("\n");
+    return div().id(`also-${w.id}`).flex_none().px(6).rounded(5).bg(t.hover).text_size(10.5).text_color(t.muted).tooltip(tip).child(`+${o.length}`);
+  }
+
+  // ⌖ when one of `rows`' spaces has a pinned home; null otherwise.
+  pinMark(rows, t) {
+    const homes = shared(HOMES) ?? {};
+    const pin = rows.map((r) => homes[r.w.id]).find(Boolean);
+    return pin ? div().id(`pin-${rows[0].w.id}`).flex_none().text_size(12).text_color(t.accent).tooltip(`Home pinned: ${pin}`).child("⌖") : null;
   }
 
   subRow(t, s, lead) {
@@ -578,9 +644,9 @@ export default class Tree extends View {
   // The shown spaces in order, each with its git.
   spaceRows() {
     const sp = spaces(), ps = this.ps;
-    const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
+    const ready = (w) => this.shown.has(w.id) || this.where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    return sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null })).filter((r) => this.shown.has(r.w.id));
+    return sp.map((w, i) => ({ w, i, g: this.git[this.where(w, ps)] ?? null })).filter((r) => this.shown.has(r.w.id));
   }
 
   // Makes `el` a row that can be dragged onto the rows that accept it
@@ -656,10 +722,12 @@ export default class Tree extends View {
   folderRow(f, n, t, away) {
     const open = !this.closed.has(f.key);
     const mark = open || away ? null : this.marker(this.rollup(f.rows), t);
+    const pin = this.pinMark(f.rows, t);
     const row = h_flex().id(`folder-${f.rows[0].w.id}`).h(28).flex_none().px(6).gap(8).items_center().rounded(6).hover((s) => s.bg(t.hover))
       .on_mouse_down("right", () => this.folderMenu(f))
       .child(this.avatar(f.rows[0].w, f.repo, t, away))
       .child(div().flex_1().min_w(0).truncate().font_medium().text_color(away ? t.dim : t.foreground).child(f.repo))
+      .when(Boolean(pin), (el) => el.child(pin))
       .when(Boolean(mark), (el) => el.child(mark))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(String(f.rows.length)))
       .when(!open || this.hovered === f.key, (el) => el.child(this.chevron(open, t)));
@@ -673,19 +741,22 @@ export default class Tree extends View {
     const { w, g } = f.rows[0];
     const open = !this.closed.has(f.key);
     const mark = open || away ? null : this.marker(this.rollup(f.rows), t);
-    const folder = g ? null : place(w, this.ps);
+    const folder = g ? null : this.placeOf(w, this.ps);
     const dim = (text) => div().min_w(0).truncate().text_size(11).text_color(t.dim).child(text);
+    const pin = this.pinMark(f.rows, t), also = this.alsoChip(w, t);
     const row = h_flex().id(`space-${w.id}`).h(28).flex_none().px(6).gap(8).items_center().rounded(6)
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_mouse_down("right", () => this.spaceMenu(w))
       .child(this.avatar(w, w.name, t, away))
       .child(div().flex_none().max_w(150).truncate().font_medium().text_color(away ? t.dim : t.foreground).child(w.name))
+      .when(Boolean(pin), (el) => el.child(pin))
       .child(h_flex().flex_1().min_w(0).gap(6).justify_end().items_center()
         .when(Boolean(g?.linked), (el) => el.child(svg("mods/workspace-chrome/git-compare.svg").size(10).flex_none().text_color(t.ansi5)))
         .when(Boolean(g) && !plain(g?.branch), (el) => el.child(this.branch(g, t, away)))
         .when(Boolean(g) && plain(g?.branch) && g.name.toLowerCase() !== w.name.toLowerCase(), (el) => el.child(dim(g?.name)))
-        .when(Boolean(folder), (el) => el.child(dim(`${base(folder ?? "")}/`))))
+        .when(Boolean(folder), (el) => el.child(dim(`${base(folder ?? "")}/`)))
+        .when(Boolean(also), (el) => el.child(also)))
       .when(Boolean(mark), (el) => el.child(mark))
       .when(kids && (!open || this.hovered === f.key), (el) => el.child(div().id(`fold-${w.id}`).flex_none()
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.toggle(f.key, cx); })
@@ -698,13 +769,15 @@ export default class Tree extends View {
   checkoutRow(f, r, n, t, away) {
     const { w, g } = r;
     const { name, quiet } = label(r);
+    const also = this.alsoChip(w, t);
     const row = h_flex().id(`space-${w.id}`).h(26).flex_none().px(6).gap(7).items_center().rounded(6).text_size(12.5)
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_mouse_down("right", () => this.spaceMenu(w))
       .child(svg(`mods/workspace-chrome/${g.linked ? "git-compare" : "git-branch"}.svg`).size(12).flex_none().text_color(g.linked && !away ? t.ansi5 : t.dim))
       .when(Boolean(name), (el) => el.child(div().flex_none().max_w(110).truncate().font_medium().text_color(away ? t.dim : t.foreground).child(name)))
-      .child(h_flex().flex_1().min_w(0).when(Boolean(name), (el) => el.justify_end()).child(this.branch(g, t, quiet || away)));
+      .child(h_flex().flex_1().min_w(0).when(Boolean(name), (el) => el.justify_end()).child(this.branch(g, t, quiet || away)))
+      .when(Boolean(also), (el) => el.child(also));
     return this.draggable(row, { kind: "space", machine: f.machine, key: f.key, id: w.id, fixed: !g.linked }, n, () => run("space.select", { id: w.id }), t);
   }
 
@@ -783,7 +856,7 @@ export default class Tree extends View {
     const agentsOf = (f, r, lead, wrap, draw) => {
       for (const a of this.tops.filter((a) => a.space === r.w.id)) {
         this.order.push({ a, machine: f.machine, folder: f.key, at: draw ? out.length : out.length - 1 });
-        if (draw) out.push(...this.agentRows(t, a, lead, (r.w.tabs?.length ?? 0) > 1, now, cx).map(wrap));
+        if (draw) out.push(...this.agentRows(t, a, lead, (r.w.tabs?.length ?? 0) > 1, now, cx, r.w).map(wrap));
       }
     };
     // The rail keeps the shipped flat list.
@@ -851,6 +924,9 @@ export default class Tree extends View {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
+    const homes = shared(HOMES) ?? {};
+    const pinned = Object.fromEntries(Object.entries(homes).filter(([id]) => ids.has(id)));
+    if (Object.keys(pinned).length !== Object.keys(homes).length) setShared(HOMES, pinned);
     this.readAgents(now);
     const rows = this.rows(t, collapsed, now, cx);
     setAgentOrder(this.order.map((o) => o.a.address));

@@ -5,6 +5,7 @@
 
 import { exec } from "herdr";
 import { APPS } from "./agents.js";
+import { paneCwd, WORKTREE_BRANCH } from "./place.js";
 
 /** The levels, narrowest first, with pane-menu's icon for each. */
 export const LEVELS = [
@@ -35,10 +36,12 @@ export function others(level, self, agents, spaces) {
   return agents.filter((a) => a.address !== self.address && inScope(a));
 }
 
-/** The context for `self` (an agents() entry) at `level`. `names` maps a
- *  machine (spaces()' `machine`, null for this one) to the name to show;
+/** The context for `self` (an agents() entry) at `level`. `panes` is herdr's
+ *  panes() and `labelsOf(terminal)` a terminal's labels: the folder and
+ *  branch named are those of `self`'s own pane, not its space's. `names` maps
+ *  a machine (spaces()' `machine`, null for this one) to the name to show;
  *  `now` is a Date. */
-export function contextPrompt({ level, self, agents, spaces, names, now }) {
+export function contextPrompt({ level, self, agents, spaces, panes, labelsOf, names, now }) {
   const spaceOf = (a) => spaces.find((s) => s.id === a.space);
   const nameOf = (machine) => names(machine ?? null);
   const space = spaceOf(self);
@@ -46,8 +49,12 @@ export function contextPrompt({ level, self, agents, spaces, names, now }) {
   const list = others(level, self, agents, spaces);
   const where = { tab: "in this tab", space: "in this space", machine: `on ${machine}`, everywhere: "on every machine" }[level];
   const time = now.toTimeString().slice(0, 5);
-  const branch = space?.branch ? ` (branch ${space.branch})` : "";
-  const intro = `You are a${/^[aeiou]/i.test(appName(self)) ? "n" : ""} ${appName(self)} agent running in herdr: terminal ${local(self.address)}, tab "${self.tab_name}", space "${self.space_name}"${branch} on ${machine}.`;
+  const pane = panes.find((p) => p.pane === self.pane || p.terminal === self.address);
+  const labels = pane?.terminal ? labelsOf(pane.terminal) : null;
+  const folder = pane ? paneCwd(pane, labels) : null;
+  const b = (pane?.app === "claude-code" && labels?.[WORKTREE_BRANCH]) || pane?.branch;
+  const at = [folder && `working in ${folder}`, b && `(branch ${b})`].filter(Boolean).join(" ");
+  const intro = `You are a${/^[aeiou]/i.test(appName(self)) ? "n" : ""} ${appName(self)} agent running in herdr: terminal ${local(self.address)}, tab "${self.tab_name}", space "${self.space_name}" on ${machine}${at ? `, ${at}` : ""}.`;
 
   // Groups in first-seen order, which is agents()' space, tab, pane order.
   const group = (key) => {
