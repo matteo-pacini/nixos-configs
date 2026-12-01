@@ -1852,7 +1852,8 @@ as long as the shell does on that host; the panel sends it only `profile
   `balanced`, `performance`, only those both the service lists and the
   host's `power.presets` names), 1 2 3 in the order shown, or a click. An
   active profile the host leaves out shows as the nearest preset shown
-  (Performance as Balanced) and stays as it is until one is picked. On AC the control is greyed with the chosen one ringed (the
+  (Performance as Balanced) and stays as it is until one is picked; picking
+  that preset sets it. On AC the control is greyed with the chosen one ringed (the
   service keeps it for the next unplug, while AC runs its desktop profile)
   and a strip says `On AC: desktop mode. <preset> applies when you unplug.`
   No line under the control says what each preset does: nothing generates

@@ -190,7 +190,7 @@ function status(snap, limits) {
 // strip: the line shown on AC, or "" }. The segments are the presets both the
 // host and the service offer, keyed "1", "2"… in order. An active profile
 // not among them marks the nearest segment in PRESETS' order (the earlier on
-// a tie) active instead.
+// a tie) active instead; that segment's key still sets its profile.
 function picker(snap, limits) {
     if (snap.profile === null || snap.profile === undefined || !Array.isArray(snap.profiles) || snap.profiles.length === 0)
         return null;
@@ -335,7 +335,8 @@ function key(st, limits, name, repeat) {
     }
     const p = picker(snap, limits);
     const seg = p && p.enabled ? p.segments.find(s => s.key === name) : undefined;
-    if (!seg || seg.active)
+    // An active segment standing in for a hidden profile still sets its own.
+    if (!seg || seg.profile === snap.profile)
         return none;
     return { kind: "send", cmd: `profile ${seg.profile}` };
 }

@@ -250,8 +250,9 @@ t("keys: the host's presets", () => {
     assert.equal(P.key(on("balanced"), TWO, "2", false).kind, "none");
     assert.deepEqual(P.key(on("power-saver"), TWO, "2", false), { kind: "send", cmd: "profile balanced" });
     assert.equal(P.key(on("power-saver"), TWO, "3", false).kind, "none");
-    // Performance shows as Balanced: its key leaves the service's profile alone.
-    assert.equal(P.key(on("performance"), TWO, "2", false).kind, "none");
+    // Performance shows as Balanced: its key (or a click) sets balanced for real.
+    assert.deepEqual(P.key(on("performance"), TWO, "2", false), { kind: "send", cmd: "profile balanced" });
+    assert.equal(P.key(on("performance"), TWO, "2", true).kind, "none");
     assert.deepEqual(P.key(on("performance"), TWO, "1", false), { kind: "send", cmd: "profile power-saver" });
     assert.deepEqual(P.hints(on("balanced"), TWO), [["1 2", "preset"], ["Esc", "close"]]);
     // Keys follow the shown order when the service offers fewer presets.
