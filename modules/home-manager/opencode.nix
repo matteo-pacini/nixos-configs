@@ -16,9 +16,13 @@ let
   opencodeConfig = builtins.toJSON {
     "$schema" = "https://opencode.ai/config.json";
     autoupdate = false;
-    # Cheap utility model for title generation and other lightweight tasks;
-    # main model is picked at runtime via /model (full models.dev catalog).
-    small_model = "openrouter/z-ai/glm-4.7-flash";
+    # The main model is picked at runtime via /models (full models.dev
+    # catalog). The hidden maintenance agents otherwise run on that model, so
+    # they are pinned to cheap ones. Compaction needs a context as large as
+    # the session's: a 1M-context model, not glm-4.7-flash (131k).
+    agent.title.model = "openrouter/z-ai/glm-4.7-flash";
+    agent.summary.model = "openrouter/z-ai/glm-4.7-flash";
+    agent.compaction.model = "openrouter/deepseek/deepseek-v4.1-flash";
     # Privacy: route every OpenRouter request only to Zero-Data-Retention,
     # no-training providers. Provider-level `options` is spread into the shared
     # OpenRouter SDK client, whose `extraBody` is merged into every request —
@@ -30,15 +34,36 @@ let
     # default load balancing can favour endpoints with a low input price but an
     # expensive cache read. Prices move, so re-check the ranking against
     # https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash/endpoints.
-    # Model-level options are spread over the request body after extraBody, so
-    # this `provider` object replaces the one above for this model — the
-    # privacy flags must be repeated here or they'd be dropped.
+    # A model-level `options.provider` is merged into the request's `provider`
+    # with the global extraBody's keys winning, so it can add routing but not
+    # change the privacy flags (to change one, see the Gemini entry below).
+    # An explicit order turns off OpenRouter's sticky cache routing, so the
+    # most reliable cheap endpoints go first: a failed endpoint moves the turn
+    # to another one, which reads the whole context uncached. The list is long
+    # enough that a fallback rarely reaches default routing, which picks the
+    # 0.30/1.20 tier.
     provider.openrouter.models."deepseek/deepseek-v4.1-flash".options.provider = privacyRouting // {
       order = [
-        "deepinfra/fp8/flex"
         "river"
-        "deepinfra/fp8"
         "coreweave/fp8"
+        "deepinfra/fp8/flex"
+        "relace/fp4"
+        "fireworks/spot"
+        "deepinfra/fp8"
+      ];
+      allow_fallbacks = true;
+    };
+    # Gemini's only ZDR route is Vertex at full price; AI Studio's flex tier
+    # is half, so this model alone drops ZDR. Training stays denied. Flex is
+    # lower priority: turns can be slower or queued. A model-level extraBody
+    # overrides the global one's keys, where options.provider could not.
+    provider.openrouter.models."google/gemini-4-neon".options.extraBody.provider = {
+      zdr = false;
+      data_collection = "deny";
+      order = [
+        "google-ai-studio/flex"
+        "google-ai-studio"
+        "google-vertex/global"
       ];
       allow_fallbacks = true;
     };
