@@ -31,21 +31,26 @@ async function start(world) {
     settings: () => ({}),
     window: () => ({ active: false }),
     run: () => {},
-    props: () => ({}),
+    props: () => world.props ?? {},
     agents: () => world.agents ?? [],
     terminals: () => world.terminals ?? [],
     focused: () => null,
     setAgentOrder: () => {},
     openOverlay: () => {},
+    closeOverlay: () => {},
+    ...world.mock,
   });
   const tasks = [];
-  const cx = { timer: { every() {} }, spawn: (fn) => tasks.push(fn(cx)), notify() {}, stop_propagation() {} };
+  const cx = { timer: { every() {} }, spawn: (fn) => tasks.push(fn(cx)), notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }) };
   const view = new Tree();
   view.init({}, cx);
   await Promise.all(tasks);
-  for (const [s, g] of world.spaces) view.git[JSON.stringify([s.machine, s.folder])] = g;
-  for (const [folder, g] of Object.entries(world.git ?? {})) view.git[key(folder)] = g;
-  return { view, cx, store };
+  // An overlay (world.props) has no git.
+  if (view.git) {
+    for (const [s, g] of world.spaces) view.git[JSON.stringify([s.machine, s.folder])] = g;
+    for (const [folder, g] of Object.entries(world.git ?? {})) view.git[key(folder)] = g;
+  }
+  return { view, cx, store, tasks };
 }
 
 const drawn = (view, cx, id) => find(view.render(cx), id) !== null;
@@ -337,4 +342,142 @@ test("a pane's turn ending looks again at its own place and its space's", async 
   assert.ok(due.has(key(`${HOME}/herdr`)));
   assert.ok(due.has(key(`${HOME}/nixos/sub`)));
   assert.equal(due.has(key(`${HOME}/solar`)), false);
+});
+
+// --- Quit and Close ---
+
+const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
+const opened = () => calls.filter(([n]) => n === "openOverlay").map(([, spec]) => spec);
+// One agent, t1 in wt1, a Codex in a terminal of its own (`labels` on it).
+const oneAgent = (status = "idle", labels = {}, extra = {}) => ({ ...repoWorld(), agents: [agent("t1", "wt1", status)],
+  terminals: [{ address: "t1", name: "lead", state: "live", labels, report: { app: "codex" } }], ...extra });
+
+test("the agent menu ends with a line, then Quit with the app's quit and Close", async () => {
+  const { view, cx } = await start(oneAgent());
+  calls.length = 0;
+  find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
+  const [spec] = opened();
+  assert.equal(spec.height, 3 * 31 + 10 + 9, "Rename, Quit, Close and one line");
+  const menu = await start({ ...oneAgent(), props: { ...spec.props, overlay: "ov" } });
+  const tree = menu.view.render(menu.cx);
+  assert.deepEqual(texts(find(tree, "tm-1")), ["Quit", "/quit"]);
+  assert.deepEqual(texts(find(tree, "tm-2")), ["Close"]);
+  assert.equal(find(tree, "tm-1").arg, undefined);
+  assert.ok(JSON.stringify(tree).includes("mods/space-tree/log-out.svg"));
+});
+
+test("Quit is off, saying why, while the agent needs you", async () => {
+  const { view, cx } = await start({ ...oneAgent("blocked"), props: { menu: "t1", app: "codex", blocked: true, overlay: "ov" } });
+  const quit = find(view.render(cx), "tm-1");
+  assert.deepEqual(texts(quit), ["Quit", "needs you"]);
+  assert.equal(quit.on.on_click, undefined);
+});
+
+test("Quit on an idle agent opens the dialog already running; on a working one, asking first", async () => {
+  for (const [status, start_] of [["idle", true], ["working", false]]) {
+    const { view, cx } = await start({ ...oneAgent(status), props: { menu: "t1", app: "codex", overlay: "ov" } });
+    calls.length = 0;
+    find(view.render(cx), "tm-1").on.on_click({}, cx);
+    assert.deepEqual(calls.map(([n]) => n).filter((n) => n.endsWith("Overlay")), ["closeOverlay", "openOverlay"], "the popup closes first");
+    const [spec] = opened();
+    assert.deepEqual({ ...spec, height: 0 }, { mod: "space-tree", kind: "dialog", width: 420, height: 0, props: { end: { verb: "quit", address: "t1", start: start_ } } }, status);
+  }
+});
+
+test("a sub-agent row's right-click opens Quit and Close, 200 wide; a click still peeks", async () => {
+  const world = { ...oneAgent("working"), terminals: [{ address: "t1", state: "live", labels: {} },
+    { address: "t9", parent: "t1", state: "live", labels: {}, name: "explore", report: { app: "claude-code" } }] };
+  const { view, cx } = await start(world);
+  calls.length = 0;
+  find(view.render(cx), "sub-t9").on.on_mouse_down_right({}, cx);
+  const [spec] = opened();
+  assert.deepEqual(spec, { mod: "space-tree", kind: "popup", width: 200, height: 2 * 31 + 10,
+    props: { menu: "t9", sub: true, app: "claude-code", blocked: false } });
+  const menu = await start({ ...world, props: { ...spec.props, overlay: "ov" } });
+  const tree = menu.view.render(menu.cx);
+  assert.deepEqual(texts(find(tree, "tm-0")), ["Quit", "/exit"]);
+  assert.deepEqual(texts(find(tree, "tm-1")), ["Close"]);
+  assert.equal(find(tree, "tm-2"), null);
+});
+
+test("Claude Code's own sub-agents show as a chip with their count, and in the tooltip", async () => {
+  const inner = JSON.stringify([{ description: "Find space anchor code", type: "Explore", status: "running" }, { description: "Review", type: "general-purpose", status: "idle" }]);
+  const { view, cx } = await start(oneAgent("working", { "agent.subagents": inner }));
+  assert.deepEqual(texts(find(view.render(cx), "inner-t1")), ["2"]);
+  assert.match(view.details("lead", { "agent.subagents": inner }, Date.now()), /\n2 sub-agents inside\n/);
+  const quiet = await start(oneAgent("working", { "agent.subagents": "" }));
+  assert.equal(find(quiet.view.render(quiet.cx), "inner-t1"), null);
+});
+
+// The dialog for `end`, with `exec` and `hc` handlers; its first job has run.
+async function dialog(world, end, handlers = {}) {
+  const d = await start({ ...world, props: { end, overlay: "ov" }, mock: { exec: async () => ({ code: 0, stdout: "", stderr: "" }), ...handlers } });
+  await Promise.all(d.tasks);
+  return d;
+}
+const title = (view, cx) => texts(find(view.render(cx), "end-title"))[0];
+const lines = (view, cx) => [0, 1, 2, 3].map((i) => find(view.render(cx), `end-line-${i}`)).filter(Boolean).map((l) => texts(l)[0]);
+
+test("Close asks first for a working agent, then ends it and closes itself", async () => {
+  const { view, cx, tasks } = await dialog(oneAgent("working"), { verb: "close", address: "t1", start: false });
+  assert.equal(title(view, cx), "Close lead?");
+  assert.deepEqual(lines(view, cx), ["It is working. Closing stops it mid-turn.", "Its pane closes."]);
+  calls.length = 0;
+  find(view.render(cx), "end-go").on.on_click({}, cx);
+  assert.equal(find(view.render(cx), "end-go"), null, "running: no primary");
+  assert.equal(find(view.render(cx), "end-cancel").on.on_click, undefined, "running: can't cancel");
+  assert.deepEqual(lines(view, cx), ["Ending lead…"]);
+  await Promise.all(tasks);
+  assert.deepEqual(calls.filter(([n]) => n === "exec" || n === "closeOverlay").map(([n, a, b]) => (n === "exec" ? [n, a, b.slice(2)] : [n, a])),
+    [["exec", "sh", ["close", "1", "t1"]], ["closeOverlay", "ov"]]);
+});
+
+test("a dialog opened to start runs at once", async () => {
+  const { tasks } = await dialog(oneAgent(), { verb: "close", address: "t1", start: true });
+  await Promise.all(tasks);
+  assert.deepEqual(calls.filter(([n]) => n === "exec" || n === "closeOverlay").map(([n]) => n), ["exec", "closeOverlay"]);
+});
+
+test("a close that failed says why and that nothing changed", async () => {
+  const { view, cx, tasks } = await dialog(oneAgent(), { verb: "close", address: "t1", start: true },
+    { exec: async () => ({ code: 1, stdout: "", stderr: "nexus is not connected" }) });
+  await Promise.all(tasks);
+  assert.equal(title(view, cx), "Couldn’t close lead");
+  assert.deepEqual(lines(view, cx), ["hc kill failed: nexus is not connected", "Nothing changed."]);
+  assert.deepEqual(texts(find(view.render(cx), "end-cancel")), ["Close"]);
+  assert.equal(calls.some(([n]) => n === "closeOverlay"), false);
+});
+
+test("an agent that ended before the dialog opened: nothing to do", async () => {
+  const world = { ...oneAgent(), terminals: [{ address: "t1", state: "finished", labels: {} }] };
+  const { view, cx } = await dialog(world, { verb: "quit", address: "t1", start: false });
+  assert.equal(title(view, cx), "t1 has ended");
+  assert.deepEqual(lines(view, cx), ["It ended while this was open. Nothing to do."]);
+  assert.equal(find(view.render(cx), "end-go"), null);
+});
+
+test("a quit that didn't take offers Close, which closes it", async () => {
+  // A Codex still in front of its shell however long it waits.
+  const live = { state: "live", pid: 1, argv: ["zsh"], foreground: { pid: 2, argv: ["codex"] }, status: { state: "idle" } };
+  const hc = async (args) => (args[0] === "get" ? { code: 0, stdout: JSON.stringify(live) } : { code: 0, stdout: "", stderr: "" });
+  const { view, cx, tasks } = await dialog(oneAgent(), { verb: "quit", address: "t1", start: true }, { hc });
+  await Promise.all(tasks);
+  assert.equal(title(view, cx), "lead didn’t quit", view.error);
+  assert.deepEqual(lines(view, cx), ["It was still running after 30 s.", "Close ends its terminal instead."]);
+  calls.length = 0;
+  find(view.render(cx), "end-go").on.on_click({}, cx);
+  await Promise.all(tasks);
+  assert.deepEqual(calls.filter(([n]) => n === "exec" || n === "closeOverlay").map(([n, a, b]) => (n === "exec" ? [n, a, b.slice(2)] : [n, a])),
+    [["exec", "sh", ["close", "1", "t1"]], ["closeOverlay", "ov"]]);
+});
+
+test("the dialog lists the sub-agents that end with it, in a box", async () => {
+  const world = { ...oneAgent("idle", { "agent.subagents": JSON.stringify([{ description: "Read hooks reference", type: "general-purpose", status: "running" }]) }),
+    terminals: [{ address: "t1", name: "lead", state: "live", report: { app: "codex" },
+      labels: { "agent.subagents": JSON.stringify([{ description: "Read hooks reference", type: "general-purpose", status: "running" }]) } },
+    { address: "t9", parent: "t1", state: "live", status: "working", labels: {}, name: "close-docs" }] };
+  const { view, cx } = await dialog(world, { verb: "close", address: "t1", start: false });
+  const tree = view.render(cx);
+  assert.deepEqual(texts(find(tree, "end-kids")), ["This sub-agent ends with it:", "close-docs"]);
+  assert.deepEqual(texts(find(tree, "end-inner")), ["Its own sub-agent inside Claude Code stops too:", "Read hooks reference", "general-purpose"]);
 });

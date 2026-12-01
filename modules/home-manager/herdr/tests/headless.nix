@@ -24,8 +24,10 @@ let
     ];
     "SessionStart has the session and title hooks" =
       lib.length (settings.hooks.SessionStart or [ ]) == 2;
-    "Claude Code loads the keep-warm mod" = (settings.env.CLAUDE_CODE_PLUGIN_DIRS or null) != null;
-    "the keep-warm mod is installed" = home.home.activation ? herdrKeepWarmMod;
+    "Claude Code loads both mods" =
+      (settings.env.CLAUDE_CODE_PLUGIN_DIRS or null)
+      == "~/.claude/herdr-mods/keep-warm:~/.claude/herdr-mods/subagents";
+    "the Claude Code mods are installed" = home.home.activation ? herdrClaudeMods;
     "the Codex hooks are merged" = home.home.activation ? herdrCodexHooks;
     "no workbench mods" = !(home.home.activation ? herdrWorkbenchMods);
     "herdr-agent-ask is installed" = lib.elem "herdr-agent-ask" packageNames;

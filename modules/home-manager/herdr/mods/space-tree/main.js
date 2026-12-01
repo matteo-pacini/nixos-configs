@@ -13,7 +13,9 @@
 // within its folder. The header counts the agents that need you or are done;
 // a click goes to the next one.
 // The same mod draws its own overlays, by props: the agent menu ({ menu }),
-// the folder menu ({ folder }) and the Rename agent dialog ({ rename }).
+// a sub-agent's menu ({ menu, sub }), the folder menu ({ folder }), the Rename
+// agent dialog ({ rename }) and the dialog that quits or closes an agent
+// ({ end }, also opened by pane-menu).
 // Derived from herdr-app's shipped `spaces` and `agents` mods.
 
 import { View, div, svg } from "gpui-kit";
@@ -23,7 +25,8 @@ import { icon, find, narrow, branchLabel } from "./lib/ui.js";
 import { HOMES, paneCwd, place, placeKey, badge, elsewhere } from "./lib/place.js";
 import { HOSTS, SELF } from "./lib/hosts.js";
 import { gitInfo, plain } from "./lib/git.js";
-import { APPS, agentVersion, restartAgent } from "./lib/agents.js";
+import { APPS, agentVersion, restartAgent, endAgent } from "./lib/agents.js";
+import { endPlan, endHeight, parseSubagents, quitHint } from "./lib/end.js";
 import { KEEP, newWarmFailures } from "./lib/warm.js";
 import { NAME, agentName, isClaude, renameValue, renameLabels, openRename } from "./lib/name.js";
 import { top, folders, label, drop, accepts, next } from "./lib/tree.js";
@@ -93,7 +96,34 @@ function agentItems(p) {
     ...(p.claude ? [slash("Clear", "terminal", "/clear"), slash("Compact", "layers", "/compact")] : []),
     ...(p.restart ? [{ label: `Restart on ${p.restart.latest}`, icon: "terminal", disabled: p.busy, hint: p.busy ? "wait for idle" : "resume",
       act: () => restartAgent(p.menu, APPS[p.restart.app], p.restart.session) }] : []),
+    ...endItems(p, true),
   ];
+}
+
+// Quit (an app in APPS only; off while it waits on a prompt, which the Enter
+// after the quit would answer) and Close; `sep`: a line above the first.
+function endItems(p, sep) {
+  const quit = Boolean(APPS[p.app]);
+  return [
+    ...(quit ? [{ label: "Quit", icon: "mods/space-tree/log-out.svg", sep, disabled: p.blocked, hint: p.blocked ? "needs you" : quitHint(p.app),
+      act: () => openEnd("quit", p.menu) }] : []),
+    { label: "Close", icon: "x", sep: sep && !quit, act: () => openEnd("close", p.menu) },
+  ];
+}
+
+// endPlan's answer, or for an agent already gone what the dialog's gone state
+// needs.
+function planFor(verb, address) {
+  return endPlan({ verb, address, agents: agents(), terms: terminals() }) ?? { ask: true, name: address, app: "", addr: address,
+    machine: address.includes("/") ? address.split("/")[0] : "this computer", lines: [], kids: [], inner: [] };
+}
+
+// Opens the dialog that quits or closes the agent at `address` (`verb`
+// "quit" or "close"). It asks first when endPlan says so; otherwise it runs
+// at once, shown running, and closes itself when done.
+function openEnd(verb, address) {
+  const plan = planFor(verb, address);
+  openOverlay({ mod: "space-tree", kind: "dialog", width: 420, height: endHeight(plan), props: { end: { verb, address, start: !plan.ask } } });
 }
 
 // The folder menu's items; `f` is { space (one of the repo's), machine, root
@@ -109,7 +139,9 @@ function folderItems(f) {
   ];
 }
 
-const menuItems = (p) => (p.folder ? folderItems(p.folder) : agentItems(p));
+const menuItems = (p) => (p.folder ? folderItems(p.folder) : p.sub ? endItems(p, false) : agentItems(p));
+// A popup is as tall as its items, and the lines between them.
+const menuHeight = (list) => list.length * 31 + 10 + 9 * list.filter((it, i) => it.sep && i > 0).length;
 
 // A sub-agent opens in a dialog of its own, the agent-peek bar over its
 // terminal, rather than in Herdr's peek, whose bar a layout can't replace and
@@ -129,6 +161,7 @@ function peekAgent(address) {
 
 export default class Tree extends View {
   init(_props, cx) {
+    if (props()?.end) return this.initEnd(cx);
     if (props()?.rename) return this.initRename();
     if (props()?.menu || props()?.folder) return this.initMenu(cx);
     this.git = {}; // placeKey() -> lib/git.js info, null: not a repo
@@ -208,15 +241,21 @@ export default class Tree extends View {
   // `restart`: { app, latest, session } when this agent is older than the installed one.
   agentMenu(a, restart = null) {
     const p = { menu: a.address, value: renameValue(a, this.terms.get(a.address)), claude: isClaude(a), blocked: a.status === "blocked",
-      restart, busy: a.status === "blocked" || a.status === "working" };
-    openOverlay({ mod: "space-tree", kind: "popup", width: 220, height: menuItems(p).length * 31 + 10, props: p });
+      restart, busy: a.status === "blocked" || a.status === "working", app: a.app };
+    openOverlay({ mod: "space-tree", kind: "popup", width: 220, height: menuHeight(menuItems(p)), props: p });
+  }
+
+  // A sub-agent's menu: Quit and Close.
+  subMenu(k) {
+    const p = { menu: k.address, sub: true, app: k.report?.app, blocked: kidStatus(k, this.listed) === "blocked" };
+    openOverlay({ mod: "space-tree", kind: "popup", width: 200, height: menuHeight(menuItems(p)), props: p });
   }
 
   folderMenu(f) {
     const common = JSON.parse(f.key)[1];
     const p = { folder: { space: f.rows[0].w.id, machine: f.machine, root: common.endsWith("/.git") ? common.slice(0, -5) : null,
       place: this.placeOf(f.rows[0].w, this.ps) } };
-    openOverlay({ mod: "space-tree", kind: "popup", width: 200, height: menuItems(p).length * 31 + 10, props: p });
+    openOverlay({ mod: "space-tree", kind: "popup", width: 200, height: menuHeight(menuItems(p)), props: p });
   }
 
   spaceMenu(w) {
@@ -249,13 +288,140 @@ export default class Tree extends View {
         else return;
         cx.notify();
       })
-      .children(list.map((it, i) => h_flex().id(`tm-${i}`).h(31).px(8).gap(9).rounded(7).items_center()
-        .text_color(it.disabled ? t.dim : t.foreground)
-        .when(i === this.at && !it.disabled, (el) => el.bg(t.selected))
-        .when(!it.disabled, (el) => el.hover((s) => s.bg(t.hover)).on_click(() => this.chooseMenu(i)))
-        .child(svg(`mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(it.disabled ? t.dim : t.muted))
-        .child(div().flex_1().child(it.label))
-        .when(Boolean(it.hint), (el) => el.child(div().text_size(11).text_color(t.dim).child(it.hint)))));
+      .children(list.map((it, i) => v_flex()
+        .when(Boolean(it.sep) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+        .child(h_flex().id(`tm-${i}`).h(31).px(8).gap(9).rounded(7).items_center()
+          .text_color(it.disabled ? t.dim : t.foreground)
+          .when(i === this.at && !it.disabled, (el) => el.bg(t.selected))
+          .when(!it.disabled, (el) => el.hover((s) => s.bg(t.hover)).on_click(() => this.chooseMenu(i)))
+          .child(svg(it.icon.includes("/") ? it.icon : `mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(it.disabled ? t.dim : t.muted))
+          .child(div().flex_1().child(it.label))
+          .when(Boolean(it.hint), (el) => el.child(div().text_size(11).text_color(t.dim).child(it.hint))))));
+  }
+
+  // --- The quit or close dialog ---
+
+  initEnd(cx) {
+    const e = props().end;
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+    this.plan = planFor(e.verb, e.address);
+    this.terms = new Map(terminals().map((k) => [k.address, k]));
+    this.working = agents().find((a) => a.address === e.address)?.status === "working";
+    this.phase = this.endGone() ? "gone" : "confirm"; // confirm, running, stuck (didn't quit), gone, failed
+    if (this.phase === "confirm" && e.start) this.endRun(e.verb, cx);
+  }
+
+  // The agent (or, for Close pane, the pane) isn't there any more.
+  endGone() {
+    const e = props().end;
+    return e.verb === "pane"
+      ? !panes().some((p) => p.pane === e.pane)
+      : !terminals().some((k) => k.address === e.address && k.state === "live");
+  }
+
+  // The dialog owns the job: closing it would end the task, so it closes
+  // itself only once the job is done.
+  endRun(verb, cx) {
+    const e = props().end;
+    if (this.endGone()) {
+      this.phase = "gone";
+      return cx.notify();
+    }
+    this.phase = "running";
+    this.verb = verb;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        if (verb === "pane") run("pane.close", { pane: e.pane });
+        else await endAgent(e.address, verb);
+        closeOverlay(props().overlay);
+      } catch (err) {
+        this.phase = err.message === "gone" ? "gone" : err.code === "timeout" ? "stuck" : "failed";
+        this.error = err.message;
+        cx.notify();
+      }
+    });
+  }
+
+  endPrimary(cx) {
+    if (this.phase === "confirm") this.endRun(props().end.verb, cx);
+    else if (this.phase === "stuck") this.endRun("close", cx);
+  }
+
+  // What the dialog says in its present phase: { title, lines, primary }.
+  endState() {
+    const p = this.plan, name = p.name;
+    const n = p.kids.length;
+    const line = (text, tone) => ({ text, tone });
+    switch (this.phase) {
+      case "running": return { title: p.title, lines: [line(this.verb === "quit"
+        ? (this.working ? "Stopping its turn, then quitting…" : `Quitting ${name}…`)
+        : `Ending ${name}${n ? ` and ${n} sub-agent${n === 1 ? "" : "s"}` : ""}…`, "muted")] };
+      case "stuck": return { title: `${name} didn’t quit`, primary: "Close",
+        lines: [line("It was still running after 30 s.", "blocked"), line("Close ends its terminal instead.", "muted")] };
+      case "gone": return { title: `${name} has ended`, lines: [line("It ended while this was open. Nothing to do.", "muted")] };
+      case "failed": return this.verb === "quit"
+        ? { title: `Couldn’t quit ${name}`, lines: [line(this.error, "blocked")] }
+        : { title: `Couldn’t close ${name}`, lines: [line(this.error, "blocked"), line("Nothing changed.", "muted")] };
+      default: return { title: p.title, lines: p.lines, primary: p.primary, kids: p.kids, inner: p.inner };
+    }
+  }
+
+  endDialog(t) {
+    const p = this.plan, s = this.endState();
+    const running = this.phase === "running";
+    const ended = this.phase === "gone" || this.phase === "failed";
+    const tone = { caution: t.ansi3, blocked: t.blocked, muted: t.muted };
+    const close = () => closeOverlay(props().overlay);
+    const button = (id, text, primary, off, act) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
+      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+      .text_color(off ? t.dim : primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium()
+      .when(!off, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(act))
+      .child(text);
+    const box = (id, head, rows, dashed) => v_flex().id(id).gap(4)
+      .child(div().text_size(11.5).text_color(t.dim).child(head))
+      .child(v_flex().px(8).py(4).rounded(7).bg(t.background).border_1()
+        .when(dashed, (el) => el.border_dashed().border_color(t.input))
+        .when(!dashed, (el) => el.border_color(t.border))
+        .children(rows));
+    const kid = (k) => h_flex().h(24).pl(k.depth * 18).gap(8).items_center().text_size(12.5)
+      .when(Boolean(this.terms?.get(k.address)?.program), (el) => el.child(icon(this.terms.get(k.address).program, 14, t.foreground)))
+      .child(div().flex_1().min_w(0).truncate().text_color(k.status === "idle" ? t.muted : t.foreground).child(k.name))
+      .when(Boolean(k.warm), (el) => el.child(svg("mods/pane-header/flame.svg").size(10).flex_none().text_color(t.ansi2)))
+      .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, k.status)));
+    const inner = (k) => {
+      // Pending and waiting (on its own background work) still run; only a
+      // teammate between messages is idle.
+      const status = k.status === "idle" ? "idle" : "working";
+      return h_flex().h(24).gap(8).items_center().text_size(12.5)
+        .child(svg("mods/space-tree/subagents.svg").size(12).flex_none().text_color(t.muted))
+        .child(div().flex_1().min_w(0).truncate().text_color(status === "working" ? t.foreground : t.muted).child(k.description))
+        .when(Boolean(k.type), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(k.type)))
+        .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, status)));
+    };
+    const kids = s.kids ?? [], inside = s.inner ?? [];
+    return v_flex().id("end").track_focus(this.handle).size_full().min_h(0).p(18).gap(14).bg(t.popover).text_size(13).text_color(t.foreground)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") { if (!running) close(); cx.stop_propagation(); }
+        else if (e.key === "enter") this.endPrimary(cx);
+      })
+      .child(v_flex().gap(6)
+        .child(div().id("end-title").text_size(15).font_semibold().child(s.title))
+        .child(h_flex().gap(6).flex_wrap().items_center().text_size(12).text_color(t.muted)
+          .when(Boolean(p.app), (el) => el.child(div().child(`${p.app} ·`)))
+          .child(div().font_family(settings().font_family ?? "JetBrains Mono").text_size(10.5).child(p.addr))
+          .child(div().child(`· ${p.machine}`))))
+      .children(s.lines.map((l, i) => div().id(`end-line-${i}`).text_color(tone[l.tone] ?? t.foreground).child(l.text)))
+      .when(kids.length > 0, (el) => el.child(box("end-kids",
+        kids.length === 1 ? "This sub-agent ends with it:" : `These ${kids.length} sub-agents end with it:`, kids.map(kid), false)))
+      .when(inside.length > 0, (el) => el.child(box("end-inner",
+        inside.length === 1 ? "Its own sub-agent inside Claude Code stops too:" : `Its ${inside.length} own sub-agents inside Claude Code stop too:`, inside.map(inner), true)))
+      .child(div().flex_1())
+      .child(h_flex().gap(8).items_center().justify_end()
+        .child(div().flex_1().text_size(11.5).text_color(t.dim).child(running ? "can’t cancel now" : ""))
+        .child(button("end-cancel", ended ? "Close" : "Cancel", false, running, close))
+        .when(Boolean(s.primary), (el) => el.child(button("end-go", s.primary, true, false, (_e, cx) => this.endPrimary(cx)))));
   }
 
   // --- Git, per place ---
@@ -517,7 +683,8 @@ export default class Tree extends View {
     }
     if (labels?.[KEEP]) parts.push("kept warm");
     if (outdated) parts.push(`${labels["agent.version"]}, ${latest} installed`);
-    return [name, parts.join(" · "), "Right-click for options"].filter(Boolean).join("\n");
+    const inside = parseSubagents(labels).length;
+    return [name, parts.join(" · "), inside ? `${inside} sub-agent${inside === 1 ? "" : "s"} inside` : "", "Right-click for options"].filter(Boolean).join("\n");
   }
 
   // An agent under its space, and its sub-agents: app, name, kept-warm flame,
@@ -534,6 +701,7 @@ export default class Tree extends View {
     const name = agentName(a, term);
     const urgency = this.urgency.get(a.address);
     const subs = this.subs(this.all, a.address);
+    const inside = parseSubagents(labels).length;
     const pic = icon(a.program, 14, t.foreground);
     const when = this.changed[a.address]?.at;
     const expiring = cacheExpiring(urgency, labels, now);
@@ -559,6 +727,10 @@ export default class Tree extends View {
       .when(Boolean(away), (el) => el.child(branchLabel(t, `bl-${a.address}`, away, 17, true)))
       .when(subs.length > 0 && this.closed.has(key), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(String(subs.length))))
       .when(outdated, (el) => el.child(div().size(5).flex_none().rounded(3).bg(ORANGE)))
+      .when(inside > 0, (el) => el.child(h_flex().id(`inner-${a.address}`).flex_none().h(16).px(5).gap(3).items_center().rounded(4)
+        .bg(t.hover).text_size(10.5).text_color(t.muted)
+        .child(svg("mods/space-tree/subagents.svg").size(10).flex_none())
+        .child(String(inside))))
       .when(Boolean(labels?.[KEEP]), (el) => el.child(svg("mods/pane-header/flame.svg").size(10).flex_none().text_color(t.ansi2)))
       .when(tabbed && Boolean(tab), (el) => el.child(div().flex_none().max_w(44).truncate().text_size(11).text_color(t.dim).child(tab)))
       .child(expiring
@@ -630,6 +802,7 @@ export default class Tree extends View {
       .when(on, (el) => el.bg(t.hover))
       .hover((el) => el.bg(t.hover))
       .on_click(() => peekAgent(k.address))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.subMenu(k); })
       .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
@@ -907,6 +1080,7 @@ export default class Tree extends View {
 
   render(cx) {
     const t = theme();
+    if (props()?.end) return this.endDialog(t);
     if (props()?.rename) return this.renameDialog(t);
     if (props()?.menu || props()?.folder) return this.menuPopup(t);
     this.ps = panes();

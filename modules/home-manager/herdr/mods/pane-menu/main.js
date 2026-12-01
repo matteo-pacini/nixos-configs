@@ -1,7 +1,8 @@
 // The terminal right-click menu of the workbench layout (its `terminal_menu`):
 // the shipped `menu` mod's pane items, plus Rename for an agent; for a
 // Claude Code, Codex or opencode, Copy herdr context, whose second menu picks
-// how much of herdr to tell it about (lib/context.js); and splits that open a
+// how much of herdr to tell it about (lib/context.js), and Quit, with Close
+// pane asking first in space-tree's dialog as Quit does; and splits that open a
 // second menu choosing what runs in the new pane: a shell (the default, first
 // and selected) or an agent installed on the pane's machine.
 // Props from the app: { tab: "pane", target: { pane, terminal }, overlay }; the
@@ -13,6 +14,7 @@ import { run, props, closeOverlay, openOverlay, theme, keys, terminals, panes, k
 import { APPS, typeAtPrompt } from "./lib/agents.js";
 import { LEVELS, contextPrompt, copy, others } from "./lib/context.js";
 import { isClaude, renameValue, openRename } from "./lib/name.js";
+import { endPlan, endHeight, quitHint } from "./lib/end.js";
 
 // The agents each machine last reported, so the split menu fills at once
 // while knownAgents() checks again.
@@ -21,13 +23,16 @@ const ROW = 31;
 
 const machineOf = (address) => (address?.includes("/") ? address.split("/")[0] : null);
 
-// An item is { label, icon, hint?, act }; `sep` draws a line above it.
+// An item is { label, icon, hint?, disabled?, act }; `icon` is a
+// workspace-chrome name or a path; `sep` draws a line above it.
 function paneItems(target) {
   const all = terminals();
   const term = all.find((t) => t.address === target.terminal);
   const pane = panes().find((p) => p.pane === target.pane);
   const parent = term?.parent && all.find((t) => t.address === term.parent);
   const toProgram = term?.labels?.["herdr.right-click"] === "program";
+  const agent = Boolean(term && APPS[pane?.app]);
+  const blocked = pane?.status === "blocked";
   const split = (direction) => ({
     label: direction === "right" ? "Split right" : "Split down",
     icon: "panel-right",
@@ -51,8 +56,24 @@ function paneItems(target) {
           : { label: "Send right-clicks to pane", icon: "terminal", act: () => run("terminal.right_click", { terminal: term.address, to: "program" }) }]
       : []),
     ...(parent ? [{ label: `Send back to ${parent.name || parent.address}`, icon: "terminal", act: () => run("terminal.park", { terminal: term.address }) }] : []),
-    { label: "Close pane", icon: "x", sep: true, hint: shortcut("pane.close"), act: () => run("pane.close", { pane: target.pane }) },
+    ...(agent
+      ? [{ label: "Quit", icon: "mods/space-tree/log-out.svg", sep: true, disabled: blocked, hint: blocked ? "needs you" : quitHint(pane.app),
+          act: () => openEnd("quit", term.address) }]
+      : []),
+    { label: "Close pane", icon: "x", sep: !agent, hint: shortcut("pane.close"),
+      act: () => (agent ? openEnd("pane", term.address, target.pane) : run("pane.close", { pane: target.pane })) },
   ];
+}
+
+// space-tree's quit or close dialog, which asks first when endPlan says so;
+// a pane with nothing to ask about (or no agent left) closes at once. An
+// agent already gone opens the dialog in its gone state. Returns at once:
+// the dialog owns the job.
+function openEnd(verb, address, pane) {
+  const plan = endPlan({ verb, address, agents: agents(), terms: terminals() });
+  if (verb === "pane" && !plan?.ask) return void run("pane.close", { pane });
+  openOverlay({ mod: "space-tree", kind: "dialog", width: 420, height: endHeight(plan ?? { lines: [], kids: [], inner: [] }),
+    props: { end: { verb, address, ...(pane ? { pane } : {}), start: Boolean(plan) && !plan.ask } } });
 }
 
 // The levels' popup: each hint counts the other agents its context lists.
@@ -143,7 +164,7 @@ export default class PaneMenu extends View {
   // closing the overlay cancels the mod's unfinished work.
   async choose(i) {
     const it = this.items()[i];
-    if (!it || this.busy) return;
+    if (!it || it.disabled || this.busy) return;
     this.busy = true;
     try {
       await it.act();
@@ -157,7 +178,7 @@ export default class PaneMenu extends View {
     const list = this.items();
     const icon = (it) => it.agent
       ? (it.agent.tint ? svg(it.agent.icon).size(14).flex_none().text_color(t.muted) : image(it.agent.icon).size(14).flex_none())
-      : svg(`mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(t.muted);
+      : svg(it.icon.includes("/") ? it.icon : `mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(it.disabled ? t.dim : t.muted);
     return v_flex()
       .id("pane-menu")
       .track_focus(this.handle)
@@ -177,10 +198,9 @@ export default class PaneMenu extends View {
       .children(list.map((it, i) => v_flex()
         .when(Boolean(it.sep) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
         .child(h_flex().id(`pm-${i}`).h(ROW).px(8).gap(9).rounded(7).items_center()
-          .text_color(t.foreground)
-          .when(i === this.at, (el) => el.bg(t.selected))
-          .hover((s) => s.bg(t.hover))
-          .on_click(() => this.choose(i))
+          .text_color(it.disabled ? t.dim : t.foreground)
+          .when(i === this.at && !it.disabled, (el) => el.bg(t.selected))
+          .when(!it.disabled, (el) => el.hover((s) => s.bg(t.hover)).on_click(() => this.choose(i)))
           .child(icon(it))
           .child(div().flex_1().truncate().child(it.label))
           .child(div().text_size(11).text_color(t.dim).child(it.hint ?? "")))));
