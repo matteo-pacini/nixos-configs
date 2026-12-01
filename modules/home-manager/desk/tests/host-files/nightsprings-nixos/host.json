@@ -1,6 +1,7 @@
 {
   "backlight": "apple-panel-bl",
   "internalOutput": "eDP-1",
+  "lidLock": true,
   "panels": {
     "audio": true,
     "calendar": true,

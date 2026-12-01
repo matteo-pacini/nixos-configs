@@ -13,6 +13,11 @@
 -- them (src/keybinds/Manager.cpp onSwitchOnEvent: "switch:on:<name>" for a
 -- lid closed, "switch:off:<name>" for open).
 --
+-- With host.lua's `lidLock`, the AC supply's `online` file: a stand-in file
+-- the cases write ("1", "0") or remove, read by internal.lua's own
+-- onBattery(); the lock command it runs through hl.dsp.exec_cmd is
+-- recorded among the rule changes, in order, as "lock".
+--
 -- The model follows the source (src/output/Monitor.cpp, src/state/
 -- FallbackState.cpp, src/state/MonitorState.cpp, src/config/shared/monitor/
 -- MonitorRuleManager.cpp, src/state/workspace/{LifecyclePolicy,
@@ -55,6 +60,10 @@
 local internalLua = arg[1] .. "/internal.lua"
 local kvmLua = arg[1] .. "/kvm.lua"
 local hostLua = arg[2]
+-- internal.lua requires lock.lua, as Hyprland finds it beside the entry point.
+package.path = arg[1] .. "/?.lua;" .. package.path
+local LOCK = dofile(arg[1] .. "/lock.lua")
+local AC_FILE = (os.getenv("TMPDIR") or "/tmp") .. "/hypr-internal-ac-online"
 local INTERNAL = "eDP-1"
 local FALLBACK = "FALLBACK"
 
@@ -88,13 +97,14 @@ local fallbackOn, fallbackQueued
 local disabled -- the panel's rule: true or false
 local panelRule -- the panel's whole rule: host.lua's, `disabled` from internal.lua
 local loadingHost -- host.lua's monitors() is running
-local calls -- every hl.monitor call, as "eDP-1 off" / "eDP-1 on"
+local calls -- every hl.monitor call, as "eDP-1 off" / "eDP-1 on", and "lock"
 local pending -- an hl.monitor call not yet applied
 local rules -- the externals' rules set since the config ran (kvm.lua), in Hyprland's order: { output, disabled }
 local dark -- an external's name -> true: on in Hyprland, but DRM gives it no CRTC
 local binds -- key string -> the function hl.bind was given
 local lidClosed -- what logind answers for LidClosed
 local lidName -- host.lua's `lid`
+local noLidLock -- the config runs as if host.lua had no `lidLock`
 
 local function find(name)
     for i, m in ipairs(monitors) do
@@ -499,6 +509,12 @@ hl = {
                 changeWorkspace(key)
             end
         end,
+        exec_cmd = function(cmd)
+            assert(cmd == LOCK, "only the lock command is modelled: " .. tostring(cmd))
+            return function()
+                calls[#calls + 1] = "lock"
+            end
+        end,
     },
     dispatch = function(dispatcher)
         dispatcher()
@@ -550,9 +566,15 @@ local function load()
         end
         dofile(kvmLua).setup(host.kvm, { state = KVM_STATE, drm = drm })
     end
-    dofile(internalLua).follow(INTERNAL, host.lid, {
+    local M = dofile(internalLua)
+    local lidLock = not noLidLock and host.lidLock or nil
+    M.follow(INTERNAL, host.lid, lidLock, {
         lidClosed = function()
             return lidClosed
+        end,
+        onBattery = function(path)
+            assert(path == host.lidLock, "onBattery read another file: " .. tostring(path))
+            return M.onBattery(AC_FILE)
         end,
     })
 end
@@ -560,9 +582,12 @@ end
 local steps = {}
 -- Hyprland starting: the config runs before any output exists.
 -- `away`: with the state file from an earlier session's away(); `closed`:
--- with the lid closed.
-function steps.start(away, closed)
+-- with the lid closed; `noLock`: as if host.lua had no `lidLock`. The AC
+-- supply starts online.
+function steps.start(away, closed, noLock)
     lidClosed = closed == true
+    noLidLock = noLock == true
+    steps.ac("1")
     monitors, enabled, workspaces, focus = {}, {}, {}, nil
     remembered, returns, later = {}, {}, {}
     fallbackOn, fallbackQueued = false, false
@@ -636,6 +661,16 @@ function steps.lid(state)
     lidClosed = state == "closed"
     local f = assert(binds[(lidClosed and "switch:on:" or "switch:off:") .. lidName], "no bind for the lid")
     f()
+end
+-- The AC supply's `online` file reads `state` ("1", "0"), or is gone
+-- ("missing").
+function steps.ac(state)
+    os.remove(AC_FILE)
+    if state ~= "missing" then
+        local f = assert(io.open(AC_FILE, "w"))
+        f:write(state .. "\n")
+        f:close()
+    end
 end
 -- A window opens on workspace id.
 function steps.window(id)
@@ -718,6 +753,7 @@ local back = {
 local startBlind = { { "start" }, { "plug", "eDP-1" }, { "plugBlind", "ASUS", "Dell" }, { "frame" } }
 local undocked = { { "start" }, { "plug", "eDP-1" }, { "frame" } }
 local closeLid = { { "lid", "closed" }, { "frame" } }
+local battery = { { "ac", "0" } }
 local openLid = { { "lid", "open" }, { "frame" } }
 local blindCalls =
     { "eDP-1 on", "eDP-1 off", "ASUS off", "Dell off", "ASUS by name off", "Dell by name off", "eDP-1 on" }
@@ -1242,6 +1278,55 @@ local cases = {
         "eDP-1",
         "eDP-1=1 (1)",
     },
+    {
+        "lid closed on battery: the lock starts, then the panel goes off",
+        seq(undocked, battery, closeLid),
+        { "eDP-1 on", "lock", "eDP-1 off" },
+        "FALLBACK",
+        "FALLBACK=11 (11)",
+    },
+    {
+        "lid closed on AC: no lock",
+        seq(undocked, { { "ac", "1" } }, closeLid),
+        { "eDP-1 on", "eDP-1 off" },
+        "FALLBACK",
+        "FALLBACK=11 (11)",
+    },
+    {
+        "lid closed on battery with no lidLock: no lock",
+        seq({ { "start", false, false, true }, { "plug", "eDP-1" }, { "frame" } }, battery, closeLid),
+        { "eDP-1 on", "eDP-1 off" },
+        "FALLBACK",
+        "FALLBACK=11 (11)",
+    },
+    {
+        "lid closed with the AC file missing: counted as battery, the lock starts",
+        seq(undocked, { { "ac", "missing" } }, closeLid),
+        { "eDP-1 on", "lock", "eDP-1 off" },
+        "FALLBACK",
+        "FALLBACK=11 (11)",
+    },
+    {
+        "lid closed on battery, then opened: one lock, at the close",
+        seq(undocked, battery, closeLid, openLid),
+        { "eDP-1 on", "lock", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
+    {
+        "lid closed on battery with the externals on: the lock starts, the panel already off",
+        seq(docked, battery, closeLid),
+        { "eDP-1 on", "eDP-1 off", "lock" },
+        "ASUS Dell",
+        "ASUS=1 (1), Dell=6 (6)",
+    },
+    {
+        "lid opened on battery after closing on AC: no lock",
+        seq(undocked, closeLid, battery, openLid),
+        { "eDP-1 on", "eDP-1 off", "eDP-1 on" },
+        "eDP-1",
+        "eDP-1=1 (1)",
+    },
 }
 
 local failed = 0
@@ -1320,6 +1405,22 @@ check("wanted: only the panel, the lid closed", false, M.wanted({ { name = "eDP-
 check("lidClosed: logind says true", true, M.lidClosed("echo 'b true'"))
 check("lidClosed: logind says false", false, M.lidClosed("echo 'b false'"))
 check("lidClosed: no answer is open", false, M.lidClosed("exit 1"))
+do
+    local function onBattery(text)
+        os.remove(AC_FILE)
+        if text then
+            local f = assert(io.open(AC_FILE, "w"))
+            f:write(text)
+            f:close()
+        end
+        return M.onBattery(AC_FILE)
+    end
+    check("onBattery: online reads 1", false, onBattery("1\n"))
+    check("onBattery: online reads 0", true, onBattery("0\n"))
+    check("onBattery: an empty file is battery", true, onBattery(""))
+    check("onBattery: no file is battery", true, onBattery(nil))
+    os.remove(AC_FILE)
+end
 
 -- kvm.lua's dark() and its sysfs reader on their own.
 local K = dofile(kvmLua)

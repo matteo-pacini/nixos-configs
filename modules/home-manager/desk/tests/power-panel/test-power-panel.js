@@ -279,4 +279,35 @@ t("helper missing, stopped, error, healthy", () => {
     assert.equal(P.healthy({ event: "error" }), false);
 });
 
+t("unplugged: only an AC to battery edge between two snapshots", () => {
+    const ac = fixture("04-charging").snap;
+    const battery = fixture("01-battery").snap;
+    assert.equal(ac.onBattery, false);
+    assert.equal(battery.onBattery, true);
+    assert.equal(P.unplugged(ac, battery), true);
+    assert.equal(P.unplugged(battery, ac), false, "plugged in");
+    assert.equal(P.unplugged(battery, battery), false, "still on battery");
+    assert.equal(P.unplugged(ac, ac), false, "still on AC");
+    assert.equal(P.unplugged(null, battery), false, "the first snapshot");
+    assert.equal(P.unplugged(undefined, battery), false, "no snapshot before");
+    assert.equal(P.unplugged(ac, null), false, "an error line or the helper lost");
+    // A restart: helperLost and the new helper's first line repeat the state.
+    let st = P.apply(P.initial(), ac);
+    st = P.helperLost(st, "stopped");
+    assert.equal(P.unplugged(st.snap, P.apply(st, battery).snap), false, "first line after a restart");
+    // An error event keeps the snapshot.
+    st = P.apply(P.initial(), battery);
+    assert.equal(P.unplugged(st.snap, P.apply(st, { event: "error", cmd: "x", message: "y" }).snap), false, "an error event");
+    // Through apply(), as PowerShared runs it.
+    st = P.apply(P.initial(), ac);
+    assert.equal(P.unplugged(st.snap, P.apply(st, battery).snap), true, "through apply()");
+});
+
+t("lidClosed: busctl's answer", () => {
+    assert.equal(P.lidClosed("b true\n"), true);
+    assert.equal(P.lidClosed("b false\n"), false);
+    assert.equal(P.lidClosed(""), false);
+    assert.equal(P.lidClosed(undefined), false);
+});
+
 console.log(`ok: ${n} groups`);

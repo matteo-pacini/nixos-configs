@@ -15,7 +15,7 @@ Singleton {
 
     // In its own transient unit, outside the shell's cgroup, so restarting
     // the shell cannot end it. The fixed unit name refuses a second lock.
-    // The Super+L bind in hypr/bindings.lua runs the same command.
+    // hypr/lock.lua holds the same command for the Super+L bind and the lid.
     readonly property list<string> command: ["systemd-run", "--user", "--unit=desk-lock", "--collect", "--quiet", "qs", "-n", "-p", Quickshell.shellPath("lock.qml")]
 
     function lock(): void {
