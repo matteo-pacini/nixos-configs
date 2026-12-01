@@ -34,6 +34,8 @@ Singleton {
     // efficientRefresh, sysfsCapacity (only when true) }, or null on a host
     // without them.
     readonly property var power: file.power ?? null
+    // Unplugging the AC with the lid closed locks (custom.desk.lidLock).
+    readonly property bool lidLock: file.lidLock === true
 
     // shell.qml's components that belong to an optional panel.
     readonly property var componentPanels: ({

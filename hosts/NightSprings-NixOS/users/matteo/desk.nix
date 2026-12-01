@@ -10,6 +10,8 @@
     # The lid keeps it off while closed, docked or not; Hyprland lists the
     # SMC's lid switch under this name.
     lidSwitch = "Apple SMC power/lid events";
+    # On battery, a lid closed locks the session; AC is the SMC's charger.
+    lidLock = "/sys/class/power_supply/macsmc-ac/online";
     # The DCP-driven panel backlight, F1 and F2 on the built-in keyboard.
     backlight = "apple-panel-bl";
 

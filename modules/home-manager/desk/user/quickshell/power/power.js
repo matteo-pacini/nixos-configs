@@ -53,6 +53,19 @@ function sent(st) {
     return copy(st, { refused: null });
 }
 
+// Whether the machine has just been unplugged: `snap` (a snapshot, or null)
+// is on battery and `before`, the one it follows, was not. The first
+// snapshot, as after a helper restart, is never one.
+function unplugged(before, snap) {
+    return before != null && snap != null && before.onBattery === false && snap.onBattery === true;
+}
+
+// Whether busctl's answer for logind's LidClosed says closed ("b true");
+// anything else, no answer included, is open.
+function lidClosed(out) {
+    return /^b true/.test(String(out ?? ""));
+}
+
 // The percent shown: the battery driver's own `sysfsCapacity` when the helper
 // sends one, else UPower's Percentage. UPower 1.91.5 computes Percentage from
 // energy on MacBooks, which can sit under the driver's figure, the one the
@@ -358,4 +371,4 @@ function hints(st, limits) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { PRESETS, initial, apply, healthy, helperLost, sent, level, kind, pct, timeToLimit, clock, duration, bar, status, picker, charge, stats, figures, refusedText, view, key, hints };
+    module.exports = { PRESETS, initial, apply, healthy, helperLost, sent, unplugged, lidClosed, level, kind, pct, timeToLimit, clock, duration, bar, status, picker, charge, stats, figures, refusedText, view, key, hints };

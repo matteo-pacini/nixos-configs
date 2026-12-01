@@ -141,6 +141,8 @@ let
     ${
       lib.optionalString (cfg.internalOutput != null) "    internal = ${luaValue cfg.internalOutput},\n"
     }${lib.optionalString (cfg.lidSwitch != null) "    lid = ${luaValue cfg.lidSwitch},\n"}${
+      lib.optionalString (cfg.lidLock != null) "    lidLock = ${luaValue cfg.lidLock},\n"
+    }${
       lib.optionalString (cfg.kvm.hub != null)
         "    kvm = { ${lib.concatMapStringsSep ", " luaValue kvmOutputs} },\n"
     }${
@@ -167,6 +169,7 @@ let
   }
   // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; }
   // lib.optionalAttrs (cfg.backlight != null) { inherit (cfg) backlight; }
+  // lib.optionalAttrs (cfg.lidLock != null) { lidLock = true; }
   // lib.optionalAttrs cfg.power.enable {
     power = {
       inherit (cfg.power) low critical efficientRefresh;
@@ -382,6 +385,13 @@ in
       default = null;
       example = "Lid Switch";
       description = "The lid's switch, by its name in `hyprctl devices` (`switches`): while the lid is closed Hyprland keeps `internalOutput` off, even with no other monitor on. Its state comes from logind's `LidClosed` when the config runs, then from the switch's events. null: the lid is not read.";
+    };
+
+    lidLock = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/sys/class/power_supply/macsmc-ac/online";
+      description = "The AC supply's sysfs `online` file: the machine is on battery while it does not read `1` (missing or unreadable included). On battery, closing the lid starts the lock screen, and so does unplugging the AC while the lid is closed. Needs `lidSwitch` and `power.enable`. null: the lid never locks.";
     };
 
     backlight = lib.mkOption {
@@ -663,6 +673,14 @@ in
       {
         assertion = cfg.lidSwitch != null -> cfg.internalOutput != null;
         message = "custom.desk.lidSwitch needs custom.desk.internalOutput.";
+      }
+      {
+        assertion = cfg.lidLock != null -> cfg.lidSwitch != null;
+        message = "custom.desk.lidLock needs custom.desk.lidSwitch.";
+      }
+      {
+        assertion = cfg.lidLock != null -> cfg.power.enable;
+        message = "custom.desk.lidLock needs custom.desk.power.enable.";
       }
       {
         assertion = (cfg.kvm.hub != null) == (kvmOutputs != [ ]);

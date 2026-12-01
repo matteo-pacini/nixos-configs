@@ -132,6 +132,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `kvm.hub`, `monitors.*.kvm` | The USB hub (vendor, product, port) of the KVM switch the monitors marked `kvm` come through: off in Hyprland while it is gone ([KVM switch](#kvm-switch)); the system side's udev rule. null: nothing of this runs | null | the Genesys `05e3:0610` at `5-1`; the ASUS and the Dell |
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `lidSwitch` | The lid's switch, by its name in `hyprctl devices` (`switches`): while the lid is closed the built-in panel stays off, with or without another monitor on ([Built-in panel](#built-in-panel)). Needs `internalOutput`. null: the lid is not read | null | `Apple SMC power/lid events` |
+| `lidLock` | The AC supply's sysfs `online` file: on battery (the file does not read `1`, missing or unreadable included), closing the lid starts the [lock screen](#lock-screen), and so does unplugging the AC with the lid closed ([Built-in panel](#built-in-panel), "Lock on the lid"). Needs `lidSwitch` and `power.enable`. null: the lid never locks | null | `/sys/class/power_supply/macsmc-ac/online` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
 | `power.{enable,low,critical,efficientRefresh,sysfsCapacity,presets}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)); `presets` the power-profiles profiles the panel offers as presets (default all three). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on, `power-saver` and `balanced` |
 | `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
@@ -155,6 +156,7 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
   `lid` (the switch's name, only with `lidSwitch` set),
+  `lidLock` (the AC `online` file's path, only with `lidLock` set),
   `kvm` (the `kvm` monitors' outputs, only with `kvm.hub` set),
   `backlight` (the device name, only with `backlight` set),
   `power = true` (only with `power.enable`),
@@ -171,6 +173,7 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 - **`~/.local/share/desk/host.json`** is read by `quickshell/Host.qml`
   (singleton): `panels`, `workspaceMonitors` (keyed by each monitor's
   `output`: a connector name or `desc:…`), `internalOutput` (only when set),
+  `lidLock: true` (only with `lidLock` set),
   `backlight` (only when set), `weatherConfig` (the weather secret's path, null while
   the panel is off), `power` (`{ low, critical, efficientRefresh }`, and
   `sysfsCapacity: true` with `power.sysfsCapacity`, `presets` only when
@@ -223,6 +226,28 @@ it.
   kept, and the panel comes back on it when the lid opens (not across a
   reload, which forgets it: then 1). Opening the lid with an external on
   changes nothing.
+- **Lock on the lid** (with `lidLock` set; NightSprings-NixOS:
+  `/sys/class/power_supply/macsmc-ac/online`, the AC supply the host's power
+  rules follow). Battery and lid closed means away, docked or not:
+  - The `switch:on` bind reads the `online` file (`io.open`, no process).
+    If it does not read `1` (a missing or unreadable file counts as
+    battery), it runs the [lock screen](#lock-screen)'s command from
+    `hypr/lock.lua`, the one Super+L runs, through `hl.dsp.exec_cmd`, then
+    turns the panel off. The lock is not waited for: its client takes the
+    session a moment after the panel has gone, which Hyprland 0.57 grants
+    with no output on (`SessionLockManager.cpp`, `onNewSessionLock`, read in
+    the source). A lock already running makes `systemd-run` refuse the
+    second. Hyprland's Lua gets no power events, so the shell does the rest.
+  - Unplugging the AC with the lid already closed: `power/PowerShared.qml`
+    runs `power.js`'s `unplugged()` on each of `desk-power`'s snapshots,
+    true only when `onBattery` goes from false to true between two of them
+    (never on the first, so a shell reload or a helper restart on battery
+    does not lock). Then, unless the lock is already held, it reads logind's
+    `LidClosed` once (the same `busctl` call as `internal.lua`) and calls
+    `LockState.lock()` on `b true`.
+  - Never: on AC; on opening the lid; plugging in (nothing unlocks); a
+    reload or a login with the lid already closed. logind's lid policy is
+    the host's and unchanged.
 
 - **At login** the config runs before any output exists, so the panel's
   rule is on (off with the lid closed); it lights, then goes off when an
@@ -259,7 +284,8 @@ it.
   plugging.
 - **The bar** shows all ten workspaces on the panel while it is on.
 - Checks: `hypr-internal` (the decisions against a model of Hyprland's
-  events), `hypr-config` (Hyprland accepts NightSprings-NixOS' `host.lua`).
+  events), `hypr-config` (Hyprland accepts NightSprings-NixOS' `host.lua`),
+  `power-panel` (`unplugged()`).
 
 ### KVM switch
 
@@ -1953,7 +1979,8 @@ pictures on the same monitors (`modules/home-manager/darwin/desk-wallpaper/READM
 ## Lock screen
 
 Super+L, the session menu's Lock row, or `qs ipc call lockscreen lock`; also
-before sleep. There is no idle lock and no lock at boot. Files: `lock.qml`
+before sleep, and with `custom.desk.lidLock` on a lid closed on battery
+([Built-in panel](#built-in-panel), "Lock on the lid"). There is no idle lock and no lock at boot. Files: `lock.qml`
 and `lock/` (the lock process), `Lockscreen.qml` and `LockState.qml` (its
 side in the shell).
 
@@ -1972,9 +1999,9 @@ side in the shell).
 - **Separate process.** `lock.qml` is its own Quickshell configuration in the
   shell's directory (sharing `Theme.qml` and `lock/`), started as
   `systemd-run --user --unit=desk-lock --collect --quiet qs -n -p
-  ~/.config/quickshell/lock.qml` (`LockState.qml`, and the bind in
-  `hypr/bindings.lua`, which runs it directly so the key locks even while the
-  shell is down). Its own unit keeps it out of the shell's cgroup, so
+  ~/.config/quickshell/lock.qml` (`LockState.qml`, and `hypr/lock.lua` for
+  the Super+L bind and the lid, which run it directly so they lock even while
+  the shell is down). Its own unit keeps it out of the shell's cgroup, so
   reloading, crashing or restarting the shell cannot unlock or kill it, and
   the fixed unit name refuses a second lock while one runs. It does not
   reload on file changes. It exits after unlocking.
@@ -2702,8 +2729,10 @@ config on GitHub's runners, cause not known.
   fixture, the bar item, low and critical on both sides of the host's
   limits and from UPower's warning level, the times, the status lines, the
   picker on battery and AC, the charge button's states, a refused command,
-  keys and footer hints, and the helper missing, stopped or without a
-  battery. Under 1 s.
+  keys and footer hints, the helper missing, stopped or without a
+  battery, `unplugged()` (an AC to battery edge only, not the first
+  snapshot nor one after a restart) and the reading of `busctl`'s
+  `LidClosed` answer. Under 1 s.
 - `nix build .#checks.x86_64-linux.power-helper`: runs
   `tests/power-helper/test-desk-power.py` against the built `desk-power`,
   a private D-Bus daemon on which the test plays UPower and tuned-ppd, and
@@ -2928,8 +2957,11 @@ config on GitHub's runners, cause not known.
   clean drop, then opened after a switch to 7, the KVM away and back while
   closed, docked while closed, the session's start closed undocked and
   docked, a reload closed undocked and docked, and the binds after a
-  reload; `wanted()` with the lid closed, and the reading of `busctl`'s
-  answer; and `kvm.lua`'s `dark()` and sysfs reader alone. Each
+  reload; with `lidLock` (a stand-in `online` file the cases write or
+  remove): the lock started before the panel goes off on battery, none on
+  AC or without `lidLock`, a missing file locking, none on opening, docked
+  on battery locking; `wanted()` with the lid closed, the reading of
+  `busctl`'s answer and of the `online` file; and `kvm.lua`'s `dark()` and sysfs reader alone. Each
   case checks the rule changes made and the monitors left on, and the
   workspace cases what each monitor shows and holds
   (`tests/hypr/internal.lua`). Under 1 s.

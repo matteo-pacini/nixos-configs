@@ -13,6 +13,9 @@ import "power.js" as P
 // On a host with the power panel (Host.qml) the helper runs for as long as
 // the shell does, since the bar shows the battery, and is started again if
 // it exits. It only waits on the system bus between changes.
+//
+// With Host.lidLock, unplugging the AC while the lid is closed starts the
+// lock screen; hypr/internal.lua locks a lid closed on battery.
 Singleton {
     id: root
 
@@ -62,7 +65,10 @@ Singleton {
             console.warn("power helper:", line);
             return;
         }
+        const before = st.snap;
         st = P.apply(st, ev);
+        if (Host.lidLock && !LockState.held && P.unplugged(before, st.snap))
+            lid.running = true;
         if (P.healthy(ev))
             restart.interval = 2000;
         if (ev && ev.event === "error")
@@ -99,6 +105,19 @@ Singleton {
             root.st = P.helperLost(root.st, root.started ? "stopped" : "missing");
             root.started = false;
             restart.start();
+        }
+    }
+
+    // logind's LidClosed, read once per unplug: the shell gets no lid events.
+    Process {
+        id: lid
+
+        command: ["busctl", "--timeout=2", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "LidClosed"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (P.lidClosed(text) && !LockState.held)
+                    LockState.lock();
+            }
         }
     }
 

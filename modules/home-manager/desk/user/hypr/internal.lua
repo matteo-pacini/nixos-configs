@@ -8,8 +8,11 @@
 -- monitor left (or, with none, to the next one connected), and a monitor
 -- connected takes back the workspaces its rules bind to it. Which workspace
 -- the panel shows when it takes over (land()) and when it hands back (sync())
--- is set here.
+-- is set here. With custom.desk.lidLock, a lid closed on battery also starts
+-- the lock screen.
 local M = {}
+
+local LOCK = require("lock")
 
 -- Hyprland's stand-in output while no real monitor is on (src/state/FallbackState.hpp).
 local FALLBACK = "FALLBACK"
@@ -59,6 +62,19 @@ function M.lidClosed(command)
     return out:match("^b true") ~= nil
 end
 
+-- Whether the machine runs on battery, by the AC supply's sysfs `online`
+-- file at `path`: anything but "1", a missing or unreadable file included, is
+-- battery, so that on a fault the lid locks rather than not.
+function M.onBattery(path)
+    local f = io.open(path, "r")
+    if not f then
+        return true
+    end
+    local line = f:read("l")
+    f:close()
+    return line ~= "1"
+end
+
 -- Sets the panel's rule from the monitors there are now, and again on every
 -- monitor added or removed, and picks the workspace the panel shows while it
 -- takes over. Hyprland drops these handlers and binds at a reload, which runs
@@ -67,7 +83,11 @@ end
 -- nil to ignore the lid. Its state is read once here (`opts.lidClosed`, a
 -- function, replaces M.lidClosed for the tests), then followed through
 -- switch binds.
-function M.follow(internal, lid, opts)
+-- `lidLock`: the AC supply's `online` file, or nil to never lock. With it, a
+-- lid closed while M.onBattery (`opts.onBattery`, a function of the path,
+-- replaces it for the tests) starts the lock screen; opening the lid never
+-- locks or unlocks.
+function M.follow(internal, lid, lidLock, opts)
     opts = opts or {}
     local closed = lid ~= nil and (opts.lidClosed or M.lidClosed)()
     local on = nil
@@ -137,8 +157,15 @@ function M.follow(internal, lid, opts)
         -- A switch's "on" is libinput's LIBINPUT_SWITCH_STATE_ON, for a lid
         -- closed. locked: also under the lock screen; ignore_mods: whatever
         -- keys are held; dont_inhibit: also while a window inhibits shortcuts.
+        -- The lock starts before the panel goes off, but is not waited for:
+        -- its client takes the session a moment later, which Hyprland grants
+        -- with no output on (SessionLockManager onNewSessionLock). A lock
+        -- already held makes systemd-run refuse the second (lock.lua).
         local function follow(state)
             return function()
+                if state and lidLock and (opts.onBattery or M.onBattery)(lidLock) then
+                    hl.dispatch(hl.dsp.exec_cmd(LOCK))
+                end
                 closed = state
                 sync()
             end

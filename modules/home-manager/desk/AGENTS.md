@@ -575,7 +575,7 @@ not.
 | `../../../hosts/NightSprings-NixOS/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and its `audio.output`/`audio.input` |
 
 **Hyprland** (`user/hypr/`): `hyprland.lua` (entry, requires the rest, then
-`rescue.lua`), `monitors.lua` (the host's outputs and workspace rules from `host.lua`, else a catch-all), `internal.lua` (the built-in panel on only while no other monitor is and the lid is open: `hl.on` monitor events, for a host with `internalOutput`; the lid from logind at load and the switch binds, with `lidSwitch`), `kvm.lua` (monitors behind a KVM switch off while its hub is gone: `desk_kvm` for `desk-kvm`, the state file read at load, for a host with `kvm.hub`), `input.lua` (keyboard, focus, touchpad scroll direction with `naturalScroll`),
+`rescue.lua`), `monitors.lua` (the host's outputs and workspace rules from `host.lua`, else a catch-all), `internal.lua` (the built-in panel on only while no other monitor is and the lid is open: `hl.on` monitor events, for a host with `internalOutput`; the lid from logind at load and the switch binds, with `lidSwitch`; the lock on a lid closed on battery, with `lidLock`), `lock.lua` (the lock screen's command, for Super+L and the lid), `kvm.lua` (monitors behind a KVM switch off while its hub is gone: `desk_kvm` for `desk-kvm`, the state file read at load, for a host with `kvm.hub`), `input.lua` (keyboard, focus, touchpad scroll direction with `naturalScroll`),
 `looknfeel.lua` (gaps, animations, tearing, scanout, `disable_autoreload`),
 `rules.lua` (game rule with `gaming`, critical-notification and calendar big-view layer
 rules, desk-nest's window rule), `bindings.lua` (every bind, through `bind()`; per-host ones gated by `host.lua`), `autostart.lua`.
@@ -588,7 +588,7 @@ per file:
 | File | What |
 |------|------|
 | `Theme.qml` | Palette and fonts from `theme.json` (singleton) |
-| `Host.qml` | This host's part from `host.json` (singleton): `panels`, `shows()` for `shell.qml`'s loaders, `workspaceMonitors`, `internalOutput`, `backlight`, `weatherConfig`; not read by the lock, which imports only `Theme.qml` |
+| `Host.qml` | This host's part from `host.json` (singleton): `panels`, `shows()` for `shell.qml`'s loaders, `workspaceMonitors`, `internalOutput`, `backlight`, `weatherConfig`, `lidLock`; not read by the lock, which imports only `Theme.qml` |
 | `Bar.qml` | The bar on every monitor; anchors each drop-down's bar item with `Dropdowns.anchor()` |
 | `Launcher.qml`, `Apps.qml` | Launcher and its app list and ranking (`Apps.rank`, also used for emoji) |
 | `Notifications.qml` | Notification server, the cards' windows (normal and critical), DND, IPC |
@@ -617,7 +617,7 @@ Directories (`import qs.<dir>`):
 | `tailscale/` | `TailscaleShared.qml` (shared singleton: `screen`, `toggleRequested`, the light and full `tailscale status` calls, the watchdog, `answer`, the mesh-host file), `tailscale.js` (all Tailscale decisions: a status call's result sorted into a state, the lines over it, the well, groups, rows, chips, second lines, details, copy choices, ssh allowed or why not, key to action, navigation by peer ID, footer hints, bar look, last-seen, expiry and byte wording; node-tested) |
 | `tokens/` | `TokensShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-tokens` only while the panel is open and restarts it, the panel state `st`, `key()`, the limits file and its directory watch, the minute tick, `limits`, `said`), `tokens.js` (all token-panel decisions: applying the helper's answers and events and which of them reset the restart back-off, re-asks, every page's view and texts, key to action, footer hints, the limits file's reading, its "as of" times and the line after R, the bar look, the hand-set `PLAN`; node-tested) |
 | `weather/` | `WeatherShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-weather` always and restarts it, `st`, the open panel's `ui`, `key()`, `send()`, radar off on every close, the minute tick, the coast file), `weather.js` (all weather decisions: applying helper events, which reset the back-off, the forecast and radar pages' views, the bar view, keys, the footer, the errors; node-tested), `paths.js` (the drawings' geometry: art paths, scene layout, rain groups, the radar's projection; node-tested), the drawings `ConditionArt.qml`, `SkyScene.qml`, `HoursStrip.qml`, `RadarMap.qml`, `SensorRow.qml` (the outdoor sensor's battery and link row) (with `ArtSun.qml`, `ArtMoon.qml`, `ArtCloud.qml`, `WarnTriangle.qml`, `SectionLine.qml`), `Tints.qml` (singleton: the art-only tints), `Preview.qml` (every drawing with fixed inputs, for a temporary window; not loaded) |
-| `power/` | `PowerShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-power` on a host with `custom.desk.power` and restarts it, `st`, `limits`, `key()`, `send()`), `power.js` (all power decisions: applying the helper's lines, what the battery is doing, low and critical, the bar look, the panel's view, the picker, the charge button, keys, the footer; node-tested), `Battery.qml` (the drawn battery with its limit tick and bolt, for the bar and the panel) |
+| `power/` | `PowerShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-power` on a host with `custom.desk.power` and restarts it, `st`, `limits`, `key()`, `send()`, the lock on an unplug with the lid closed, with `custom.desk.lidLock`), `power.js` (all power decisions: applying the helper's lines, an unplug (`unplugged()`) and logind's lid answer, what the battery is doing, low and critical, the bar look, the panel's view, the picker, the charge button, keys, the footer; node-tested), `Battery.qml` (the drawn battery with its limit tick and bolt, for the bar and the panel) |
 | `tray/` | `TrayMenu.qml` (root component: a tray icon's right-click menu over DBusMenu with `QsMenuOpener`, `tray` in `Dropdowns`; no IPC, no bind, no footer), `TrayShared.qml` (shared singleton: `screen`, `openRequested(item, screen)`), `menu.js` (header name, entry marks; node-tested) |
 | `lock/` | `LockFace.qml`, one monitor's lock face; used only by `lock.qml` |
 
@@ -763,6 +763,16 @@ From the token panel's deploy, done or not by now, no report says:
   held; a login with the lid closed and no external running with no output
   at all. Never seen: the panel going off and on with the lid, docked or
   not, a reload or a login with the lid closed.
+- NightSprings-NixOS' lid lock (`custom.desk.lidLock`; README, "Built-in
+  panel", "Lock on the lid"): simulated only. The lid side by the
+  `hypr-internal` check (a stand-in `online` file, the lock recorded before
+  the panel goes off), the unplug edge by `power-panel` under node.
+  Expected only, read in Hyprland 0.57's source: `hl.dsp.exec_cmd` from a
+  switch bind spawning the command, and the lock taking the session with no
+  output on. Never run: the `online` file read on the machine, the lock
+  starting on a real lid close, its face on eDP-1 when the lid opens,
+  `PowerShared`'s busctl read and lock on a real unplug, UPower's
+  `OnBattery` against the `online` file.
 - NightSprings-NixOS' KVM switch (README, "KVM switch"): seen by hand
   only, before it was built (2026-11-30): the hub at `5-1` goes on a switch
   away when the displays stay connected, `hyprctl eval` turning an external

@@ -2,6 +2,7 @@
 # and command sites the check cannot read, for test-nest-commands.js.
 #
 # harmless <name> <why it reaches nothing outside the nest>
+harmless busctl reads logind's LidClosed, a property get
 harmless cat reads files: /proc/asound, sysfs, the lock's stdin
 harmless df reads disk usage
 harmless echo prints
