@@ -9,13 +9,13 @@ description.
 | Path | What |
 |------|------|
 | `default.nix` | Imports the rest; `enable`, `desktop` |
-| `core.nix` | herdr-core, the app, its theme, Claude sessions resumed after a reboot, the keep-cache-warm mod for Claude Code, and the hook that hands a rename to Claude Code. Holds every Claude Code hook (see below) |
+| `core.nix` | herdr-core, the app, its theme, Claude sessions resumed after a reboot, the Claude Code mods (keep cache warm, sub-agents), and the hook that hands a rename to Claude Code. Holds every Claude Code hook (see below) |
 | `agent-labels.nix` | The terminal labels the mods draw, set from inside each agent (Claude statusLine, Codex hooks, opencode plugin) |
 | `workbench.nix` | `workbench.*` options, the mod build and install, `lib/hosts.js`, the layout file and the first switch to it |
 | `layout.nix` | Pure: which optional mods are on → the layout tree |
 | `layouts/workbench.json` | Snapshot of herdr-app's shipped `main` layout |
 | `mods/<name>/` | One herdr-app mod each: `main.js`, `mod.json`, assets |
-| `claude-mods/keep-warm/` | A mod for Claude Code, not herdr-app: see [Keep cache warm](#keep-cache-warm) |
+| `claude-mods/<name>/` | Mods for Claude Code, not herdr-app, each a plugin of its own: `keep-warm` (see [Keep cache warm](#keep-cache-warm)) and `subagents` (see [Quit and Close](#quit-and-close)) |
 | `lib/` | JS shared by the mods (linked in as `mods/<name>/lib`) |
 | `scripts/` | Hook scripts and the opencode plugin |
 | `tests/` | Flake checks; see [Tests](#tests) |
@@ -37,6 +37,7 @@ decide what this machine's app draws, not which labels its agents set.
 | `agent.cache_until`, `agent.cache_ttl`, `agent.cache_session` (the session they describe: a resumed one keeps them until its first request) | `claude-statusline.sh` only | `space-tree` (cache-expiring flag); `lib/warm.js` and the `herdr-keep-warm` mod (see below) |
 | `agent.keep_warm` | the person, from `pane-header`'s or `agent-peek`'s switch, on the terminal and its branch (`lib/warm.js`); copied from its parent by `claude-session.sh` when a sub-agent starts, cleared by it on the terminal and its branch when the session is quit; set again by `lib/agents.js` after a restart | `lib/warm.js` (`pane-header`, `agent-peek`, `space-tree`); the `herdr-keep-warm` mod |
 | `agent.warm_state`, `agent.warm_failed` | the `herdr-keep-warm` mod; cleared by `claude-session.sh` when the session is quit | `lib/warm.js`: `pane-header` and `agent-peek` ("Refreshing", "Cache cold"), `space-tree` (the failure notification) |
+| `agent.subagents` (Claude Code's own sub-agents still going: a JSON array of `{ description, type, status }`, at most the newest 8; absent when none) | the `herdr-subagents` mod, on change only, emptied at session end | `lib/end.js`: `space-tree` (the row's count chip, the Quit and Close dialog), `pane-menu` |
 | `agent.ask` | `agent-ask.sh` (Claude and Codex hooks), `opencode-labels.js` | `space-tree` (the second line of an agent that needs you) |
 | `agent.ask_detail` | `agent-ask.sh` | no mod reads it yet |
 | `claude.session`, `codex.session`, `opencode.session` | `claude-session.sh`, `codex-labels.sh`, `opencode-labels.js` | `lib/agents.js` (restart on a newer version); `claude-resume.sh` (resume after reboot) |
@@ -147,10 +148,12 @@ The switch covers a branch of the agent tree, by the terminals' `parent`:
   bar.
 
 The work is done inside the Claude Code session, by a Claude Code mod,
-`herdr-keep-warm` (`claude-mods/keep-warm`). `core.nix` copies it to
-`~/.claude/herdr-mods/keep-warm` and names that folder in
-`CLAUDE_CODE_PLUGIN_DIRS`, in the `env` of Claude Code's settings, so every
-session loads it, however it was started. Outside a herdr-core terminal, and
+`herdr-keep-warm` (`claude-mods/keep-warm`). `core.nix` copies each folder in
+`claude-mods/` to `~/.claude/herdr-mods/<name>` and names them all in
+`CLAUDE_CODE_PLUGIN_DIRS` (colon-separated), in the `env` of Claude Code's
+settings, so every session loads them, however it was started. Each is a
+plugin of its own: Claude Code takes one hooks module per plugin, and a
+module hooks each event once. Outside a herdr-core terminal, and
 in one whose switch is off, it does nothing.
 
 While the switch is on and the session has sat idle for 25 minutes since its
@@ -192,6 +195,50 @@ the person turns it off, by the switch or by quitting the session.
   The rest of `register.ts` only runs in Claude Code
   (`claude --plugin-dir claude-mods/keep-warm` loads it from the repo, and
   `claude plugin validate` checks it).
+
+### Quit and Close
+
+An agent's menu in `space-tree` ends, after a line, with **Quit** and
+**Close**; a sub-agent's row has a menu of its own with only those two (a
+click still peeks), and `pane-menu` has Quit above Close pane on an agent's
+pane. `lib/agents.js` does the work and `lib/end.js` says what it will do.
+
+- **Quit** is the agent's own quit (`APPS[app].quit`: `/exit`, `/quit`,
+  Ctrl+C), as a person would type it: `quitAgent()`, which `restartAgent()`
+  also uses. A working agent is interrupted first (`hc interrupt`; Codex quits
+  mid-turn). Claude Code's "Background work is running" is answered with
+  Enter, which picks "Exit and stop tasks". It waits up to 30 s for the shell's
+  prompt, or for the terminal to end when the agent was its program. The pane
+  stays, at the shell, and Claude Code forgets the session
+  (`claude-session.sh`): keep cache warm goes off. The hc sub-agents under it
+  would outlive it in the shell, so they are killed and removed first: hc types
+  each one's exit note into the parent, which the agent takes as a message
+  (and the quit then stops that turn) but the shell would run as a command
+  line. Off, with "needs you", while the agent waits on a prompt: the Enter
+  would answer it.
+- **Close** is `hc kill`, which ends the sub-agents with it, then `hc rm` of
+  it and every terminal under it, in one `sh -c` so a dialog closed midway
+  can't leave it half done. The pane closes. Claude Code runs SessionEnd with
+  reason `other`, so the session stays resumable by hand
+  (`claude --resume <id>`), but its terminal is gone, so a reboot doesn't
+  resume it.
+- **Ask first.** Both open a dialog (`space-tree`, `{ end }`) that asks when
+  the agent is working or needs you, has a live hc sub-agent, has Claude
+  Code sub-agents of its own running, or is kept warm. It lists the hc
+  sub-agents as a tree and Claude Code's own beside them, and says what is
+  left. With none of those it doesn't ask, but opens already running: the
+  dialog, not the closed menu, owns the job, and it closes itself when done.
+  It can't be cancelled while it works; a quit that didn't take after 30 s
+  offers Close. Close pane asks in the same cases and otherwise closes at
+  once; pane-header's × and the `pane.close` key never ask: the app runs them
+  with no hook.
+- **Claude Code's own sub-agents** (the Agent tool) have no terminal. The
+  `herdr-subagents` mod (`claude-mods/subagents`) writes the ones still going
+  from `$.agent.list()` to `agent.subagents`, on change only (checked every
+  2 s and after each spawn or report), and empties it when the session ends.
+  The row shows their count as a chip; the dialog lists them. Quit and Close
+  both stop them. Its label logic is `hooks/label.js`, covered with
+  `register.ts` by `tests/js/subagents.test.mjs`.
 
 ### The plan-limit file
 
@@ -314,7 +361,8 @@ A folder drags within its machine (all its spaces move together) and a
 worktree within its folder; `lib/tree.js` turns a drop into `space.move`
 calls. A machine that is away keeps the rows it had, dimmed, without agents.
 The mod also draws its own overlays, told apart by their props: the agent
-menu, the folder menu and the Rename agent dialog.
+menu, a sub-agent's menu, the folder menu, the Rename agent dialog and the
+Quit and Close dialog ([Quit and Close](#quit-and-close)).
 
 ## Where a pane works
 
@@ -380,8 +428,8 @@ nix build .#checks.x86_64-linux.herdr-headless # a herdr-core host with no deskt
 CI runs all four on pull requests (the `herdr-tests` job in
 `.github/workflows/pr-build.yml`). The first three also exist for
 `aarch64-darwin`. `herdr-headless` (`tests/headless.nix`) evaluates Nexus's
-Home Manager configuration: the label producers and the keep-warm mod are
-there, the workbench's mods are not.
+Home Manager configuration: the label producers and the Claude Code mods
+are there, the workbench's mods are not.
 
 - **JS** (`tests/js/*.test.mjs`, `node --test`). `tests/js/hooks.mjs`
   resolves `herdr`, `gpui-kit` and `gpui-base`, which only the app provides,

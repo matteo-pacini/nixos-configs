@@ -1,0 +1,5 @@
+{
+  "name": "herdr-subagents",
+  "version": "0.1.0",
+  "description": "Lists a session's running sub-agents on its herdr terminal, as the agent.subagents label"
+}

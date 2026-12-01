@@ -101,37 +101,135 @@ export async function typeAtPrompt(address, argv, name) {
   }
 }
 
-/** Quits the agent in `address`, answers the prompt quitting can raise (when
- *  its screen shows `app.asks`) with Enter, waits for its shell's prompt, then
- *  resumes `session` with the version now on PATH. The labels in `app.keeps`
- *  that were set are set again, on the terminal and on the sub-agents under
- *  it that had them: quitting clears them (Claude Code's keep-cache-warm
- *  switch, on its branch, scripts/claude-session.sh), and a restart is not
- *  the person quitting. Failures are shown as a notification. hc addresses
- *  remote terminals itself, so this runs here. */
+// hc's exit codes for a terminal that is gone (not_found) or has ended (finished).
+const GONE = new Set([3, 11]);
+
+// `hc get <address> --json`, or null when the terminal is gone or has ended.
+async function getLive(address) {
+  const r = await hc(["get", address, "--json"]);
+  if (GONE.has(r.code)) return null;
+  if (r.code !== 0) throw new Error(r.stderr.trim());
+  const t = JSON.parse(r.stdout);
+  return t.state === "live" ? t : null;
+}
+
+/** Quits the agent `app` (an APPS entry) in `address` the way a person would:
+ *  stops its turn first when it is working (`working`, else as hc reports it;
+ *  not Codex, whose quit runs mid-turn), sends `app.quit`, answers the prompt
+ *  quitting can raise (when its screen shows `app.asks`) with Enter, and waits
+ *  up to 30 s for its shell's prompt or, for an agent that is its terminal's
+ *  own program, for the terminal to end. Resolves to `{ ended }`: the
+ *  terminal ended with it. Throws Error("gone") when there is nothing to quit
+ *  (the terminal is gone, has ended or is at its prompt), and an Error with
+ *  `code` "timeout" when it was still running after 30 s. */
+export async function quitAgent(address, app, { working } = {}) {
+  const t = await getLive(address);
+  if (!t || atPrompt(t)) throw new Error("gone");
+  if ((working ?? t.status?.state === "working") && app !== APPS.codex) await hc(["interrupt", address]);
+  const quit = app.quit.startsWith("keys:") ? ["keys", address, app.quit.slice(5)] : ["send", address, app.quit];
+  if ((await hc(quit)).code !== 0) throw new Error("couldn't tell it to quit");
+  let asked = false;
+  for (let i = 0; i < 60; i++) {
+    await exec("sleep", ["0.5"]);
+    const now = await getLive(address);
+    if (!now) return { ended: true };
+    if (atPrompt(now)) return { ended: false };
+    if (app.asks && !asked && (await hc(["read", "--lines", "40", address])).stdout?.includes(app.asks)) {
+      asked = (await hc(["keys", address, "enter"])).code === 0;
+    }
+  }
+  throw Object.assign(new Error("it didn't quit"), { code: "timeout" });
+}
+
+// Kills the first $1 terminals named after it, then removes them all. One
+// script, so a dialog closed midway can't leave it half done (AGENTS.md). A
+// terminal already gone or ended is no failure; any other kill failure stops
+// it before anything is removed. `hc rm` only takes an ended terminal, so it
+// is retried while a kill lands.
+const CLOSE = `n=$1; shift; i=0
+for t in "$@"; do
+  [ "$i" -lt "$n" ] || break; i=$((i + 1))
+  err=$(hc kill "$t" 2>&1 >/dev/null); c=$?
+  case $c in 0|3|11) ;; *) printf '%s\\n' "$err" >&2; exit 1 ;; esac
+done
+for t in "$@"; do
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    hc rm "$t" >/dev/null 2>&1 && break
+    hc get "$t" >/dev/null 2>&1 || break
+    sleep 0.2
+  done
+done`;
+
+async function killAndRemove(kill, rm) {
+  if (!kill.length && !rm.length) return;
+  const r = await exec("sh", ["-c", CLOSE, "close", String(kill.length), ...kill, ...rm]);
+  if (r.code !== 0) {
+    const err = (r.stderr ?? "").trim();
+    let why = err;
+    try { why = JSON.parse(err).error.message; } catch {}
+    throw new Error(`hc kill failed: ${why}`);
+  }
+}
+
+// Every terminal under `address` in `terms`, live or finished, at any depth.
+function subtree(terms, address) {
+  const found = [];
+  for (let i = -1; i < found.length; i++) {
+    const at = i < 0 ? address : found[i].address;
+    found.push(...terms.filter((k) => k.parent === at && k.address !== address && !found.includes(k)));
+  }
+  return found;
+}
+
+/** Ends the terminal at `address` and the sub-agents under it (`hc kill`),
+ *  and removes it and every terminal under it, ended ones too (`hc rm`).
+ *  Throws Error("hc kill failed: …") when the kill failed; then nothing was
+ *  removed. A terminal that has already ended is removed. */
+export async function closeAgent(address) {
+  const under = subtree(terminals(), address).map((k) => k.address);
+  await killAndRemove([address], under);
+}
+
+/** Ends the agent at `address`. "close" is closeAgent. "quit" ends and
+ *  removes the sub-agents running under it, which would outlive it in a
+ *  shell, then quits it (quitAgent) and removes its own terminal when
+ *  quitting ended it. Throws as those do. */
+export async function endAgent(address, verb) {
+  if (verb === "close") return closeAgent(address);
+  const terms = terminals();
+  const app = APPS[terms.find((k) => k.address === address)?.report?.app];
+  const t = app && (await getLive(address));
+  if (!t || atPrompt(t)) throw new Error("gone");
+  const live = descendants(terms, address).map((k) => k.address);
+  if (live.length) {
+    // Before the quit, not after: hc types each one's exit note into this
+    // terminal, where the agent takes it as a message (a turn quitAgent then
+    // stops) and the shell left after a quit would run it as a command line.
+    // The notes land within half a second of the kill.
+    await killAndRemove(live, []);
+    await exec("sleep", ["1.5"]);
+  }
+  const { ended } = await quitAgent(address, app);
+  if (ended) await killAndRemove([], [address]);
+}
+
+/** Quits the agent in `address`, as quitAgent does, then resumes `session`
+ *  with the version now on PATH. The labels in `app.keeps` that were set are
+ *  set again, on the terminal and on the sub-agents under it that had them:
+ *  quitting clears them (Claude Code's keep-cache-warm switch, on its branch,
+ *  scripts/claude-session.sh), and a restart is not the person quitting.
+ *  Failures are shown as a notification. hc addresses remote terminals
+ *  itself, so this runs here. */
 export async function restartAgent(address, app, session) {
-  const get = async () => {
+  try {
     const r = await hc(["get", address, "--json"]);
     if (r.code !== 0) throw new Error(r.stderr.trim());
-    return JSON.parse(r.stdout);
-  };
-  try {
-    const t = await get();
+    const t = JSON.parse(r.stdout);
     if (atPrompt(t)) throw new Error("it isn't running");
     if (!fromShell(t)) throw new Error("it isn't running from a shell");
     const kept = (app.keeps ?? []).filter((k) => t.labels?.[k]).map((k) => `${k}=${t.labels[k]}`);
     const keptUnder = descendants(terminals(), address).map((k) => [k.address, (app.keeps ?? []).filter((l) => k.labels?.[l]).map((l) => `${l}=${k.labels[l]}`)]).filter(([, l]) => l.length);
-    const quit = app.quit.startsWith("keys:") ? ["keys", address, app.quit.slice(5)] : ["send", address, app.quit];
-    if ((await hc(quit)).code !== 0) throw new Error("couldn't tell it to quit");
-    let quitted = false, asked = false;
-    for (let i = 0; i < 60 && !quitted; i++) {
-      await exec("sleep", ["0.5"]);
-      quitted = atPrompt(await get());
-      if (!quitted && app.asks && !asked && (await hc(["read", "--lines", "40", address])).stdout?.includes(app.asks)) {
-        asked = (await hc(["keys", address, "enter"])).code === 0;
-      }
-    }
-    if (!quitted) throw new Error("it didn't quit");
+    await quitAgent(address, app);
     await hc(["send", address, `${app.resume} ${session}`]);
     // Last, so the quitting session's hook, which clears them, has run.
     if (kept.length) await hc(["label", address, ...kept]);

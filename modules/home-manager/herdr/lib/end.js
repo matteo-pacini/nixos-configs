@@ -1,0 +1,116 @@
+// What ending an agent will do, for the dialog that asks first: space-tree's
+// Quit and Close, pane-menu's Close pane. lib/agents.js does the ending.
+
+import { APPS } from "./agents.js";
+import { agentName } from "./name.js";
+import { KEEP } from "./warm.js";
+
+// Claude Code's own sub-agents still going, as the herdr Claude Code mod
+// writes them (claude-mods/subagents/hooks/label.js).
+const SUBAGENTS = "agent.subagents";
+
+/** Claude Code's own sub-agents in terminal `labels`:
+ *  [{ description, type, status }], [] when there are none or the label
+ *  isn't a JSON array. */
+export function parseSubagents(labels) {
+  try {
+    const list = JSON.parse(labels?.[SUBAGENTS] || "[]");
+    return Array.isArray(list) ? list.filter((s) => s && typeof s === "object").map(({ description, type, status }) => ({ description, type, status })) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** How agent `app` (an APPS key or entry) is quit by hand, for a menu hint:
+ *  "/exit", "/quit", "ctrl+c"; "" for anything else. */
+export function quitHint(app) {
+  const quit = (typeof app === "string" ? APPS[app] : app)?.quit ?? "";
+  return quit.startsWith("keys:") ? quit.slice(5) : quit;
+}
+
+// As space-tree's kidStatus: a sub-agent's error counts as needing you, and
+// it's never done (its parent's done is the news).
+const kidStatus = (k, listed) => {
+  const s = listed.get(k.address) ?? k.status;
+  return s === "error" ? "blocked" : s === "done" ? "idle" : s;
+};
+
+/** What ending the agent at `address` does. `verb` is "quit", "close" or
+ *  "pane" (pane-menu's Close pane); `agents` is agents(), `terms` is
+ *  terminals(). Null when its terminal is gone or has ended. Otherwise
+ *  { ask, title, primary, app, addr, machine, name, lines, kids, inner }:
+ *  - ask: whether to ask first (it is working or needs you, has sub-agents of
+ *    either kind, or is kept warm);
+ *  - app: the agent's name for people ("Claude Code"), else its program's;
+ *  - machine: "nexus" for "nexus/t4k", else "this computer";
+ *  - lines: [{ text, tone }], tone "caution", "blocked" or "muted";
+ *  - kids: the live terminals under it, depth first:
+ *    [{ address, name, status, depth, warm }];
+ *  - inner: parseSubagents() of its terminal. */
+export function endPlan({ verb, address, agents, terms }) {
+  const me = terms.find((k) => k.address === address);
+  if (me?.state !== "live") return null;
+  const listed = new Map(agents.map((a) => [a.address, a.status]));
+  const a = agents.find((x) => x.address === address);
+  const appKey = a?.app ?? me.report?.app;
+  const known = APPS[appKey];
+  const name = agentName(a ?? { address, app: appKey, title: me.title }, me);
+  const status = a?.status ?? kidStatus(me, listed);
+  const kids = [];
+  const walk = (at, depth) => {
+    for (const k of terms.filter((t) => t.parent === at && t.state === "live")) {
+      kids.push({ address: k.address, name: agentName(agents.find((x) => x.address === k.address) ?? { address: k.address, app: k.report?.app, title: k.title }, k),
+        status: kidStatus(k, listed), depth, warm: Boolean(k.labels?.[KEEP]) });
+      walk(k.address, depth + 1);
+    }
+  };
+  walk(address, 0);
+  const inner = parseSubagents(me.labels);
+  const working = status === "working", blocked = status === "blocked";
+  const warm = Boolean(me.labels?.[KEEP]);
+  const session = known && me.labels?.[known.session];
+  const resume = session ? `${known.resume} ${session} still opens the session.` : "";
+
+  const lines = [];
+  const say = (text, tone) => lines.push({ text, tone });
+  if (verb === "pane") {
+    if (working) say(`${name} is working. Closing the pane stops it mid-turn.`, "caution");
+  } else if (working) {
+    if (verb === "close") say("It is working. Closing stops it mid-turn.", "caution");
+    else say(appKey === "codex" ? "It is working. Quitting stops its turn." : "It is working. Quitting stops its turn first.", "caution");
+  }
+  if (blocked) {
+    say(`It needs you: ${me.labels?.["agent.ask"] ?? ""}`.trim(), "blocked");
+    if (verb !== "quit") say("Closing ends it without an answer.", "muted");
+  }
+  if (warm) {
+    if (verb !== "quit") say("Its cache is no longer kept warm.", "muted");
+    else say(kids.some((k) => k.warm) ? "Keep cache warm goes off, here and on its sub-agents." : "Keep cache warm goes off.", "muted");
+  }
+  if (verb === "pane") {
+    if (resume) say(resume, "muted");
+  } else if (!a?.pane) say("It has no pane: its terminal ends.", "muted");
+  else if (verb === "quit") say("Its pane stays, at the shell.", "muted");
+  else say(resume ? `Its pane closes. ${resume}` : "Its pane closes.", "muted");
+
+  const machine = address.includes("/") ? address.split("/")[0] : "this computer";
+  const [title, primary] = verb === "pane" ? ["Close this pane?", "Close pane"]
+    : verb === "quit" ? [`Quit ${name}?`, "Quit"] : [`Close ${name}?`, "Close"];
+  return {
+    ask: working || blocked || kids.length > 0 || inner.length > 0 || warm,
+    title, primary, app: known?.name ?? a?.program?.name ?? (me.argv?.[0] ?? "").split("/").pop(),
+    addr: address, machine, name, lines, kids, inner,
+  };
+}
+
+/** The end dialog's height in px for `plan` (what endPlan returns): room for
+ *  its confirm state and for the two-line failure states it can turn into. */
+export function endHeight(plan) {
+  // A box of sub-agents: gap, head 16 + gap 4 + padding 8 + border 2, 24 a row.
+  const box = (n) => (n ? 14 + 30 + 24 * n : 0);
+  // A line: gap, 19 a row, wrapping at about 56 characters.
+  const text = (lines) => lines.reduce((h, l) => h + 14 + 19 * Math.ceil(l.text.length / 56), 0);
+  const body = text(plan.lines) + box(plan.kids.length) + box(plan.inner.length);
+  // Padding, title and its sub line, the body or two 2-row lines, a spacer, the buttons.
+  return 36 + 42 + Math.max(body, 2 * (14 + 38)) + 14 + 14 + 32;
+}

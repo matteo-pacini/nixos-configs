@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mock, calls } from "herdr";
-import { APPS, atPrompt, fromShell, agentVersion, restartAgent, typeAtPrompt } from "../../lib/agents.js";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { APPS, atPrompt, fromShell, agentVersion, restartAgent, typeAtPrompt, quitAgent, closeAgent, endAgent } from "../../lib/agents.js";
 
 // `hc get --json` shapes, as hc reports them (paths trimmed).
-const shellAtPrompt = { pid: 71910, argv: ["zsh", "-l"], foreground: { pid: 71910, argv: ["zsh", "-l"] } };
-const agentInShell = { pid: 1955, argv: ["zsh"], foreground: { pid: 3836, argv: [".claude-wrapped_", "--resume", "73c4"] } };
-const agentIsProgram = { pid: 16538, argv: ["claude"], foreground: { pid: 16538, argv: [".claude-wrapped_"] } };
+const shellAtPrompt = { pid: 71910, argv: ["zsh", "-l"], state: "live", foreground: { pid: 71910, argv: ["zsh", "-l"] } };
+const agentInShell = { pid: 1955, argv: ["zsh"], state: "live", foreground: { pid: 3836, argv: [".claude-wrapped_", "--resume", "73c4"] } };
+const agentIsProgram = { pid: 16538, argv: ["claude"], state: "live", foreground: { pid: 16538, argv: [".claude-wrapped_"] } };
 const otherInShell = { pid: 34292, argv: ["zsh", "-l"], foreground: { pid: 34552, argv: ["caffeinate", "-d", "-i"] } };
 // `sh -c "claude; exec sh"`: the agent shares the script's group, so the
 // foreground is the script itself until it execs the shell.
@@ -223,4 +227,195 @@ test("typeAtPrompt: never types into a terminal that isn't at a prompt", async (
   await typeAtPrompt("t9", ["codex"], "Codex");
   assert.equal(calls.some((c) => c[0] === "hc" && c[1][0] === "send"), false);
   assert.equal(calls.filter((c) => c[0] === "notify").length, 1);
+});
+
+// `hc get t1t5 --json` of a sub-agent hc started as `claude …` (argv and
+// labels trimmed): the agent is the terminal's own program, mid-turn.
+const subAgentWorking = {
+  address: "t1t5", argv: ["claude", "--model", "opus", "--", "You are a build lead."], die_with_parent: true, exit_code: null,
+  foreground: { argv: ["/nix/store/p9j9-claude-code-2.1.332/bin/.claude-wrapped_", "--model", "opus", "--", "You are a build lead."], name: ".claude-wrapped", pid: 2805540 },
+  labels: { "agent.cache_ttl": "1h", "claude.session": "37e0169f" }, name: "build-close", parent: "t1q6", pid: 2805540,
+  reason: null, state: "live", status: { app: "claude-code", state: "working" },
+};
+const NOT_FOUND = { code: 3, stdout: "", stderr: '{"error":{"hint":"see `hc ls --all`","kind":"not_found","message":"no terminal \\"t1t5\\""}}' };
+const hcVerbs = () => calls.filter(([n]) => n === "hc").map(([, a]) => a.join(" "));
+
+// An hc that `quit` turns from `before` into `after` (an `hc get` JSON or a
+// result); `asks` puts Claude's background-work prompt on its screen.
+function quitting(before, after, { asks = false } = {}) {
+  let quit = false;
+  mock({
+    hc: async (args) => {
+      if (args[0] === "get") {
+        const t = quit ? after : before;
+        return t.code ? t : { code: 0, stdout: JSON.stringify(t) };
+      }
+      if (args[0] === "read") return { code: 0, stdout: asks ? "Background work is running" : "" };
+      if ((args[0] === "send" || args[0] === "keys") && !asks) quit = true;
+      if (args[0] === "keys" && args[2] === "enter") quit = true;
+      return { code: 0, stdout: "" };
+    },
+    exec: async () => ({ code: 0, stdout: "" }),
+  });
+}
+
+test("quitAgent: a working agent is stopped before it's told to quit", async () => {
+  quitting({ ...agentInShell, status: { app: "claude-code", state: "working" } }, shellAtPrompt);
+  assert.deepEqual(await quitAgent("t1", APPS["claude-code"]), { ended: false });
+  assert.deepEqual(hcVerbs(), ["get t1 --json", "interrupt t1", "send t1 /exit", "get t1 --json"]);
+});
+
+test("quitAgent: `working` overrides what hc reports", async () => {
+  quitting(agentInShell, shellAtPrompt);
+  await quitAgent("t1", APPS["claude-code"], { working: true });
+  assert.ok(hcVerbs().includes("interrupt t1"));
+  quitting({ ...agentInShell, status: { app: "claude-code", state: "working" } }, shellAtPrompt);
+  await quitAgent("t1", APPS["claude-code"], { working: false });
+  assert.ok(!hcVerbs().includes("interrupt t1"));
+});
+
+test("quitAgent: Codex quits mid-turn, so it isn't interrupted", async () => {
+  quitting({ ...agentInShell, status: { app: "codex", state: "working" } }, shellAtPrompt);
+  await quitAgent("t9b", APPS.codex);
+  assert.deepEqual(hcVerbs().slice(0, 2), ["get t9b --json", "send t9b /quit"]);
+});
+
+test("quitAgent: an agent that is its terminal's own program ends the terminal", async () => {
+  quitting(subAgentWorking, { ...subAgentWorking, state: "finished", foreground: undefined, exit_code: 0, reason: "exited" });
+  assert.deepEqual(await quitAgent("t1t5", APPS["claude-code"]), { ended: true });
+  quitting(subAgentWorking, NOT_FOUND);
+  assert.deepEqual(await quitAgent("t1t5", APPS["claude-code"]), { ended: true }, "already removed");
+});
+
+test("quitAgent: answers Claude's background-work prompt with Enter, once", async () => {
+  quitting(agentInShell, shellAtPrompt, { asks: true });
+  await quitAgent("t1", APPS["claude-code"]);
+  assert.deepEqual(hcVerbs().filter((c) => c.startsWith("keys")), ["keys t1 enter"]);
+});
+
+test("quitAgent: nothing to quit is `gone`", async () => {
+  for (const t of [shellAtPrompt, NOT_FOUND, { ...subAgentWorking, state: "finished" }]) {
+    quitting(t, t);
+    await assert.rejects(quitAgent("t1", APPS["claude-code"]), { message: "gone" });
+    assert.deepEqual(hcVerbs(), ["get t1 --json"], "never told anything");
+  }
+});
+
+test("quitAgent: one still running after 30 s times out", async () => {
+  mock({
+    hc: async (args) => (args[0] === "get" ? { code: 0, stdout: JSON.stringify(agentInShell) } : { code: 0, stdout: "" }),
+    exec: async () => ({ code: 0 }),
+  });
+  await assert.rejects(quitAgent("t1", APPS["claude-code"]), { code: "timeout" });
+  assert.equal(calls.filter(([n, c]) => n === "exec" && c === "sleep").length, 60);
+});
+
+// Runs closeAgent's and endAgent's script for real, with a fake hc on PATH
+// keeping each terminal's state in a file: live, dying (killed, not ended
+// yet: the first `rm` fails), finished. `fail` names a terminal whose kill
+// fails as hc reports a disconnected machine.
+function fakeHc(states, fail = "") {
+  const dir = mkdtempSync(join(tmpdir(), "fake-hc-"));
+  writeFileSync(join(dir, "hc"), `#!/bin/sh
+d=$FAKE_HC; echo "$*" >> "$d/log"; f="$d/$(printf %s "$2" | tr / _)"
+case $1 in
+  kill) [ "$2" = "$FAIL" ] && { echo '{"error":{"hint":"","kind":"unreachable","message":"nexus is not connected"}}' >&2; exit 1; }
+    [ -e "$f" ] || exit 3; [ "$(cat "$f")" = live ] || exit 11; echo dying > "$f" ;;
+  rm) [ -e "$f" ] || exit 3
+    case $(cat "$f") in finished) rm "$f" ;; dying) echo finished > "$f"; exit 11 ;; *) exit 10 ;; esac ;;
+  get) [ -e "$f" ] || exit 3 ;;
+esac
+`, { mode: 0o755 });
+  for (const [a, s] of Object.entries(states)) writeFileSync(join(dir, a.replace("/", "_")), s);
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_HC: dir, FAIL: fail };
+  return {
+    exec: async (cmd, args) => {
+      if (cmd === "sleep") return { code: 0 };
+      const r = spawnSync(cmd, args, { env, encoding: "utf8" });
+      return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+    },
+    log: () => (existsSync(join(dir, "log")) ? readFileSync(join(dir, "log"), "utf8").trim().split("\n") : []),
+    left: (a) => existsSync(join(dir, a.replace("/", "_"))),
+  };
+}
+
+// terminals() around the agent t1: t2 under it (and t3 under t2), t4 under
+// it already finished, t5 another agent's.
+const tree = [
+  { address: "t1", state: "live", report: { app: "claude-code" } },
+  { address: "t2", parent: "t1", state: "live", report: { app: "claude-code" } },
+  { address: "t3", parent: "t2", state: "live" },
+  { address: "t4", parent: "t1", state: "finished" },
+  { address: "t5", parent: "t0", state: "live" },
+];
+
+test("closeAgent: kills the agent, then removes it and everything under it, finished too", async () => {
+  // t2 and t3 end with t1 (die_with_parent).
+  const h = fakeHc({ t1: "live", t2: "dying", t3: "dying", t4: "finished", t5: "live" });
+  mock({ exec: h.exec, terminals: () => tree });
+  await closeAgent("t1");
+  assert.equal(calls.filter(([n]) => n === "exec").length, 1, "one script, so it can't stop halfway");
+  const log = h.log();
+  assert.deepEqual(log.filter((l) => l.startsWith("kill")), ["kill t1"]);
+  assert.ok(log.indexOf("kill t1") < log.indexOf("rm t1"), "removed once killed");
+  assert.equal(log.filter((l) => l === "rm t1").length, 2, "rm retried until the kill landed");
+  for (const a of ["t1", "t2", "t3", "t4"]) assert.equal(h.left(a), false, a);
+  assert.equal(h.left("t5"), true, "not another agent's");
+});
+
+test("closeAgent: an agent that has already ended is just removed", async () => {
+  const h = fakeHc({ t1: "finished" });
+  mock({ exec: h.exec, terminals: () => [{ address: "t1", state: "finished" }] });
+  await closeAgent("t1");
+  assert.equal(h.left("t1"), false);
+});
+
+test("closeAgent: a failed kill changes nothing and says why", async () => {
+  const h = fakeHc({ "nexus/t4k": "live", "nexus/t4m": "finished" }, "nexus/t4k");
+  mock({ exec: h.exec, terminals: () => [{ address: "nexus/t4k", state: "live" }, { address: "nexus/t4m", parent: "nexus/t4k", state: "finished" }] });
+  await assert.rejects(closeAgent("nexus/t4k"), { message: "hc kill failed: nexus is not connected" });
+  assert.deepEqual(h.log(), ["kill nexus/t4k"], "nothing removed");
+});
+
+test("endAgent: quit leaves the agent's shell, and ends the sub-agents that would outlive it", async () => {
+  const h = fakeHc({ t1: "live", t2: "live", t3: "live", t4: "finished" });
+  let quit = false;
+  mock({
+    hc: async (args) => {
+      if (args[0] === "get") return { code: 0, stdout: JSON.stringify(quit ? shellAtPrompt : agentInShell) };
+      if (args[0] === "send") quit = true;
+      return { code: 0, stdout: "" };
+    },
+    exec: h.exec, terminals: () => tree,
+  });
+  await endAgent("t1", "quit");
+  // Their exit notes go to t1: the agent, not the shell left after it.
+  assert.ok(calls.findIndex(([n, c]) => n === "exec" && c === "sh") < calls.findIndex(([n, a]) => n === "hc" && a[0] === "send"), "sub-agents first");
+  assert.deepEqual(h.log().filter((l) => l.startsWith("kill")), ["kill t2", "kill t3"]);
+  assert.equal(h.left("t1"), true, "its terminal stays, at the shell");
+  assert.ok(!h.log().some((l) => l.endsWith(" t1")), "and isn't touched");
+  assert.equal(h.left("t2") || h.left("t3"), false);
+});
+
+test("endAgent: quitting an agent that was its terminal's program removes the terminal", async () => {
+  const h = fakeHc({ t1t5: "finished" });
+  let quit = false;
+  mock({
+    hc: async (args) => {
+      if (args[0] === "get") return quit ? NOT_FOUND : { code: 0, stdout: JSON.stringify(subAgentWorking) };
+      if (args[0] === "send") quit = true;
+      return { code: 0, stdout: "" };
+    },
+    exec: h.exec, terminals: () => [{ address: "t1t5", parent: "t1q6", state: "live", report: { app: "claude-code" } }],
+  });
+  await endAgent("t1t5", "quit");
+  assert.deepEqual(h.log(), ["rm t1t5"]);
+});
+
+test("endAgent: close is closeAgent", async () => {
+  const h = fakeHc({ t1: "live", t2: "dying", t3: "dying", t4: "finished" });
+  mock({ exec: h.exec, terminals: () => tree });
+  await endAgent("t1", "close");
+  assert.deepEqual(h.log().filter((l) => l.startsWith("kill")), ["kill t1"]);
+  assert.equal(calls.some(([n]) => n === "hc"), false, "no quit");
 });

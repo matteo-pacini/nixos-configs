@@ -31,10 +31,14 @@ let
     text = builtins.readFile ./scripts/claude-resume.sh;
   };
 
-  # Where the keep-warm mod is installed, as Claude Code is told of it: its
-  # CLAUDE_CODE_PLUGIN_DIRS takes `~`. A copy, not a store path: Claude Code
-  # writes the mod's type definitions into its folder.
-  keepWarmMod = "~/.claude/herdr-mods/keep-warm";
+  # The Claude Code mods in claude-mods/, each a plugin of its own: Claude Code
+  # takes one hooks module per plugin, and a module hooks each event once.
+  # Installed as copies under ~/.claude/herdr-mods, not store paths: Claude
+  # Code writes a mod's type definitions into its folder.
+  claudeMods = [
+    "keep-warm"
+    "subagents"
+  ];
 
   # Gives a Claude session the name its terminal was renamed to in the
   # workbench. See the script's header.
@@ -114,17 +118,23 @@ in
         UserPromptSubmit = agentAskHook ++ claudeTitleHook;
         Stop = agentAskHook;
       };
-      # Every Claude Code session loads the mod; it pings only in a terminal
-      # whose switch is on. See its header.
-      env.CLAUDE_CODE_PLUGIN_DIRS = keepWarmMod;
+      # Every Claude Code session loads the mods, which act only in a herdr-core
+      # terminal: keep-warm pings in one whose switch is on, subagents labels
+      # it with the session's running sub-agents. See their headers. Colon
+      # separated, and it takes `~`.
+      env.CLAUDE_CODE_PLUGIN_DIRS = lib.concatMapStringsSep ":" (
+        m: "~/.claude/herdr-mods/${m}"
+      ) claudeMods;
     };
 
-    home.activation.herdrKeepWarmMod = lib.mkIf config.custom.claude-code.enable (
-      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        run rm -rf "$HOME/.claude/herdr-mods/keep-warm"
-        run mkdir -p "$HOME/.claude/herdr-mods"
-        run cp -R --no-preserve=mode ${./claude-mods/keep-warm} "$HOME/.claude/herdr-mods/keep-warm"
-      ''
+    home.activation.herdrClaudeMods = lib.mkIf config.custom.claude-code.enable (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] (
+        "run mkdir -p \"$HOME/.claude/herdr-mods\"\n"
+        + lib.concatMapStrings (m: ''
+          run rm -rf "$HOME/.claude/herdr-mods/${m}"
+          run cp -R --no-preserve=mode ${./claude-mods + "/${m}"} "$HOME/.claude/herdr-mods/${m}"
+        '') claudeMods
+      )
     );
 
     systemd.user.services.herdr-claude-resume = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
