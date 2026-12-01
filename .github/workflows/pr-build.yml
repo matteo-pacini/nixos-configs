@@ -80,6 +80,10 @@ jobs:
             .#checks.x86_64-linux.herdr-scripts \
             .#checks.x86_64-linux.herdr-headless
 
+      # Another Home Manager module's script, small enough to share this job.
+      - name: Run claude-code tests
+        run: nix build -L .#checks.x86_64-linux.claude-wipe-memories
+
   # modules/home-manager/desk/tests: needs only cache.nixos.org, so no tailnet.
   brightfalls-tests:
     runs-on: ubuntu-24.04

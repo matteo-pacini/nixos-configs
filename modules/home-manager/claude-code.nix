@@ -9,6 +9,11 @@ let
 
   baseSettings = {
     idleCompaction = false;
+    # Auto memory lives in ~/.claude/projects/*/memory on each machine, outside
+    # the repo, so agents on different hosts work from different notes. The env
+    # var outranks the key, so /memory can't turn it back on for a session.
+    autoMemoryEnabled = false;
+    env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
     statusLine = {
       type = "command";
       # Relies on nodejs being on claude's PATH (set in overlays/shared.nix).
@@ -44,7 +49,10 @@ in
     (lib.mkIf cfg.enable {
       # nodejs is NOT installed user-wide — it's bundled onto claude's wrapped
       # PATH via overlays/shared.nix (needed by the npx-based statusLine).
-      home.packages = [ pkgs.claude-code ];
+      home.packages = [
+        pkgs.claude-code
+        (pkgs.callPackage ./claude-code/wipe-memories.nix { })
+      ];
 
       home.file.".config/ccstatusline/settings.json".source = ./claude-code/ccstatusline.json;
 
@@ -54,7 +62,14 @@ in
       home.activation.claudeSettings =
         let
           settingsFile = pkgs.writeText "claude-settings.json" (
-            builtins.toJSON (baseSettings // cfg.extraSettings)
+            builtins.toJSON (
+              baseSettings
+              // cfg.extraSettings
+              # Shallow merge: herdr's extraSettings.env would replace the base env.
+              // {
+                env = baseSettings.env // (cfg.extraSettings.env or { });
+              }
+            )
           );
         in
         lib.hm.dag.entryAfter [ "writeBoundary" ] ''

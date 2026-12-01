@@ -239,6 +239,7 @@ Custom packages live in `packages/` and the overlays:
 
 - **`reshade-linux`** — Nushell ReShade installer for Wine/Proton games (replaces kevinlekiller/reshade-steam-proton). Pins ReShade and d3dcompiler_47 in Nix, clones shader repos at runtime and labels effects by category. Defined in `packages/reshade-linux/`, wired via `overlays/brightfalls.nix`.
 - **`claude-code`** — Vendored from nixpkgs master via `overlays/shared.nix` with a wrapper that puts Node.js on PATH and toggles auto-compact + prompt caching.
+- **`claude-wipe-memories`** — Installed with `custom.claude-code` (`modules/home-manager/claude-code.nix`), which turns Claude Code's auto memory off, so notes worth keeping go in the repo's `AGENTS.md` files instead. Removes the memory left behind: every `~/.claude/projects/*/memory` (or under `$CLAUDE_CONFIG_DIR`), nothing else; `-n` lists them with their file counts first. Test: `nix build .#checks.x86_64-linux.claude-wipe-memories`.
 
 ---
 
