@@ -36,4 +36,15 @@
   # Drop this once Aurora turns it off itself.
   # WAIT-FOR manual: none (checked 2026-11-30)
   hardware.asahi.avd.enable = false;
+
+  # /home is its own LUKS2 volume (partlabel AuroraHome) in the space macOS
+  # gave up. It opens in stage 2 with a key file on the encrypted root, so the
+  # boot still asks once (aurora-initrd-root) and Aurora's initrd is untouched;
+  # the passphrase in keyslot 0 is the fallback if the key file fails.
+  # mkOverride 40: Aurora sets /home's device with mkForce (firstboot.nix).
+  # The root btrfs keeps an empty `home` subvolume for older generations.
+  fileSystems."/home".device = lib.mkOverride 40 "/dev/mapper/home";
+  environment.etc.crypttab.text = ''
+    home UUID=89d802f2-3244-489a-b0b2-e8ce51ce4c5f /var/lib/luks/home.key luks,discard
+  '';
 }
