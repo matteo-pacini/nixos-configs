@@ -28,9 +28,11 @@ export function quitHint(app) {
   return quit.startsWith("keys:") ? quit.slice(5) : quit;
 }
 
-// As space-tree's kidStatus: a sub-agent's error counts as needing you, and
-// it's never done (its parent's done is the news).
-const kidStatus = (k, listed) => {
+/** A sub-agent's state as the tree, the peek bar and the end dialog show it:
+ *  its agents() status (`listed`: address -> status), else its terminal's
+ *  (`k`, a terminals() entry). Error reads as "blocked", and done as "idle":
+ *  it reports to its parent, and the parent's done is the news. */
+export const kidStatus = (k, listed) => {
   const s = listed.get(k.address) ?? k.status;
   return s === "error" ? "blocked" : s === "done" ? "idle" : s;
 };
@@ -43,7 +45,9 @@ const kidStatus = (k, listed) => {
  *    either kind, or is kept warm);
  *  - app: the agent's name for people ("Claude Code"), else its program's;
  *  - machine: "nexus" for "nexus/t4k", else "this computer";
- *  - lines: [{ text, tone }], tone "caution", "blocked" or "muted";
+ *  - lines: [{ text, tone, cmd? }], tone "caution", "blocked" or "muted";
+ *    cmd, when present, is a command to show whole under the text and copy
+ *    ("claude --resume <id>");
  *  - kids: the live terminals under it, depth first:
  *    [{ address, name, status, depth, warm }];
  *  - inner: parseSubagents() of its terminal. */
@@ -69,10 +73,10 @@ export function endPlan({ verb, address, agents, terms }) {
   const working = status === "working", blocked = status === "blocked";
   const warm = Boolean(me.labels?.[KEEP]);
   const session = known && me.labels?.[known.session];
-  const resume = session ? `${known.resume} ${session} still opens the session.` : "";
+  const cmd = session ? `${known.resume} ${session}` : "";
 
   const lines = [];
-  const say = (text, tone) => lines.push({ text, tone });
+  const say = (text, tone, cmd) => lines.push(cmd ? { text, tone, cmd } : { text, tone });
   if (verb === "pane") {
     if (working) say(`${name} is working. Closing the pane stops it mid-turn.`, "caution");
   } else if (working) {
@@ -88,10 +92,10 @@ export function endPlan({ verb, address, agents, terms }) {
     else say(kids.some((k) => k.warm) ? "Keep cache warm goes off, here and on its sub-agents." : "Keep cache warm goes off.", "muted");
   }
   if (verb === "pane") {
-    if (resume) say(resume, "muted");
+    if (cmd) say("This still opens the session:", "muted", cmd);
   } else if (!a?.pane) say("It has no pane: its terminal ends.", "muted");
   else if (verb === "quit") say("Its pane stays, at the shell.", "muted");
-  else say(resume ? `Its pane closes. ${resume}` : "Its pane closes.", "muted");
+  else say(cmd ? "Its pane closes. This still opens the session:" : "Its pane closes.", "muted", cmd);
 
   const machine = address.includes("/") ? address.split("/")[0] : "this computer";
   const [title, primary] = verb === "pane" ? ["Close this pane?", "Close pane"]
@@ -109,8 +113,8 @@ export function endHeight(plan) {
   // A box of sub-agents: gap, head 16 + gap 4 + padding 8 + border 2, 24 a row.
   const box = (n) => (n ? 14 + 30 + 24 * n : 0);
   // A line: gap, 19 a row, wrapping at about 56 characters. It wraps between
-  // words, so a long word (a session id in "claude --resume <id>") moves
-  // whole to the next row and leaves the rest of its row empty.
+  // words, so a long word (a path in what it asks) moves whole to the next
+  // row and leaves the rest of its row empty.
   const rows = (text) => {
     let n = 1, at = 0;
     for (const w of text.split(" ")) {
@@ -123,7 +127,10 @@ export function endHeight(plan) {
     }
     return n;
   };
-  const text = (lines) => lines.reduce((h, l) => h + 14 + 19 * rows(l.text), 0);
+  // A command under its line: gap 6, then its box: a 16 px row of 10.5
+  // type, padding 14 and border 2.
+  const cmd = (l) => (l.cmd ? 6 + 32 : 0);
+  const text = (lines) => lines.reduce((h, l) => h + 14 + 19 * rows(l.text) + cmd(l), 0);
   const body = text(plan.lines) + box(plan.kids.length) + box(plan.inner.length);
   // Padding, title and its sub line, the body or two 2-row lines, a spacer, the buttons.
   return 36 + 42 + Math.max(body, 2 * (14 + 38)) + 14 + 14 + 32;

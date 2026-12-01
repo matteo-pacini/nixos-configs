@@ -21,14 +21,15 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, hc, theme, shared, setShared, setAgentOrder, settings, watchFolder, window, layout, notify, props } from "herdr";
-import { icon, find, narrow, branchLabel } from "./lib/ui.js";
+import { icon, find, narrow } from "./lib/ui.js";
+import { copy } from "./lib/context.js";
 import { HOMES, paneCwd, place, placeKey, badge, elsewhere } from "./lib/place.js";
 import { HOSTS, SELF } from "./lib/hosts.js";
 import { gitInfo, plain } from "./lib/git.js";
 import { APPS, agentVersion, restartAgent, endAgent } from "./lib/agents.js";
-import { endPlan, endHeight, parseSubagents, quitHint } from "./lib/end.js";
+import { endPlan, endHeight, parseSubagents, quitHint, kidStatus } from "./lib/end.js";
 import { KEEP, newWarmFailures } from "./lib/warm.js";
-import { NAME, agentName, isClaude, renameValue, renameLabels, openRename } from "./lib/name.js";
+import { NAME, AUTO_TITLE, agentName, isClaude, renameValue, renameLabels, openRename } from "./lib/name.js";
 import { top, folders, label, drop, accepts, next } from "./lib/tree.js";
 
 // A machine missing from HOSTS (lib/hosts.js, the SSH mesh by the lower-case
@@ -55,13 +56,6 @@ function cacheExpiring(status, labels, now) {
   const left = parseInt(labels?.["agent.cache_until"], 10) * 1000 - now;
   return pct >= EXPIRING_CTX && left > 0 && left < EXPIRING_MS;
 }
-
-// A sub-agent without a pane isn't in agents(): its raw word, error counting as
-// blocked. It's never done: it reports to its parent, and the parent's done is the news.
-const kidStatus = (k, listed) => {
-  const s = listed.get(k.address) ?? k.status;
-  return s === "error" ? "blocked" : s === "done" ? "idle" : s;
-};
 
 function duration(ms) {
   const m = Math.floor(ms / 60000);
@@ -102,12 +96,14 @@ function agentItems(p) {
 
 // Quit (an app in APPS only; off while it waits on a prompt, which the Enter
 // after the quit would answer) and Close; `sep`: a line above the first.
+// `ends`: the item ends the agent, so a menu that starts with one opens with
+// nothing selected.
 function endItems(p, sep) {
   const quit = Boolean(APPS[p.app]);
   return [
-    ...(quit ? [{ label: "Quit", icon: "mods/space-tree/log-out.svg", sep, disabled: p.blocked, hint: p.blocked ? "needs you" : quitHint(p.app),
+    ...(quit ? [{ label: "Quit", icon: "mods/space-tree/log-out.svg", sep, ends: true, disabled: p.blocked, hint: p.blocked ? "needs you" : quitHint(p.app),
       act: () => openEnd("quit", p.menu) }] : []),
-    { label: "Close", icon: "x", sep: sep && !quit, act: () => openEnd("close", p.menu) },
+    { label: "Close", icon: "x", sep: sep && !quit, ends: true, act: () => openEnd("close", p.menu) },
   ];
 }
 
@@ -179,6 +175,7 @@ export default class Tree extends View {
     this.pressed = null; // the row a drag started on
     this.over = null; // the row it would drop on
     this.hovered = null;
+    this.menuOf = null; // the agent whose row was right-clicked, while the pointer is still on it
     this.machines = [];
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
     // Folded folders (by their key) and agents whose sub-agents are folded (`ag-<address>`).
@@ -264,7 +261,8 @@ export default class Tree extends View {
   }
 
   initMenu(cx) {
-    this.at = 0;
+    // -1: nothing selected, so Enter can't end an agent the moment its menu opens.
+    this.at = menuItems(props())[0]?.ends ? -1 : 0;
     this.handle = cx.focus_handle();
     this.handle.focus();
   }
@@ -282,7 +280,7 @@ export default class Tree extends View {
     return v_flex().id("tree-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
+        else if (e.key === "up") this.at = (this.at <= 0 ? list.length : this.at) - 1;
         else if (e.key === "enter") this.chooseMenu(this.at);
         else if (e.key === "escape") closeOverlay(p.overlay);
         else return;
@@ -400,6 +398,17 @@ export default class Tree extends View {
         .when(Boolean(k.type), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(k.type)))
         .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, status)));
     };
+    // On one line, whole: at 420 wide, a 52-character "claude --resume <uuid>"
+    // takes about 330 of the 344 px left beside the icon.
+    const command = (id, text) => h_flex().id(id).px(9).py(7).gap(8).items_center().rounded(7).bg(t.background).border_1().border_color(t.border)
+      .cursor_pointer().hover((s) => s.border_color(t.input))
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        copy(text);
+      })
+      .tooltip(`Click: copy ${text}`)
+      .child(div().flex_1().min_w(0).font_family(settings().font_family ?? "JetBrains Mono").text_size(10.5).text_color(t.foreground).child(text))
+      .child(svg("mods/space-tree/copy.svg").size(12).flex_none().text_color(t.muted));
     const kids = s.kids ?? [], inside = s.inner ?? [];
     return v_flex().id("end").track_focus(this.handle).size_full().min_h(0).p(18).gap(14).bg(t.popover).text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => {
@@ -412,7 +421,8 @@ export default class Tree extends View {
           .when(Boolean(p.app), (el) => el.child(div().child(`${p.app} ·`)))
           .child(div().font_family(settings().font_family ?? "JetBrains Mono").text_size(10.5).child(p.addr))
           .child(div().child(`· ${p.machine}`))))
-      .children(s.lines.map((l, i) => div().id(`end-line-${i}`).text_color(tone[l.tone] ?? t.foreground).child(l.text)))
+      .children(s.lines.map((l, i) => v_flex().id(`end-line-${i}`).gap(6).text_color(tone[l.tone] ?? t.foreground).child(div().child(l.text))
+        .when(Boolean(l.cmd), (el) => el.child(command(`end-cmd-${i}`, l.cmd)))))
       .when(kids.length > 0, (el) => el.child(box("end-kids",
         kids.length === 1 ? "This sub-agent ends with it:" : `These ${kids.length} sub-agents end with it:`, kids.map(kid), false)))
       .when(inside.length > 0, (el) => el.child(box("end-inner",
@@ -668,8 +678,9 @@ export default class Tree extends View {
 
   // A row's tooltip: the name in full, model and effort, context and prompt
   // cache from the labels the agents' statusLines set, and the running
-  // version when it's outdated.
-  details(name, labels, now, outdated, latest) {
+  // version when it's outdated. `claude`: a Claude Code agent, whose made-up
+  // title (never its name, lib/name.js) follows the name.
+  details(name, labels, now, outdated, latest, claude) {
     const parts = [];
     const model = labels?.["agent.model"];
     if (model) parts.push([model, labels["agent.effort"]].filter(Boolean).join(" "));
@@ -684,7 +695,8 @@ export default class Tree extends View {
     if (labels?.[KEEP]) parts.push("kept warm");
     if (outdated) parts.push(`${labels["agent.version"]}, ${latest} installed`);
     const inside = parseSubagents(labels).length;
-    return [name, parts.join(" · "), inside ? `${inside} sub-agent${inside === 1 ? "" : "s"} inside` : "", "Right-click for options"].filter(Boolean).join("\n");
+    const title = claude && labels?.[AUTO_TITLE];
+    return [name, title ? `Claude Code's title: ${title}` : "", parts.join(" · "), inside ? `${inside} sub-agent${inside === 1 ? "" : "s"} inside` : "", "Right-click for options"].filter(Boolean).join("\n");
   }
 
   // An agent under its space, and its sub-agents: app, name, kept-warm flame,
@@ -708,7 +720,6 @@ export default class Tree extends View {
     const left = Math.floor((parseInt(labels?.["agent.cache_until"], 10) * 1000 - now) / 60000);
     const { latest, outdated, session } = agentVersion(a.app, a.address, labels, cx);
     const restart = outdated && session ? { app: a.app, latest, session } : null;
-    const tab = /^\d+$/.test(a.tab_name ?? "") ? `T${a.tab_name}` : a.tab_name;
     const boxed = urgency === "blocked" || urgency === "done";
     const color = urgency === "blocked" ? t.blocked : (t.done ?? t.dim);
     // A sub-agent waiting on you asks through its parent's box.
@@ -721,10 +732,8 @@ export default class Tree extends View {
       .when(Boolean(pic), (el) => el.child(div().id(`fold-${key}`)
         .when(subs.length > 0, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); this.toggle(key, cx); }))
         .child(pic)))
-      // Beside a branch label the name keeps 48 px, so the row still says whose it is.
-      .child(div().flex_1().min_w(away ? 48 : 0).truncate().when(boxed, (el) => el.font_medium())
+      .child(div().flex_1().min_w(0).truncate().when(boxed, (el) => el.font_medium())
         .text_color(urgency === "idle" && !a.focused ? t.muted : t.foreground).child(name))
-      .when(Boolean(away), (el) => el.child(branchLabel(t, `bl-${a.address}`, away, 17, true)))
       .when(subs.length > 0 && this.closed.has(key), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(String(subs.length))))
       .when(outdated, (el) => el.child(div().size(5).flex_none().rounded(3).bg(ORANGE)))
       .when(inside > 0, (el) => el.child(h_flex().id(`inner-${a.address}`).flex_none().h(16).px(5).gap(3).items_center().rounded(4)
@@ -732,25 +741,66 @@ export default class Tree extends View {
         .child(svg("mods/space-tree/subagents.svg").size(10).flex_none())
         .child(String(inside))))
       .when(Boolean(labels?.[KEEP]), (el) => el.child(svg("mods/pane-header/flame.svg").size(10).flex_none().text_color(t.ansi2)))
-      .when(tabbed && Boolean(tab), (el) => el.child(div().flex_none().max_w(44).truncate().text_size(11).text_color(t.dim).child(tab)))
+      // An icon, not "T1", which reads like the terminal address t1.
+      .when(tabbed && Boolean(a.tab_name), (el) => el.child(h_flex().id(`tab-${a.address}`).flex_none().max_w(52).gap(3).items_center()
+        .text_size(11).text_color(t.dim)
+        .child(svg("mods/space-tree/tab.svg").size(12).flex_none())
+        .child(div().min_w(0).truncate().child(a.tab_name))))
       .child(expiring
         ? h_flex().flex_none().gap(3).items_center().text_size(11).text_color(ORANGE)
           .child(svg("mods/workspace-chrome/clock.svg").size(10).flex_none())
           .child(div().child(left < 1 ? "<1m" : `${left}m`))
         : div().flex_none().w(26).text_right().text_size(11).text_color(t.dim).child(when ? duration(now - when) : ""))
       .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, urgency)));
+    const tip = this.details(name, labels, now, outdated, latest, isClaude(a)).split("\n");
+    // Its question has the second line, so the branch goes under the name here.
+    if (away && urgency === "blocked") tip.splice(1, 0, `${away.kind === "repo" ? `${away.repo} · ` : ""}${away.branch ?? `@ ${away.sha ?? "detached"}`}`);
     const row = v_flex().id(key).flex_none().justify_center().gap(2).rounded(8).text_size(12.5).cursor_pointer()
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.agentMenu(a, restart); })
-      .tooltip(this.details(name, labels, now, outdated, latest))
-      .child(line);
+      .on_mouse_down("right", (_e, cx) => {
+        cx.stop_propagation();
+        this.menuOf = a.address;
+        cx.notify();
+        this.agentMenu(a, restart);
+      })
+      // No tooltip from its right-click until the pointer leaves the row: one
+      // that comes up while the pointer lingers would cover the menu's top.
+      .on_hover((over, cx) => {
+        if (over || this.menuOf !== a.address) return;
+        this.menuOf = null;
+        cx.notify();
+      })
+      .when(this.menuOf !== a.address, (el) => el.tooltip(tip.join("\n")))
+      .child(line)
+      // What it asks takes the second line over the branch.
+      .when(Boolean(away) && urgency !== "blocked", (el) => el.child(this.branchLine(t, `bl-${a.address}`, away)));
     const drawn = boxed
       // The border takes 1 px of each side's padding.
       ? row.pl(lead - 1).pr(7).py(5).bg(color + "14").border_1().border_color(color + "40").hover((s) => s.bg(color + "24"))
         .when(urgency === "blocked", (el) => el.child(div().pl(22).truncate().text_size(11).text_color(t.blocked)
           .child(ask ? (kid ? `${kid.labels?.[NAME] || kid.name || "Sub-agent"}: ${ask}` : ask) : "Needs you")))
-      : row.h(26).pl(lead).pr(8).when(a.focused, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover));
+      : row.h(away ? 40 : 26).pl(lead).pr(8).when(a.focused, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover));
     return [drawn, ...(this.closed.has(key) ? [] : subs.map((s) => this.subRow(t, s, lead)))];
+  }
+
+  // An agent row's second line, where its pane works (`b`, a badge() of kind
+  // worktree or repo), under the name: the compare icon and the branch for a
+  // worktree of the space's repo, the repo's name and the branch for another
+  // repo, `@ sha` when detached. A click copies the branch (the commit,
+  // detached) and goes no further.
+  branchLine(t, id, b) {
+    const mono = settings().font_family ?? "JetBrains Mono";
+    const text = b.branch ?? b.sha ?? "";
+    return h_flex().id(id).pl(22).h(14).gap(5).items_center().overflow_hidden().text_size(10.5)
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        if (text) copy(text);
+      })
+      .when(b.kind === "repo", (el) => el
+        .child(div().flex_none().max_w(96).truncate().text_size(11).text_color(t.foreground).child(b.repo))
+        .child(div().flex_none().text_color(t.dim).child("·")))
+      .when(b.kind === "worktree" && Boolean(b.branch), (el) => el.child(svg("mods/workspace-chrome/git-compare.svg").size(10).flex_none().text_color(t.ansi5)))
+      .child(div().min_w(0).truncate().font_family(mono).text_color(b.branch ? t.accent : t.dim).child(b.branch ?? `@ ${b.sha ?? "detached"}`));
   }
 
   // Agent `a`'s pane's badge() in space `w`, when it works elsewhere than `w`.
@@ -779,11 +829,12 @@ export default class Tree extends View {
     return div().id(`also-${w.id}`).flex_none().px(6).rounded(5).bg(t.hover).text_size(10.5).text_color(t.muted).tooltip(tip).child(`+${o.length}`);
   }
 
-  // ⌖ when one of `rows`' spaces has a pinned home; null otherwise.
+  // A pin when one of `rows`' spaces has a pinned home; null otherwise.
   pinMark(rows, t) {
     const homes = shared(HOMES) ?? {};
     const pin = rows.map((r) => homes[r.w.id]).find(Boolean);
-    return pin ? div().id(`pin-${rows[0].w.id}`).flex_none().text_size(12).text_color(t.accent).tooltip(`Home pinned: ${pin}`).child("⌖") : null;
+    return pin ? div().id(`pin-${rows[0].w.id}`).flex_none().p(1).tooltip(`Home pinned: ${pin}`)
+      .child(svg("mods/workspace-chrome/pin.svg").size(12).text_color(t.accent)) : null;
   }
 
   subRow(t, s, lead) {
@@ -890,12 +941,12 @@ export default class Tree extends View {
   }
 
   // A repo with several spaces open: the avatar of its first, its name, how
-  // many, and folded, the most urgent state inside. `away`: its machine
-  // isn't connected.
+  // many, and folded, a pinned home inside and the most urgent state inside.
+  // Open, the checkout rows show those. `away`: its machine isn't connected.
   folderRow(f, n, t, away) {
     const open = !this.closed.has(f.key);
     const mark = open || away ? null : this.marker(this.rollup(f.rows), t);
-    const pin = this.pinMark(f.rows, t);
+    const pin = open ? null : this.pinMark(f.rows, t);
     const row = h_flex().id(`folder-${f.rows[0].w.id}`).h(28).flex_none().px(6).gap(8).items_center().rounded(6).hover((s) => s.bg(t.hover))
       .on_mouse_down("right", () => this.folderMenu(f))
       .child(this.avatar(f.rows[0].w, f.repo, t, away))
@@ -942,7 +993,7 @@ export default class Tree extends View {
   checkoutRow(f, r, n, t, away) {
     const { w, g } = r;
     const { name, quiet } = label(r);
-    const also = this.alsoChip(w, t);
+    const also = this.alsoChip(w, t), pin = this.pinMark([r], t);
     const row = h_flex().id(`space-${w.id}`).h(26).flex_none().px(6).gap(7).items_center().rounded(6).text_size(12.5)
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
@@ -950,6 +1001,7 @@ export default class Tree extends View {
       .child(svg(`mods/workspace-chrome/${g.linked ? "git-compare" : "git-branch"}.svg`).size(12).flex_none().text_color(g.linked && !away ? t.ansi5 : t.dim))
       .when(Boolean(name), (el) => el.child(div().flex_none().max_w(110).truncate().font_medium().text_color(away ? t.dim : t.foreground).child(name)))
       .child(h_flex().flex_1().min_w(0).when(Boolean(name), (el) => el.justify_end()).child(this.branch(g, t, quiet || away)))
+      .when(Boolean(pin), (el) => el.child(pin))
       .when(Boolean(also), (el) => el.child(also));
     return this.draggable(row, { kind: "space", machine: f.machine, key: f.key, id: w.id, fixed: !g.linked }, n, () => run("space.select", { id: w.id }), t);
   }
@@ -989,9 +1041,10 @@ export default class Tree extends View {
     return this.hover(head, `machine-${key}`);
   }
 
-  // The rail's row for a space: its number and a dot in its state's color.
+  // The rail's row for a space: its number (its Alt key), and a dot in its
+  // state's color while it is working, needs you or is done.
   compact({ w, i }, t) {
-    const loud = w.status === "blocked" || w.status === "done";
+    const loud = w.status === "working" || w.status === "blocked" || w.status === "done";
     return h_flex()
       .id(`space-${w.id}`)
       .h(26)
@@ -1002,7 +1055,7 @@ export default class Tree extends View {
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().text_color(t[w.status] ?? t.unknown).child(loud ? "●" : "·"));
+      .when(loud, (el) => el.child(div().text_size(9).text_color(t[w.status]).child("●")));
   }
 
   // Every row, flat: one scroll area whose direct children can be scrolled to.

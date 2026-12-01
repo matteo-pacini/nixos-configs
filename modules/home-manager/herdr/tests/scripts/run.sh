@@ -425,15 +425,39 @@ check "claude-statusline: after another session's cache too" "agent.cache_until=
 check "claude-statusline: a resumed session keeps the cache it had" "" \
   "$(CACHE_OF=s1 cache '{"warm":false,"caching_observed":false,"ttl":"1h","expires_at":null}')"
 check "claude-statusline: and still sets its other labels" \
-  "label t4 agent.ctx=14 agent.ctxk=139 agent.model=Fable 5.2 agent.effort=high agent.version=2.1.322 claude.name=" "$(paste -sd ' ' "$HC_LOG")"
+  "label t4 agent.ctx=14 agent.ctxk=139 agent.model=Fable 5.2 agent.effort=high agent.version=2.1.322 claude.name= claude.auto_title=" "$(paste -sd ' ' "$HC_LOG")"
 check "claude-statusline: all its labels, in one call" \
-  "label t4 agent.ctx=14 agent.ctxk=139 agent.cache_until=0 agent.cache_ttl= agent.cache_session=s1 agent.model=Fable 5.2 agent.effort=high agent.version=2.1.322 claude.name=" \
+  "label t4 agent.ctx=14 agent.ctxk=139 agent.cache_until=0 agent.cache_ttl= agent.cache_session=s1 agent.model=Fable 5.2 agent.effort=high agent.version=2.1.322 claude.name= claude.auto_title=" \
   "$(cache '{"caching_observed":true}' >/dev/null; paste -sd ' ' "$HC_LOG")"
-# `session_name` is in the input only once the session has a name.
-check "claude-statusline: the session's name, spaces and all" "claude.name=new sunshine" \
-  "$(: >"$HC_LOG"; echo '{"session_id":"s1","session_name":"new sunshine"}' |
+# `session_name` = $1 on session $SESSION (s1) of terminal t4, with the
+# transcript at $2; prints the name labels sent. Transcript lines are as
+# Claude Code 2.1.332 writes them, cut to the fields the script reads.
+named() {
+  : >"$HC_LOG"
+  jq -nc --arg n "$1" --arg t "$2" --arg s "${SESSION:-s1}" '{session_id: $s, session_name: $n, transcript_path: $t}' |
     HC_TERMINAL_ID=t4 PATH="$work/slbin:$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
-    grep '^claude\.name' "$HC_LOG")"
+  grep -E '^claude\.(name|auto_title)' "$HC_LOG" | paste -sd ' '
+}
+tr="$work/transcript.jsonl"
+cat >"$tr" <<'EOF'
+{"type":"custom-title","customTitle":"old name","sessionId":"s1"}
+{"type":"user","message":{"role":"user","content":"hi"}}
+{"type":"custom-title","customTitle":"new sunshine","sessionId":"s1"}
+{"type":"ai-title","aiTitle":"Single word reply","sessionId":"s1"}
+EOF
+check "claude-statusline: a given name, spaces and all" "claude.name=new sunshine claude.auto_title=" "$(named "new sunshine" "$tr")"
+check "claude-statusline: a made-up title is not the name" "claude.name= claude.auto_title=Single word reply" \
+  "$(SESSION=s2 named "Single word reply" "$tr")"
+check "claude-statusline: nor is a name given earlier" "claude.name= claude.auto_title=old name" "$(SESSION=s3 named "old name" "$tr")"
+check "claude-statusline: no transcript, no given name" "claude.name= claude.auto_title=new sunshine" \
+  "$(SESSION=s4 named "new sunshine" "$work/none.jsonl")"
+echo '{"type":"ai-title","aiTitle":"Single word reply","sessionId":"s5"}' >"$work/unnamed.jsonl"
+check "claude-statusline: an unnamed session's transcript" "claude.name= claude.auto_title=Single word reply" \
+  "$(SESSION=s5 named "Single word reply" "$work/unnamed.jsonl")"
+check "claude-statusline: no name, neither label" "claude.name= claude.auto_title=" "$(named "" "$tr")"
+# The answer is kept for the session and name: the transcript isn't read again.
+check "claude-statusline: the same name again, transcript gone" "claude.name=new sunshine claude.auto_title=" \
+  "$(named "new sunshine" "$tr" >/dev/null; named "new sunshine" "$work/none.jsonl")"
 
 # Where the agent works: `workspace` and, inside a worktree, `worktree` = $2,
 # as Claude Code sends them, on terminal $T (t5); prints the place labels sent.

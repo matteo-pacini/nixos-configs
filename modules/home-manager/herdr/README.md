@@ -42,7 +42,8 @@ decide what this machine's app draws, not which labels its agents set.
 | `agent.ask_detail` | `agent-ask.sh` | no mod reads it yet |
 | `claude.session`, `codex.session`, `opencode.session` | `claude-session.sh`, `codex-labels.sh`, `opencode-labels.js` | `lib/agents.js` (restart on a newer version); `claude-resume.sh` (resume after reboot) |
 | `agent.name`, `agent.name_base`, `agent.name_session` | the person, from `space-tree`'s or `pane-menu`'s Rename (`lib/name.js`); removed by `claude-title.sh` once Claude Code has the name, or when another session runs there | `lib/name.js` (`space-tree`, `pane-header`, `pane-menu`); `claude-title.sh` |
-| `claude.name` (the session's name; absent until it has one) | `claude-statusline.sh` | `lib/name.js` |
+| `claude.name` (the name a person gave the session, by `/rename` or Rename; absent otherwise) | `claude-statusline.sh` | `lib/name.js` |
+| `claude.auto_title` (the title Claude Code made up for a session nobody named; absent once named) | `claude-statusline.sh` | `space-tree` (the row's tooltip) |
 | `claude.title` | `claude-title.sh` (Claude hooks) | `claude-title.sh` |
 | `agent.dir`, `agent.worktree`, `agent.worktree_branch` (the session's working folder, and the worktree it entered: `workspace.current_dir`, `worktree.path`, `worktree.branch`) | `claude-statusline.sh`, only when one of them changed | `lib/place.js` `paneCwd` (`pane-header`, `agent-peek`, `space-tree`, `space-menu`, `status-bar`); `lib/context.js` |
 
@@ -65,9 +66,21 @@ beside the terminal's address (`lib/name.js`): the `agent.name` label, else
 the terminal's hc name, else its title, else its program.
 
 Claude Code is the exception to "else its title". It makes a title up for a
-session nobody named, and the mods never show that one: after the label and
-the hc name comes the session's own name (`claude.name`, which Claude Code's
-status line reports once the session has one), else "Claude Code".
+session nobody named, and the mods never show that one as its name: after the
+label and the hc name comes the name a person gave the session
+(`claude.name`), else the base name of the folder it works in (`agent.dir`,
+else the pane's or terminal's folder), else "Claude Code". The made-up title
+shows only in `space-tree`'s row tooltip, as "Claude Code's title: …"
+(`claude.auto_title`).
+
+The status line can't tell the two apart from its input: `session_name` is
+the made-up title too. `claude-statusline.sh` reads the session's transcript
+(`transcript_path`): a given name, by `/rename` or by `claude-title.sh`, is
+written there as a `custom-title` entry, and the name is given when it is the
+last one. It reads the transcript only when the session or its name changed
+since its last run in that terminal, keeping the answer beside its place
+state in `$XDG_RUNTIME_DIR/herdr-statusline/`. With no transcript the name
+counts as made up.
 
 Rename (in `space-tree`'s agent menu and `pane-menu`'s) sets `agent.name`. For
 Codex and opencode that is all, and the label stays. For Claude Code the
@@ -101,14 +114,17 @@ label is only a rename the session hasn't taken yet:
 - The hook goes by its terminal: a second Claude Code started inside an
   agent's terminal (`claude -p` from a tool call) is another session there,
   so it removes a waiting rename.
-- A machine whose status line predates `claude.name` shows its named
-  sessions as "Claude Code" until it is rebuilt.
+- A machine whose status line predates `claude.auto_title` sets
+  `claude.name` to the made-up title too, so the mods show it as the name
+  until that machine is rebuilt.
 
 ### Keep cache warm
 
 A Claude Code pane's header has a switch, "Keep cache warm" (`lib/warm.js`
-decides what it shows). It sets `agent.keep_warm` on the terminal, so the
-switch is seen from every window. It ends with the session: quitting Claude
+decides what it shows). The header's split, zoom and close buttons keep their
+place while hidden (unseen and inert until the header is hovered), so the
+switch never moves under the pointer; the folder gives way instead. It sets
+`agent.keep_warm` on the terminal, so the switch is seen from every window. It ends with the session: quitting Claude
 Code (`/exit`, Ctrl+C twice, `/logout`) turns it off, in the same hook that
 forgets the session (`scripts/claude-session.sh`), so a session started in
 that terminal later begins with it off. It stays on where the session
@@ -142,8 +158,11 @@ The switch covers a branch of the agent tree, by the terminals' `parent`:
   as an agent row does. A click on a sub-agent opens it in a dialog of its own
   (`space-tree`'s `peekAgent`): the `agent-peek` bar over its terminal. Like
   Herdr's peek, it dims the window behind it and a click beside it closes it.
-  It takes the keyboard when its terminal is clicked: `pane.focus` finds only the layout's own terminal
-  blocks, not a window's. Herdr's own
+  The bar shows the sub-agent's state as its row does (`lib/end.js`
+  `kidStatus`: a finished one is idle, an error needs you), and offers "Go to
+  pane", or "Open in tab" (`terminal.keep`) for one without a pane. It takes
+  the keyboard when its terminal is clicked: `pane.focus` finds only the
+  layout's own terminal blocks, not a window's. Herdr's own
   peek (Ctrl-click on an address) has no switch: a layout can't replace its
   bar.
 
@@ -229,7 +248,9 @@ pane. `lib/agents.js` does the work and `lib/end.js` says what it will do.
   the agent is working or needs you, has a live hc sub-agent, has Claude
   Code sub-agents of its own running, or is kept warm. It lists the hc
   sub-agents as a tree and Claude Code's own beside them, and says what is
-  left. With none of those it doesn't ask, but opens already running: the
+  left. Where a closed pane leaves a resumable session (Close, Close pane), it
+  shows the resume command whole, in a box of its own that a click copies.
+  With none of those it doesn't ask, but opens already running: the
   dialog, not the closed menu, owns the job, and it closes itself when done.
   It can't be cancelled while it works; a quit that didn't take after 30 s
   offers Close. Close pane asks in the same cases and otherwise closes at
@@ -340,7 +361,15 @@ symlinks, and activation copies each enabled mod into
   A click on a sub-agent opens it in its own peek dialog (`agent-peek`).
   One that needs you or has finished is boxed where it stands; the header
   counts both, and a click on a count goes to the next one, opening whatever
-  it was folded into.
+  it was folded into. In a space with several tabs, an agent row shows a tab
+  icon and its tab's name. Its tooltip is off from a right-click until the
+  pointer leaves the row, so it can't come up over the row's menu.
+
+With the sidebar narrowed to its rail, each space is its number (its Alt+N
+key) and, while it is working, needs you or is done, a dot in that state's
+color. A menu whose first item ends an agent (a sub-agent's Quit and Close)
+opens with nothing selected, so Enter can't end it by accident; ↓ and ↑ start
+the selection.
 
 Where a space is, and so which folder it sits in, is `lib/place.js`'s
 `place()`, the one rule `space-tree`, `space-menu` and the pane headers share:
@@ -349,14 +378,18 @@ the folder it was made in. Without a pin, a space follows that first pane: a
 `cd` there moves the whole space to another folder. "Pin this checkout as the
 space's home" in the space menu stores the space's current place in
 `shared("space.homes")` (per computer, like the avatar colors), and the
-folder row shows ⌖. A pinned folder that is gone (a removed worktree) falls
-back to the live rule; "Unpin" removes it.
+checkout row of that space shows a pin (a folded folder row shows it for
+the checkouts inside, a single row for itself). A pinned folder that is gone
+(a removed worktree) falls back to the live rule; "Unpin" removes it.
 
 A pane works where its program is, which can be elsewhere than its space
 (see [Where a pane works](#where-a-pane-works)). An agent row whose pane is in
-a linked worktree of the space's repo, or in another repo, carries the same
-branch label as its pane header; one in the space's own checkout carries
-none. A checkout row whose space has panes in other checkouts ends in "+N",
+a linked worktree of the space's repo, or in another repo, gets a second
+line under its name with where it works: the compare icon and the branch
+for a worktree, the repo's name and the branch for another repo. A click on
+it copies the branch. One that needs you shows what it asks there instead,
+and the branch goes in its tooltip. One in the space's own checkout has one
+line. A checkout row whose space has panes in other checkouts ends in "+N",
 and its tooltip names them.
 
 Machines and folders fold; folded, they show the most urgent state inside.

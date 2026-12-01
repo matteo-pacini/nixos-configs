@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { endPlan, endHeight, parseSubagents, quitHint } from "../../lib/end.js";
+import { endPlan, endHeight, parseSubagents, quitHint, kidStatus } from "../../lib/end.js";
 
 // agents() and terminals() entries, cut to what endPlan reads and a few
 // fields beside. Shapes as herdr gives them: AgentInfo, and `hc ls --json`
@@ -26,9 +26,10 @@ test("endPlan: close a working agent says how to resume it", () => {
   const p = plan("close", [agent("t1q6", "working")], [term("t1q6", LEAD)]);
   assert.deepEqual([p.title, p.primary], ["Close tree-lead?", "Close"]);
   assert.deepEqual(texts(p), [["It is working. Closing stops it mid-turn.", "caution"],
-    ["Its pane closes. claude --resume 4f1c2e9a still opens the session.", "muted"]]);
+    ["Its pane closes. This still opens the session:", "muted"]]);
+  assert.equal(p.lines[1].cmd, "claude --resume 4f1c2e9a");
   const noSession = plan("close", [agent("t1q6", "idle")], [term("t1q6", { name: "tree-lead" })]);
-  assert.deepEqual(texts(noSession), [["Its pane closes.", "muted"]]);
+  assert.deepEqual(noSession.lines, [{ text: "Its pane closes.", tone: "muted" }]);
 });
 
 test("endPlan: an idle agent with nothing under it doesn't ask", () => {
@@ -48,7 +49,7 @@ test("endPlan: one that needs you", () => {
   const p = plan("close", [agent("t1n8", "blocked")], [term("t1n8", { name: "e2e-sandbox", labels: ask })], "t1n8");
   assert.equal(p.ask, true);
   assert.deepEqual(texts(p), [["It needs you: Bash: nix build .#checks.x86_64-linux.herdr-js", "blocked"],
-    ["Closing ends it without an answer.", "muted"], ["Its pane closes. claude --resume 4f1c2e9a still opens the session.", "muted"]]);
+    ["Closing ends it without an answer.", "muted"], ["Its pane closes. This still opens the session:", "muted"]]);
 });
 
 test("endPlan: kept warm, alone and with a warm sub-agent", () => {
@@ -109,7 +110,26 @@ test("endPlan: Close pane", () => {
   const p = plan("pane", [agent("t1q6", "working")], [term("t1q6", LEAD)]);
   assert.deepEqual([p.title, p.primary, p.ask], ["Close this pane?", "Close pane", true]);
   assert.deepEqual(texts(p), [["tree-lead is working. Closing the pane stops it mid-turn.", "caution"],
-    ["claude --resume 4f1c2e9a still opens the session.", "muted"]]);
+    ["This still opens the session:", "muted"]]);
+  assert.equal(p.lines[1].cmd, "claude --resume 4f1c2e9a");
+});
+
+test("endPlan: only the resume line carries a command", () => {
+  const p = plan("close", [agent("t1q6", "blocked")], [term("t1q6", { labels: { "agent.keep_warm": "1", "claude.session": "s1" } })]);
+  assert.deepEqual(p.lines.map((l) => l.cmd), [undefined, undefined, undefined, "claude --resume s1"]);
+  const codex = plan("close", [agent("t9b", "idle", { app: "codex" })], [term("t9b", { report: { app: "codex" }, labels: { "codex.session": "s2" } })], "t9b");
+  assert.equal(codex.lines.at(-1).cmd, "codex resume s2");
+  assert.ok(plan("quit", [agent("t1q6", "idle")], [term("t1q6", LEAD)]).lines.every((l) => !l.cmd), "quitting keeps the pane: nothing to resume");
+});
+
+test("kidStatus: done reads idle, error reads blocked, agents() first", () => {
+  const listed = new Map([["t2", "working"]]);
+  assert.deepEqual([
+    kidStatus({ address: "t1", status: "done" }, listed),
+    kidStatus({ address: "t1", status: "error" }, listed),
+    kidStatus({ address: "t1", status: "idle" }, listed),
+    kidStatus({ address: "t2", status: "done" }, listed),
+  ], ["idle", "blocked", "idle", "working"]);
 });
 
 test("endPlan: nothing to end", () => {
@@ -143,11 +163,17 @@ test("endHeight: grows with lines and boxes, never below the failure states", ()
   assert.equal(endHeight(big), 36 + 42 + (14 + 38 + 14 + 19 + 14 + 19) + (44 + 48) + (44 + 24) + 14 + 14 + 32);
 });
 
-test("endHeight: a session id wraps whole, so the resume line takes three rows", () => {
-  // endPlan's Close line for a Claude Code agent with a real session id: 95
-  // characters, which the dialog draws on three rows (the id doesn't fit
-  // after "claude --resume" and moves down whole). Two rows cut off the buttons.
-  const line = "Its pane closes. claude --resume 5c05c735-5a89-49a1-80d1-d4bfeede114d still opens the session.";
-  const plan = { lines: [{ text: line, tone: "muted" }], kids: [{}], inner: [] };
+test("endHeight: a long word wraps whole, so its line takes three rows", () => {
+  // A 36-character word doesn't fit after the 26 before it and moves down
+  // whole; the text after it takes the third row. Two rows cut off the buttons.
+  const line = "It needs you: Bash: rm -rf 5c05c735-5a89-49a1-80d1-d4bfeede114d and the rest of the tree";
+  const plan = { lines: [{ text: line, tone: "blocked" }], kids: [{}], inner: [] };
   assert.equal(endHeight(plan), 36 + 42 + (14 + 19 * 3) + (44 + 24) + 14 + 14 + 32);
+});
+
+test("endHeight: the resume command's box under its line", () => {
+  const p = plan("close", [agent("t1q6", "idle")],
+    [term("t1q6", { labels: { "agent.keep_warm": "1", "claude.session": "5c05c735-5a89-49a1-80d1-d4bfeede114d" } }), term("t1t1", { parent: "t1q6" })]);
+  // Two one-row lines, the second with its box (gap 6 + 32), and the sub-agent box.
+  assert.equal(endHeight(p), 36 + 42 + (14 + 19 + 14 + 19 + 6 + 32) + (44 + 24) + 14 + 14 + 32);
 });
