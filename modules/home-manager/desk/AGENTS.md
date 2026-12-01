@@ -147,7 +147,10 @@ user's and are strict:
 - May: read-only `hyprctl` queries; `hyprctl reload` only where the brief allows it, always
   followed by `hyprctl configerrors`; open and close surfaces over `qs ipc`;
   screenshot with `grim` (take `WAYLAND_DISPLAY` from
-  `systemctl --user show-environment`).
+  `systemctl --user show-environment`). Agent shells have no
+  `HYPRLAND_INSTANCE_SIGNATURE` either: plain `hyprctl` prints an error to
+  stderr, which a pipe into `grep` turns into a clean-looking empty result.
+  Use `hyprctl -i 0`.
 - May: run `desk-nest` with its window hidden (every command but
   `--visible`), beside another agent's nest with `--name`; take
   screenshots inside it; `desk-nest lock`, whose only accepted word is

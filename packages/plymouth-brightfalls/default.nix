@@ -2,6 +2,9 @@
 # lambdas, then a seamless loop while the LUKS prompt waits. Frames are
 # rendered at build time from render.html with headless Chromium on
 # SwiftShader (CPU), so the build needs no GPU; it takes under a minute.
+# Testing the LUKS prompt in a nixos VM: qemu-vm.nix (useDefaultFilesystems)
+# empties boot.initrd.luks.devices with mkVMOverride, so the VM opens no disk and shows
+# no prompt unless it re-declares the device with lib.mkVMOverride too.
 {
   lib,
   stdenvNoCC,
