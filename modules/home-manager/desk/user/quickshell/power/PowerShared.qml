@@ -27,6 +27,9 @@ Singleton {
     // The built-in panel's rate while Efficient runs on battery, or 0.
     readonly property int efficientRefresh: Host.power?.efficientRefresh ?? 0
 
+    // The helper sends the battery driver's own percent too.
+    readonly property bool sysfsCapacity: Host.power?.sysfsCapacity === true
+
     // The current helper process has started.
     property bool started: false
 
@@ -71,7 +74,7 @@ Singleton {
     Process {
         id: proc
 
-        command: root.efficientRefresh > 0 && Host.internalOutput !== "" ? ["desk-power", "--efficient-refresh", String(root.efficientRefresh), "--internal", Host.internalOutput] : ["desk-power"]
+        command: ["desk-power"].concat(root.efficientRefresh > 0 && Host.internalOutput !== "" ? ["--efficient-refresh", String(root.efficientRefresh), "--internal", Host.internalOutput] : [], root.sysfsCapacity ? ["--sysfs-capacity"] : [])
         // Never on a host without the power panel (Host.qml).
         running: Host.power !== null
         stdinEnabled: true

@@ -132,7 +132,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `kvm.hub`, `monitors.*.kvm` | The USB hub (vendor, product, port) of the KVM switch the monitors marked `kvm` come through: off in Hyprland while it is gone ([KVM switch](#kvm-switch)); the system side's udev rule. null: nothing of this runs | null | the Genesys `05e3:0610` at `5-1`; the ASUS and the Dell |
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
-| `power.{enable,low,critical,efficientRefresh}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz |
+| `power.{enable,low,critical,efficientRefresh,sysfsCapacity}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on |
 | `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
 | `screenshotKeys` | Super+Ctrl+3, 4, 5 and 6 beside Shift+Print, Print, Super+Print and Super+Shift+Print: screenshot the monitor, a region, edit a region and edit the monitor in Satty, each on its Print key's cheat-sheet row. The Print binds stay on every host | off | on (no Print key on the MacBook or the ALT keyboard) |
@@ -170,8 +170,9 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   (singleton): `panels`, `workspaceMonitors` (keyed by each monitor's
   `output`: a connector name or `desc:…`), `internalOutput` (only when set),
   `backlight` (only when set), `weatherConfig` (the weather secret's path, null while
-  the panel is off), `power` (`{ low, critical, efficientRefresh }`, only
-  with `power.enable`). Missing or unparsable: every optional panel off, no
+  the panel is off), `power` (`{ low, critical, efficientRefresh }`, and
+  `sysfsCapacity: true` with `power.sysfsCapacity`; only with
+  `power.enable`). Missing or unparsable: every optional panel off, no
   workspace bound. A switch that changes it
   reloads the shell, as one that changes `quickshell/` does. `shell.qml`
   wraps each optional panel's components in a `LazyLoader` with
@@ -1845,7 +1846,8 @@ as long as the shell does on that host; the panel sends it only `profile
   sent a reading.
 - **Panel**: the battery at twice the size, the percent and a line saying
   what it is doing (on battery and the time left, or `estimating`; charging
-  to the limit; held at the limit; topping up; full). Then `PRESET ON
+  to the limit, with UPower's time to full scaled to the part of the way
+  left to the limit; held at the limit; topping up; full). Then `PRESET ON
   BATTERY`: Efficient, Balanced, Performance (the profiles `power-saver`,
   `balanced`, `performance`, only those the service lists), 1 2 3 or a
   click. On AC the control is greyed with the chosen one ringed (the
@@ -2524,6 +2526,14 @@ With `--efficient-refresh <Hz> --internal <connector>` (from
 built-in panel that rate while `power-saver` runs on battery and the panel
 is on, and the rate of its `monitors` rule otherwise, through `hyprctl`,
 looking again at Hyprland's config reload and monitor events.
+
+With `--sysfs-capacity` (from `sysfsCapacity`) each snapshot also carries
+`sysfsCapacity`, the battery's `capacity` file under
+`/sys/class/power_supply/<NativePath's last part>`, read whenever UPower's
+battery changes, and the panel shows it in place of UPower's `Percentage`.
+UPower 1.91.5 computes a MacBook's percent from `energy_now/energy_full`
+instead of reading `capacity`; held by the SMC at 80, that came to 79.76 and
+lower, so the panel showed 79 beside "held at the 80% limit".
 
 The `power-helper` check runs it against a private D-Bus daemon playing
 UPower and tuned-ppd and a fake `hyprctl`; desk-nest's fake replays

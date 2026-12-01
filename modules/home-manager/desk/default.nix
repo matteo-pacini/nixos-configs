@@ -168,7 +168,10 @@ let
   // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; }
   // lib.optionalAttrs (cfg.backlight != null) { inherit (cfg) backlight; }
   // lib.optionalAttrs cfg.power.enable {
-    power = { inherit (cfg.power) low critical efficientRefresh; };
+    power = {
+      inherit (cfg.power) low critical efficientRefresh;
+    }
+    // lib.optionalAttrs cfg.power.sysfsCapacity { sysfsCapacity = true; };
   };
 
   secretPath = name: osConfig.age.secrets.${name}.path;
@@ -420,6 +423,7 @@ in
         example = 60;
         description = "Refresh rate in Hz the helper gives `internalOutput` while the power-saver profile runs on battery; null leaves the rate alone.";
       };
+      sysfsCapacity = lib.mkEnableOption "showing the battery driver's `capacity` in /sys/class/power_supply instead of UPower's Percentage, for a driver whose figure is the one its charge limit acts on (macsmc-battery: UPower computes MacBooks' percent from energy, which can read 79 while the battery is held at 80)";
     };
 
     gaming = lib.mkEnableOption "the gaming binds (Steam, game mode) and the games window rule";

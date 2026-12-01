@@ -22,7 +22,10 @@ stdout: one JSON object per line, a full snapshot every time one changes:
    "energyFull": Wh,             what the battery holds when full now; 0 unknown
    "energyFullDesign": Wh,       what it held new; 0 unknown
    "profile": str | null,        ActiveProfile; null with no profiles service
-   "profiles": [str]}            the service's profile names; [] with none
+   "profiles": [str],            the service's profile names; [] with none
+   "sysfsCapacity": % | null}    with --sysfs-capacity only: the battery's
+                                 `capacity` in sysfs, read whenever UPower's
+                                 battery changes; null when unreadable
   With no UPower or no battery: {"ok": false, "error": "<why>"} and nothing
   else meaningful.
   A failed command prints one extra line:
@@ -32,6 +35,10 @@ stdin, one command per line:
   topup on                                     EnableChargeThreshold(false)
   topup off                                    EnableChargeThreshold(true)
 Exits when stdin closes.
+
+--sysfs-capacity: also send the battery driver's own percent. UPower 1.91.5
+computes Percentage from energy on MacBooks, which sits under the figure the
+SMC's charge limit acts on. DESK_POWER_SYSFS stands in for /sys.
 
 --efficient-refresh HZ --internal CONNECTOR (both or neither): while the
 profile is power-saver, the machine is on battery and CONNECTOR is enabled
@@ -69,6 +76,7 @@ STATES = ["unknown", "charging", "discharging", "empty", "fully-charged",
           "pending-charge", "pending-discharge"]
 WARNINGS = ["unknown", "none", "discharging", "low", "critical", "action"]
 TYPE_BATTERY = 2
+SYSFS = os.environ.get("DESK_POWER_SYSFS", "/sys")
 
 
 def emit(obj):
@@ -95,8 +103,9 @@ def error_text(reply):
 
 
 class Power:
-    def __init__(self, bus):
+    def __init__(self, bus, sysfs_capacity=False):
         self.bus = bus
+        self.sysfs_capacity = sysfs_capacity
         self.manager = None      # UPower's own properties, None while it is not there
         self.battery = None      # battery device path
         self.device = {}         # its properties
@@ -137,6 +146,18 @@ class Power:
                 self.service, self.ppd = service, props
                 return
 
+    def read_capacity(self):
+        # UPower itself takes the basename of NativePath as the sysfs name.
+        name = os.path.basename(str(self.device.get("NativePath", "")))
+        if not name:
+            return None
+        try:
+            with open(os.path.join(SYSFS, "class", "power_supply", name, "capacity")) as f:
+                value = int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+        return value if 0 <= value <= 100 else None
+
     def snapshot(self):
         if self.manager is None:
             return {"ok": False, "error": "UPower is not running"}
@@ -145,7 +166,7 @@ class Power:
         d = self.device
         profiles = [p.get("Profile") for p in self.ppd.get("Profiles", [])
                     if isinstance(p, dict) and isinstance(p.get("Profile"), Variant)]
-        return {
+        snap = {
             "ok": True,
             "error": None,
             "onBattery": bool(self.manager.get("OnBattery", False)),
@@ -165,6 +186,9 @@ class Power:
             "profile": self.ppd.get("ActiveProfile") if self.service else None,
             "profiles": [p.value for p in profiles],
         }
+        if self.sysfs_capacity:
+            snap["sysfsCapacity"] = self.read_capacity()
+        return snap
 
     def publish(self):
         snap = self.snapshot()
@@ -360,7 +384,7 @@ TASKS = set()
 
 async def main(args):
     bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
-    power = Power(bus)
+    power = Power(bus, args.sysfs_capacity)
     bus.add_message_handler(power.on_signal)
     rules = [
         f"type='signal',sender='{UPOWER}',interface='{UPOWER}'",
@@ -412,6 +436,7 @@ def parse():
     p = argparse.ArgumentParser(prog="desk-power")
     p.add_argument("--efficient-refresh", type=float, metavar="HZ")
     p.add_argument("--internal", metavar="CONNECTOR")
+    p.add_argument("--sysfs-capacity", action="store_true")
     args = p.parse_args()
     if bool(args.efficient_refresh) != bool(args.internal):
         p.error("--efficient-refresh and --internal go together")
