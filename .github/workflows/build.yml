@@ -59,7 +59,21 @@ jobs:
       # Linux builds stay on ubuntu-24.04: on 26.04 this step's apt purge failed with
       # "E: Solver timed out" under nothing-but-nix v10; v12 is untested there.
       - uses: wimpysworld/nothing-but-nix@v12
+        id: nothing-but-nix
         if: runner.os == 'Linux'
+        continue-on-error: true
+        with:
+          hatchet-protocol: "rampage"
+          witness-carnage: true
+          nix-permission-edict: true
+
+      # The action's rmz download sometimes fails with HTTP 618, which curl's
+      # --retry does not retry. It fails before /nix exists, so the action can
+      # run again; a failure after that trips the action's own "/nix exists"
+      # check here, so it still fails the job.
+      # WAIT-FOR closed: https://github.com/wimpysworld/nothing-but-nix/issues/71
+      - uses: wimpysworld/nothing-but-nix@v12
+        if: steps.nothing-but-nix.outcome == 'failure'
         with:
           hatchet-protocol: "rampage"
           witness-carnage: true
