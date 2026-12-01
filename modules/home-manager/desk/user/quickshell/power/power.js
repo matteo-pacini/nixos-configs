@@ -2,13 +2,14 @@
 // protocol is in desk-power.py in nixos-configs), and every text, colour,
 // key and command the panel and the bar item show from it. Plain JavaScript
 // so node can run it too. `limits` is host.json's `power`: { low, critical }
-// in percent.
+// in percent, and `presets`, the PPD profiles the host offers (all of
+// PRESETS when absent).
 
-// The presets in the picker's order: PPD profile, label, key.
+// The presets in the picker's order: PPD profile, label.
 const PRESETS = [
-    { profile: "power-saver", label: "Efficient", key: "1" },
-    { profile: "balanced", label: "Balanced", key: "2" },
-    { profile: "performance", label: "Performance", key: "3" }
+    { profile: "power-saver", label: "Efficient" },
+    { profile: "balanced", label: "Balanced" },
+    { profile: "performance", label: "Performance" }
 ];
 
 // The state before the helper has said anything. `helper` is "running",
@@ -186,11 +187,22 @@ function status(snap, limits) {
 // The preset picker: null without a power-profiles service. Otherwise
 // { segments: [{ profile, label, key, active }], enabled (on battery only),
 // ringed (on AC: the active one is the battery choice, not what runs),
-// strip: the line shown on AC, or "" }.
-function picker(snap) {
+// strip: the line shown on AC, or "" }. The segments are the presets both the
+// host and the service offer, keyed "1", "2"… in order. An active profile
+// not among them marks the nearest segment in PRESETS' order (the earlier on
+// a tie) active instead.
+function picker(snap, limits) {
     if (snap.profile === null || snap.profile === undefined || !Array.isArray(snap.profiles) || snap.profiles.length === 0)
         return null;
-    const segments = PRESETS.filter(p => snap.profiles.includes(p.profile)).map(p => Object.assign({ active: p.profile === snap.profile }, p));
+    const wanted = Array.isArray(limits?.presets) ? limits.presets : PRESETS.map(p => p.profile);
+    const shown = PRESETS.filter(p => wanted.includes(p.profile) && snap.profiles.includes(p.profile));
+    let active = snap.profile;
+    if (!shown.some(p => p.profile === active)) {
+        const at = PRESETS.findIndex(p => p.profile === active);
+        const dist = p => Math.abs(PRESETS.indexOf(p) - at);
+        active = at < 0 || shown.length === 0 ? null : shown.reduce((best, p) => dist(p) < dist(best) ? p : best).profile;
+    }
+    const segments = shown.map((p, i) => Object.assign({ key: String(i + 1), active: p.profile === active }, p));
     const enabled = snap.onBattery === true;
     const chosen = segments.find(s => s.active);
     return {
@@ -299,7 +311,7 @@ function view(st, limits) {
         bolt: b.bolt,
         tick: b.tick,
         tickDashed: b.tickDashed,
-        picker: picker(snap),
+        picker: picker(snap, limits),
         charge: c,
         figures: figures(c, stats(snap)),
         refused: refusedText(st)
@@ -321,7 +333,7 @@ function key(st, limits, name, repeat) {
             return none;
         return { kind: "send", cmd: toppingUp(snap) ? "topup off" : "topup on" };
     }
-    const p = picker(snap);
+    const p = picker(snap, limits);
     const seg = p && p.enabled ? p.segments.find(s => s.key === name) : undefined;
     if (!seg || seg.active)
         return none;
@@ -333,7 +345,7 @@ function hints(st, limits) {
     const out = [];
     const snap = st.snap;
     if (snap && st.helper === "running") {
-        const p = picker(snap);
+        const p = picker(snap, limits);
         if (p && p.enabled)
             out.push([p.segments.map(s => s.key).join(" "), "preset"]);
         const c = charge(snap, limits);

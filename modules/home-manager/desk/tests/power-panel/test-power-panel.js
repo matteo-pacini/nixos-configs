@@ -146,6 +146,25 @@ t("picker: enabled on battery, greyed and ringed on AC with the strip", () => {
     assert.equal(ac.strip, "On AC: desktop mode. Performance applies when you unplug.");
     assert.equal(P.picker(snapWith({ profile: null, profiles: [] })), null);
     assert.deepEqual(P.picker(snapWith({ profiles: ["power-saver", "balanced"] })).segments.map(s => s.label), ["Efficient", "Balanced"]);
+    // Keys follow the shown order, not the preset.
+    assert.deepEqual(P.picker(snapWith({ profiles: ["balanced", "performance"] })).segments.map(s => [s.label, s.key]), [["Balanced", "1"], ["Performance", "2"]]);
+});
+
+t("picker: the host's presets", () => {
+    const TWO = Object.assign({ presets: ["power-saver", "balanced"] }, LIMITS);
+    const seg = snap => P.picker(snap, TWO).segments.map(s => [s.label, s.key, s.active]);
+    assert.deepEqual(seg(snapWith({})), [["Efficient", "1", false], ["Balanced", "2", true]]);
+    // Shown only where the service offers it too.
+    assert.deepEqual(seg(snapWith({ profiles: ["balanced", "performance"] })), [["Balanced", "1", true]]);
+    // An active profile the host leaves out shows as the nearest shown one.
+    assert.deepEqual(seg(snapWith({ profile: "performance" })), [["Efficient", "1", false], ["Balanced", "2", true]]);
+    assert.equal(P.picker(fixture("08-ac-desktop").snap, TWO).strip, "On AC: desktop mode. Balanced applies when you unplug.");
+    // A tie goes to the earlier preset.
+    const ends = { presets: ["power-saver", "performance"] };
+    assert.deepEqual(P.picker(snapWith({}), ends).segments.map(s => [s.label, s.active]), [["Efficient", true], ["Performance", false]]);
+    // The list's own order does not matter; an unknown active profile marks none.
+    assert.deepEqual(P.picker(snapWith({ profile: "custom" }), { presets: ["balanced", "power-saver"] }).segments.map(s => [s.label, s.active]), [["Efficient", false], ["Balanced", false]]);
+    assert.deepEqual(P.picker(snapWith({ profiles: ["performance"] }), TWO).segments, []);
 });
 
 t("charge button: idle and held, on battery, topping up, done, refused", () => {
@@ -222,6 +241,23 @@ t("keys", () => {
     assert.deepEqual(k("01-battery", "Esc"), { kind: "close", cmd: "" });
     assert.equal(P.key(P.helperLost(P.initial(), "missing"), LIMITS, "F", false).kind, "none");
     assert.equal(P.key(P.helperLost(P.initial(), "missing"), LIMITS, "Esc", false).kind, "close");
+});
+
+t("keys: the host's presets", () => {
+    const TWO = Object.assign({ presets: ["power-saver", "balanced"] }, LIMITS);
+    const on = profile => ({ helper: "running", snap: snapWith({ profile }), refused: null });
+    assert.deepEqual(P.key(on("balanced"), TWO, "1", false), { kind: "send", cmd: "profile power-saver" });
+    assert.equal(P.key(on("balanced"), TWO, "2", false).kind, "none");
+    assert.deepEqual(P.key(on("power-saver"), TWO, "2", false), { kind: "send", cmd: "profile balanced" });
+    assert.equal(P.key(on("power-saver"), TWO, "3", false).kind, "none");
+    // Performance shows as Balanced: its key leaves the service's profile alone.
+    assert.equal(P.key(on("performance"), TWO, "2", false).kind, "none");
+    assert.deepEqual(P.key(on("performance"), TWO, "1", false), { kind: "send", cmd: "profile power-saver" });
+    assert.deepEqual(P.hints(on("balanced"), TWO), [["1 2", "preset"], ["Esc", "close"]]);
+    // Keys follow the shown order when the service offers fewer presets.
+    const noSaver = { helper: "running", snap: snapWith({ profile: "balanced", profiles: ["balanced", "performance"] }), refused: null };
+    assert.deepEqual(P.key(noSaver, LIMITS, "2", false), { kind: "send", cmd: "profile performance" });
+    assert.equal(P.key(noSaver, LIMITS, "3", false).kind, "none");
 });
 
 t("hints: only the keys that act", () => {

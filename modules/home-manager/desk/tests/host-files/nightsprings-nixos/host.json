@@ -12,6 +12,10 @@
     "critical": 10,
     "efficientRefresh": 60,
     "low": 20,
+    "presets": [
+      "power-saver",
+      "balanced"
+    ],
     "sysfsCapacity": true
   },
   "system": {

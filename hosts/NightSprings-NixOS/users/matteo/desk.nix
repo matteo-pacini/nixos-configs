@@ -89,6 +89,11 @@
       enable = true;
       efficientRefresh = 60;
       sysfsCapacity = true;
+      # Performance runs the same CPU settings as Balanced here (measured).
+      presets = [
+        "power-saver"
+        "balanced"
+      ];
     };
 
     # The MacBook keyboard and the ALT keyboard have no Print key.

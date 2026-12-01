@@ -171,8 +171,15 @@ let
     power = {
       inherit (cfg.power) low critical efficientRefresh;
     }
-    // lib.optionalAttrs cfg.power.sysfsCapacity { sysfsCapacity = true; };
+    // lib.optionalAttrs cfg.power.sysfsCapacity { sysfsCapacity = true; }
+    // lib.optionalAttrs (cfg.power.presets != allPresets) { inherit (cfg.power) presets; };
   };
+
+  allPresets = [
+    "power-saver"
+    "balanced"
+    "performance"
+  ];
 
   secretPath = name: osConfig.age.secrets.${name}.path;
 
@@ -422,6 +429,15 @@ in
         default = null;
         example = 60;
         description = "Refresh rate in Hz the helper gives `internalOutput` while the power-saver profile runs on battery; null leaves the rate alone.";
+      };
+      presets = lib.mkOption {
+        type = lib.types.listOf (lib.types.enum allPresets);
+        default = allPresets;
+        example = [
+          "power-saver"
+          "balanced"
+        ];
+        description = "The power-profiles profiles the panel offers as presets (Efficient, Balanced, Performance), of those the service offers; shown and keyed 1, 2, 3 in that order whatever this list's order. An active profile not in the list shows as the nearest one, without changing it.";
       };
       sysfsCapacity = lib.mkEnableOption "showing the battery driver's `capacity` in /sys/class/power_supply instead of UPower's Percentage, for a driver whose figure is the one its charge limit acts on (macsmc-battery: UPower computes MacBooks' percent from energy, which can read 79 while the battery is held at 80)";
     };
