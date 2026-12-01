@@ -103,7 +103,15 @@ in
     profiles = {
       ns-balanced.cpu.governor = "schedutil";
       # Its CPU cap is aurora-power-budget's, which acts on PPD power-saver.
-      ns-efficient.main.include = "ns-balanced";
+      # On top, system services are capped at E-core capacity (485 of 1024
+      # on T6001): their wakeups land on the E cores, and one that stays on a
+      # P core runs at the matching OPP, so background bursts (nix-daemon,
+      # comin, journald) don't wake a P cluster. tuned restores the old value
+      # when it leaves the profile. The session (user.slice) is not capped.
+      ns-efficient = {
+        main.include = "ns-balanced";
+        sysfs."/sys/fs/cgroup/system.slice/cpu.uclamp.max" = "47.36";
+      };
       ns-performance.main.include = "ns-balanced";
       ns-desktop.main.include = "ns-balanced";
       ns-desktop-efficient.main.include = "ns-desktop";
