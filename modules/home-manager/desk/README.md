@@ -132,7 +132,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `kvm.hub`, `monitors.*.kvm` | The USB hub (vendor, product, port) of the KVM switch the monitors marked `kvm` come through: off in Hyprland while it is gone ([KVM switch](#kvm-switch)); the system side's udev rule. null: nothing of this runs | null | the Genesys `05e3:0610` at `5-1`; the ASUS and the Dell |
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
-| `power.{enable,low,critical,efficientRefresh,sysfsCapacity}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on |
+| `power.{enable,low,critical,efficientRefresh,sysfsCapacity,presets}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)); `presets` the power-profiles profiles the panel offers as presets (default all three). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on, `power-saver` and `balanced` |
 | `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
 | `screenshotKeys` | Super+Ctrl+3, 4, 5 and 6 beside Shift+Print, Print, Super+Print and Super+Shift+Print: screenshot the monitor, a region, edit a region and edit the monitor in Satty, each on its Print key's cheat-sheet row. The Print binds stay on every host | off | on (no Print key on the MacBook or the ALT keyboard) |
@@ -171,8 +171,8 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
   `output`: a connector name or `desc:…`), `internalOutput` (only when set),
   `backlight` (only when set), `weatherConfig` (the weather secret's path, null while
   the panel is off), `power` (`{ low, critical, efficientRefresh }`, and
-  `sysfsCapacity: true` with `power.sysfsCapacity`; only with
-  `power.enable`). Missing or unparsable: every optional panel off, no
+  `sysfsCapacity: true` with `power.sysfsCapacity`, `presets` only when
+  `power.presets` is not all three; only with `power.enable`). Missing or unparsable: every optional panel off, no
   workspace bound. A switch that changes it
   reloads the shell, as one that changes `quickshell/` does. `shell.qml`
   wraps each optional panel's components in a `LazyLoader` with
@@ -1849,8 +1849,11 @@ as long as the shell does on that host; the panel sends it only `profile
   to the limit, with UPower's time to full scaled to the part of the way
   left to the limit; held at the limit; topping up; full). Then `PRESET ON
   BATTERY`: Efficient, Balanced, Performance (the profiles `power-saver`,
-  `balanced`, `performance`, only those the service lists), 1 2 3 or a
-  click. On AC the control is greyed with the chosen one ringed (the
+  `balanced`, `performance`, only those both the service lists and the
+  host's `power.presets` names), 1 2 3 in the order shown, or a click. An
+  active profile the host leaves out shows as the nearest preset shown
+  (Performance as Balanced) and stays as it is until one is picked; picking
+  that preset sets it. On AC the control is greyed with the chosen one ringed (the
   service keeps it for the next unplug, while AC runs its desktop profile)
   and a strip says `On AC: desktop mode. <preset> applies when you unplug.`
   No line under the control says what each preset does: nothing generates
