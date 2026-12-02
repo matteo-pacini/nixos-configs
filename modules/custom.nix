@@ -6,14 +6,12 @@
 {
   flake.modules.nixos.custom.imports = modulesFor "nixos" [
     "fonts"
-    "auto-deploy"
     "desk"
   ];
 
   flake.modules.darwin.custom.imports = modulesFor "darwin" [
     "system-defaults"
     "fonts"
-    "auto-deploy"
     "xcode"
   ];
 

@@ -16,6 +16,7 @@
       "kernel"
       "apcupsd-multi"
       "nix-index"
+      "auto-deploy"
     ];
   };
 
@@ -43,7 +44,6 @@
       ];
 
       custom.autoDeploy = {
-        enable = true;
         confirm = true;
       };
 

@@ -17,6 +17,7 @@
       "homebrew"
       "nix-core"
       "nix-index"
+      "auto-deploy"
     ];
   };
 
@@ -57,7 +58,6 @@
       custom.fonts.enable = true;
 
       custom.autoDeploy = {
-        enable = true;
         confirm = true;
       };
 

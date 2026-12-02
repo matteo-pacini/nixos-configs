@@ -25,6 +25,7 @@
       "locale"
       "bluetooth"
       "nix-index"
+      "auto-deploy"
     ];
   };
 
@@ -100,7 +101,6 @@
       # Polls nothing: comin fetches, builds and holds a commit only after
       # `comin fetch` here, and the desk's fleet panel releases it.
       custom.autoDeploy = {
-        enable = true;
         confirm = true;
         poll = false;
       };

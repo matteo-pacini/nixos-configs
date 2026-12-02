@@ -23,6 +23,7 @@
       "bluetooth"
       "kernel"
       "nix-index"
+      "auto-deploy"
     ];
   };
 
@@ -97,7 +98,6 @@
       custom.fonts.enable = true;
 
       custom.autoDeploy = {
-        enable = true;
         confirm = true;
       };
       # comin's own user service; notifies when a staged deployment needs a reboot.

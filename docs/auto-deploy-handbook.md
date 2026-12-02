@@ -87,12 +87,9 @@ tail -f /var/log/comin.log        # Darwin
 
 ## Enrolling a host
 
-1. Enable the module in `hosts/<Host>/default.nix`:
+1. In `hosts/<Host>/default.nix`, add `"auto-deploy"` to the host's `features` (last, after `nix-index`), and set its options in the host's module:
    ```nix
-   custom.autoDeploy = {
-     enable = true;
-     confirm = true; # hold each commit for comin-deploy / the herdr panel
-   };
+   custom.autoDeploy.confirm = true; # hold each commit for comin-deploy / the herdr panel
    ```
    On Darwin the module sets `services.comin.hostname` to `custom.host.name`, because `networking.hostName` is unset there and comin uses it to pick `darwinConfigurations.<Host>`.
 2. The first activation has to be manual (`nixos-rebuild` / `darwin-rebuild switch`); comin takes over from then on.
@@ -101,7 +98,6 @@ tail -f /var/log/comin.log        # Darwin
 
 | What | Where |
 |---|---|
-| NixOS module (`custom.autoDeploy`) | `modules/nixos/auto-deploy.nix` |
-| Darwin module | `modules/darwin/auto-deploy.nix` |
+| The `auto-deploy` feature, NixOS and Darwin (`custom.autoDeploy`) | `modules/auto-deploy.nix` |
 | `comin-deploy` (confirmed deployments, modes) | `modules/_shared/comin-deploy.nix` |
 | CI gate (`deploy` job) | `.github/workflows/build.yml` |
