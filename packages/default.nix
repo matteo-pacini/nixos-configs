@@ -23,7 +23,6 @@ in
   exiled-exchange-2 = pkgs.callPackage ./exiled-exchange-2.nix { };
   path-of-building-poe2 = pkgs.callPackage ./path-of-building-poe2.nix { };
   reshade-linux = pkgs.callPackage ./reshade-linux { };
-  openmono-nerd = pkgs.callPackage ./openmono-nerd.nix { };
 
   webhook-conversation = pkgs.callPackage ./home-assistant/webhook-conversation.nix { };
   petlibro = pkgs.callPackage ./home-assistant/petlibro.nix { };

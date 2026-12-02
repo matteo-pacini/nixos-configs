@@ -287,12 +287,8 @@ in
           ) { };
         };
 
-        # font_ui in the desktop palette (modules/home-manager/desk/user/desk/theme.json),
-        # and OpenMono Nerd, a terminal font candidate.
-        custom.fonts.extraPackages = [
-          pkgs.fira-sans
-          pkgs.openmono-nerd
-        ];
+        # font_ui in the desktop palette (modules/home-manager/desk/user/desk/theme.json).
+        custom.fonts.extraPackages = [ pkgs.fira-sans ];
 
         # The lock screen's password check
         # (modules/home-manager/desk/user/quickshell/lock.qml): the user's
