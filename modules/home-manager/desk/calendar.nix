@@ -24,7 +24,7 @@ let
   };
 in
 {
-  config = lib.mkIf (cfg.enable && cfg.panels.calendar) {
+  config = lib.mkIf cfg.panels.calendar {
     # Nothing is ever written to the server: `read_only` makes pimsync refuse
     # any write to it, and `one_way` plans none (local edits are reverted
     # instead). `on_empty sync` lets a calendar emptied on the server empty

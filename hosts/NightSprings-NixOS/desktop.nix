@@ -3,11 +3,6 @@
 # and the services its shell uses. The user side is users/matteo/desk.nix.
 { pkgs, ... }:
 {
-  custom.desk = {
-    enable = true;
-    user = "matteo";
-  };
-
   # brightnessctl's udev rule gives the video group write access to every
   # backlight (custom.desk.backlight) and the input group to every LED. It
   # acts when a device is added, at boot; where it has not, brightnessctl

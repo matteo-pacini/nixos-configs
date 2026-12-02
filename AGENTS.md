@@ -76,7 +76,7 @@ nix run nix-darwin -- switch --flake .#<Host>
 All hosts use agenix secrets: Nexus holds the bulk (services, disk keyfiles), and every host except CauldronLake has an attic netrc.
 
 - Definitions: `secrets/secrets.nix`
-- Declared (`age.secrets`): a host's own secrets in its `<Host>-wiring` (`hosts/<Host>/default.nix`); shared ones in features the hosts list, owned by `custom.host.user`: `openrouter` (`modules/openrouter.nix`), `desk-secrets` (`modules/nixos/desk-secrets.nix`, CalDAV and weather)
+- Declared (`age.secrets`): a host's own secrets in its `<Host>-wiring` (`hosts/<Host>/default.nix`); shared ones in features the hosts list, owned by `custom.host.user`: `openrouter` (`modules/openrouter.nix`), `desk` (`modules/nixos/desk.nix`, CalDAV and weather)
 - Encrypted files: `secrets/<host>/*.age`
 - Re-key after changing `secrets.nix`:
   ```bash
@@ -96,7 +96,7 @@ The short version:
 
 ## Hyprland and Quickshell (BrightFalls)
 
-BrightFalls runs a Hyprland session (no GNOME) with a desktop shell written for Quickshell, the desk: `custom.desk.enable` in `modules/home-manager/desk/` (user side) and `modules/nixos/desk.nix` (system side). It has its own instructions in `modules/home-manager/desk/AGENTS.md`. **Read that file before any work on that session or its shell, including work that starts in the live `~/.config/quickshell` or `~/.config/hypr` and touches no file in that directory.**
+BrightFalls runs a Hyprland session (no GNOME) with a desktop shell written for Quickshell, the desk: the `desk` feature, `modules/nixos/desk.nix` (system side, listed in the host's `features`) and `modules/home-manager/desk/` (user side, which the system side gives to the host's main user). It has its own instructions in `modules/home-manager/desk/AGENTS.md`. **Read that file before any work on that session or its shell, including work that starts in the live `~/.config/quickshell` or `~/.config/hypr` and touches no file in that directory.**
 
 The short version:
 - The config files are read-only Home Manager links into `~/.config`; work happens in a checkout and `desk-nest` (the shell in a sealed nested Hyprland, on fixtures), and a deploy puts it live. Nix pins packages and generates the data the shell shows.

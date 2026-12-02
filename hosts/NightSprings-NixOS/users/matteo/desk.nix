@@ -2,8 +2,6 @@
 # monitors, panels and the hardware the system panel reads.
 {
   custom.desk = {
-    enable = true;
-
     # The built-in panel is on only while neither external is (KVM switched
     # away, dock unplugged); its workspaces are then all ten.
     internalOutput = "eDP-1";

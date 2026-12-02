@@ -10,6 +10,7 @@
     features = [
       "overlays"
       "custom"
+      "desk"
       "ssh-mesh"
       "BrightFalls"
       "BrightFalls-wiring"
@@ -17,7 +18,6 @@
       "BrightFalls-disko"
       "agenix"
       "openrouter"
-      "desk-secrets"
       "nix-core"
       "locale"
       "bluetooth"

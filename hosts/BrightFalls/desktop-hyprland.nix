@@ -2,8 +2,6 @@
 # (modules/nixos/desk.nix).
 {
   custom.desk = {
-    enable = true;
-    user = "matteo";
     # The DAC and the microphone whose rules modules/nixos/desk-audio sets.
     audio.output = {
       node = "alsa_output.usb-Schiit_Audio_USB_Modi_Device-00.analog-stereo";

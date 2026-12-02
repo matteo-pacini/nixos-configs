@@ -1,7 +1,6 @@
 # The desk user's look and default apps: dark GTK and Qt, the Dracula
 # cursor, and the handlers in mimeApps.
 {
-  config,
   pkgs,
   lib,
   ...
@@ -26,7 +25,7 @@ let
   allTo = app: types: lib.genAttrs types (_: app);
 in
 {
-  config = lib.mkIf config.custom.desk.enable {
+  config = {
     dconf.settings."org/gnome/desktop/interface".color-scheme = "prefer-dark";
 
     # XCursor only: the package has no hyprcursor files, so hyprcursor stays off.

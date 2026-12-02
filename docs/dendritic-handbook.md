@@ -113,6 +113,9 @@ exactly where a module written there by hand would. To keep that:
   `imports = modulesFor "<class>" [ … ]` (`modules/custom.nix`, and
   `desk-audio` inside `modules/nixos/desk.nix`).
 
+The same name may also be registered by several files: `desk` is
+`modules/nixos/desk.nix` (nixos) and `modules/home-manager/desk/` (homeManager).
+
 Each definition is given `_file` (the top-level file that wrote it), so error
 messages name the right file. A directory's `default.nix` is reported as the
 directory, the way Nix reports a module imported by directory path. Those
@@ -162,12 +165,12 @@ naming both lists if not. A new host therefore needs its mesh entry (or
 
 The order of `features` is module order, so it is part of the drvPath. Each
 host lists `overlays` (after `aurora` on NightSprings-NixOS; InstallerISO
-starts with `installer` and has no overlays), `custom`, `ssh-mesh` (not on
-InstallerISO), its own module
+starts with `installer` and has no overlays), `custom`, `desk` (BrightFalls
+and NightSprings-NixOS), `ssh-mesh` (not on InstallerISO), its own module
 `<Host>`, its `<Host>-wiring` module (its overlay from `overlays/<host>.nix`,
 `home-manager.users` and its own `age.secrets`),
 then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
-`openrouter`, `desk-secrets`, `BrightFalls-disko`, `mac-app-util` and `homebrew`. The relative order of
+`openrouter`, `BrightFalls-disko`, `mac-app-util` and `homebrew`. The relative order of
 those last ones differs between hosts; it is whatever keeps each host's
 drvPath, so keep it unless the gate allows otherwise.
 
@@ -220,6 +223,7 @@ the host's files rather than in a shared feature because the desk's
 | `modules/auto-deploy.nix` | `auto-deploy` for nixos and darwin: comin pull deployments of the `deploy` branch (`custom.autoDeploy.*`, docs/auto-deploy-handbook.md) |
 | `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
 | `modules/ssh-mesh.nix` | `ssh-mesh` for nixos, darwin and homeManager: the SSH mesh (`lib/ssh-mesh.nix`, `docs/ssh-mesh-handbook.md`) as the host `custom.host.name`. The system halves add the homeManager half to `home-manager.users.<custom.host.user>` only |
+| `modules/nixos/desk.nix`, `modules/home-manager/desk/` | `desk` for nixos and homeManager: the Hyprland session and its Quickshell shell (`modules/home-manager/desk/README.md`), with `desk-audio` and the CalDAV and weather secrets. The nixos half adds the homeManager half to `home-manager.users.<custom.host.user>` only, and writes its `locked.json` files there |
 | `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module and the homeManager `custom` bundle in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
 | `modules/darwin/mac-app-util.nix`, `modules/darwin/homebrew.nix` | the two Mac-only features; `homebrew` sets `nix-homebrew.user` to `custom.host.user` |
 | `modules/outputs.nix` | `flake.checks`, `flake.apps`, `flake.formatter` |
@@ -265,8 +269,9 @@ which the gate decides on (§5).
 3. Run the gate (§10) and the host's eval or build.
 
 A feature that writes into another feature's options (herdr writes
-`custom.claude-code.extraSettings`; desk writes `custom.fonts.extraPackages`)
-only evaluates where the target is also imported.
+`custom.claude-code.extraSettings`; desk writes `custom.fonts.extraPackages`
+and, for its user, `custom.herdr.workbench.claudeLimitsFile.enable`) only
+evaluates where the target is also imported.
 
 ## 9. How to add a host
 

@@ -22,7 +22,8 @@ screen.
 
 - **Nix** (`modules/nixos/desk.nix` for the system, with BrightFalls'
   hardware settings in `hosts/BrightFalls/desktop-hyprland.nix`;
-  `default.nix` here for the user; both behind `custom.desk.enable`) pins the packages, declares services,
+  `default.nix` here for the user; both the `desk` feature, which a host lists and
+  whose system side gives the user side to the host's main user) pins the packages, declares services,
   secrets, PAM, and generates read-only data the shell shows. The
   wallpapers (`assets/wallpapers/` at the repo root) come from Nix too.
 - **Per-host values** (monitors, workspaces, wallpapers, which optional
@@ -545,7 +546,7 @@ not.
 
 | Path | What |
 |------|------|
-| `../../nixos/desk.nix` | System side, the NixOS `custom.desk.enable`: Hyprland with UWSM and the hidden plain entry, greetd and tuigreet, gnome-keyring and gcr-ssh-agent, gvfs, udisks2, upower, sushi, the portal config, the apps and thumbnailers, `desk-lock` PAM service, Fira Sans and Adwaita fonts, and every generated `locked.json` |
+| `../../nixos/desk.nix` | System side of the `desk` feature, which adds this directory's `default.nix` to the host's main user: Hyprland with UWSM and the hidden plain entry, greetd and tuigreet, gnome-keyring and gcr-ssh-agent, gvfs, udisks2, upower, sushi, the portal config, the apps and thumbnailers, `desk-lock` PAM service, Fira Sans and Adwaita fonts, the CalDAV and weather secrets, and every generated `locked.json` |
 | `../../../hosts/BrightFalls/desktop-hyprland.nix` | BrightFalls' hardware for the session: udev GPU links, logind keys; enables the system side and sets its `user` and audio devices |
 | `../../../hosts/BrightFalls/users/matteo/desk.nix` | BrightFalls' `custom.desk` values: monitors, panels, gaming, power key, rescue binds, DRM devices, the office secret |
 | `default.nix` | User side, the Home Manager `custom.desk` options (README, "Per-host data") and what they generate (`~/.local/share/desk/host.json` and `hypr/host.lua`, the hyprpaper config, `uwsm/env-hyprland`): the two layers, the shell's reload after a switch (`deskReloadShell`), the `desk-unlock` and `desk-nest` packages, the commands binds and panels run, the `quickshell` and `hyprpaper` user services (the wallpaper's config), the Tailscale panel's mesh-host file (`~/.local/share/desk/tailscale/hosts.json`, from `lib/ssh-mesh.nix` and `lib/host-kinds.nix`), imports `calendar.nix` and `desktop.nix` |

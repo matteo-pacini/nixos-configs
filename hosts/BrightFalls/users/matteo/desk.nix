@@ -3,8 +3,6 @@
 # has.
 {
   custom.desk = {
-    enable = true;
-
     # Connector names are the kernel's (/sys/class/drm). Five workspaces per
     # display; while a monitor is off (game mode turns DP-2 off) its
     # workspaces move to, and are created on, the remaining one, and when it

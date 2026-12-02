@@ -123,7 +123,9 @@ hosts](#tailscale-status-and-mesh-hosts)), and the per-host `host.json` and
 `user/` and `defaults/` are the same on every host. What differs comes from
 the host's `custom.desk` options (Home Manager, `default.nix`; the system
 side's in `modules/nixos/desk.nix`) through two generated read-only files, so
-the trees stay one link each and no Lua or QML tests a host name:
+the trees stay one link each and no Lua or QML tests a host name. A host has
+the desk by listing the `desk` feature; its user is the host's main user
+(`custom.host.user`), who gets the Home Manager side:
 
 | Option | What it sets | BrightFalls | NightSprings-NixOS |
 |--------|--------------|-------------|--------------------|
@@ -144,14 +146,14 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
 | `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default | the default |
 | `system.*` | The hardware the System panel reads and draws ([System panel](#system-panel), "Per-host description") | the UM890 Pro and DEG1: k10temp, an amdgpu card and APU, two memory modules, the NVMe, `/`, `/home`, `/mnt/games` | the MacBook Pro 16: SMC sensors by label, three CPU clusters, the Apple GPU, unified memory, the NVMe, `/`, `/home`, two fans, system power, AC, the lid |
-| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue | `matteo`; the Modi, the Blue |
+| NixOS `audio.output`, `audio.input` | The DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | the Modi, the Blue | the Modi, the Blue |
 | NixOS `audio.dock.enable`, `audio.dock.surround` | The dock's Modi 2 and Blue microphone rules, and the two HRIR surround sinks on the Modi (`modules/nixos/desk-audio/`, [Audio panel](#audio-panel)) | both | `enable` only |
 
 BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 `hosts/BrightFalls/desktop-hyprland.nix` (`audio.dock` in
 `hosts/BrightFalls/audio/default.nix`), NightSprings-NixOS in
-`hosts/NightSprings-NixOS/users/matteo/desk.nix`,
-`hosts/NightSprings-NixOS/desktop.nix` and `hosts/NightSprings-NixOS/audio.nix`.
+`hosts/NightSprings-NixOS/users/matteo/desk.nix` and
+`hosts/NightSprings-NixOS/audio.nix`.
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
@@ -2151,8 +2153,8 @@ CalDAV server ──pimsync, one way──▶ ~/.local/share/calendars/       (v
 Three agenix files, encrypted to the BrightFalls and NightSprings-NixOS host keys
 (`secrets/secrets.nix`) and decrypted at activation to
 `/run/agenix/shared/caldav-{url,user,password}`, owner `matteo`, mode
-0400 (`age.secrets` in `modules/nixos/desk-secrets.nix`, the `desk-secrets`
-feature those hosts list):
+0400 (`age.secrets` in `modules/nixos/desk.nix`, the `desk` feature those
+hosts list):
 
 | File | Holds |
 |------|-------|

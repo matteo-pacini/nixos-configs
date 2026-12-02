@@ -356,7 +356,6 @@
       ];
 
       options.custom.desk = {
-        enable = lib.mkEnableOption "the desk: the Hyprland session's config and its Quickshell desktop shell";
 
         monitors = lib.mkOption {
           type = lib.types.listOf monitorType;
@@ -656,7 +655,7 @@
         };
       };
 
-      config = lib.mkIf cfg.enable {
+      config = {
         assertions = [
           {
             assertion = cfg.fleet.repo != null;

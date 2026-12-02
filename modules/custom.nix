@@ -6,7 +6,6 @@
 {
   flake.modules.nixos.custom.imports = modulesFor "nixos" [
     "fonts"
-    "desk"
   ];
 
   flake.modules.darwin.custom.imports = modulesFor "darwin" [
@@ -16,6 +15,5 @@
   flake.modules.homeManager.custom.imports = modulesFor "homeManager" [
     "ssh"
     "herdr"
-    "desk"
   ];
 }
