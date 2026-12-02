@@ -97,7 +97,9 @@ in
         };
       }
 
-      (lib.mkIf config.custom.codex.enable {
+      # Only the codex feature sets programs.codex.enable, so this is true exactly
+      # for the users that list it.
+      (lib.mkIf config.programs.codex.enable {
         home.packages = [ codexLabels ];
 
         # hooks.json is Codex's own runtime file (it records trust beside it in

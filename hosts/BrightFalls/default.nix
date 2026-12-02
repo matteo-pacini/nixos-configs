@@ -142,6 +142,7 @@
         "mpv"
         "starship"
         "ghostty"
+        "codex"
         "phone-scrcpy"
         "hex"
         "release-check"

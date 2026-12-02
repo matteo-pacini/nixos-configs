@@ -90,6 +90,7 @@
         "mpv"
         "starship"
         "ghostty"
+        "codex"
         "hex"
         "release-check"
       ]

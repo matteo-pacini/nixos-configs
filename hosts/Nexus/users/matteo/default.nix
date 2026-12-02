@@ -9,7 +9,6 @@
   home.homeDirectory = "/home/matteo";
 
   custom.claude-code.enable = true;
-  custom.codex.enable = true;
   custom.opencode.enable = true;
   custom.herdr.enable = true;
 
