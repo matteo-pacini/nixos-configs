@@ -550,8 +550,8 @@ not.
 | Path | What |
 |------|------|
 | `../../nixos/desk.nix` | System side, the NixOS `custom.desk.enable`: Hyprland with UWSM and the hidden plain entry, greetd (in `../../nixos/desk-greeter/`), gnome-keyring and gcr-ssh-agent, gvfs, udisks2, upower, sushi, the portal config, the apps and thumbnailers, `desk-lock` PAM service, Fira Sans and Adwaita fonts, and every generated `locked.json` |
-| `../../../hosts/BrightFalls/desktop-hyprland.nix` | BrightFalls' hardware for the session: udev GPU links, logind keys; enables the system side and sets its `user` and audio devices |
-| `../../../hosts/BrightFalls/users/matteo/desk.nix` | BrightFalls' `custom.desk` values: monitors, panels, gaming, power key, rescue binds, DRM devices, the office secret |
+| `../../../hosts/BrightFalls/desktop-hyprland.nix` | BrightFalls' hardware for the session: udev GPU links, logind keys; enables the system side, whose `user` and audio devices are the defaults |
+| `../../../hosts/BrightFalls/users/matteo/desk.nix` | BrightFalls' `custom.desk` values: monitors (the ASUS and the Dell from `lib/desk-monitors.nix`), panels, gaming, power key, rescue binds, DRM devices, the office secret |
 | `default.nix` | User side, the Home Manager `custom.desk` options (README, "Per-host data") and what they generate (`~/.local/share/desk/host.json` and `hypr/host.lua`, the hyprpaper config, `uwsm/env-hyprland`): the two layers, the shell's reload after a switch (`deskReloadShell`), the `desk-unlock` and `desk-nest` packages, the commands binds and panels run, the `quickshell` and `hyprpaper` user services (the wallpaper's config), the Tailscale panel's mesh-host file (`~/.local/share/desk/tailscale/hosts.json`, from `lib/ssh-mesh.nix` and `lib/host-kinds.nix`), imports `calendar.nix` and `desktop.nix` |
 | `calendar.nix` | `pimsync.conf`, `source.json`, `calendar-sync.service` and `.timer` |
 | `desktop.nix` | The desk user's dark dconf colour scheme, Dracula cursor, GTK and Qt themes and `mimeApps` defaults |
@@ -574,9 +574,9 @@ not.
 | `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/users/matteo/gaming.nix`) |
 | `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, given to monitors by BrightFalls' `custom.desk.monitors` and matched by description (README, "Wallpaper") |
 | `user/desk/theme.json` | The palette |
-| `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel") |
+| `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the default `audio.output`/`audio.input`, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel") |
 | `../../../hosts/BrightFalls/audio/` | BrightFalls' PipeWire settings the audio panel reports (rates, quantum, resampler), its GPU audio turned off, Bluetooth codecs |
-| `../../../hosts/NightSprings-NixOS/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and its `audio.output`/`audio.input` |
+| `../../../hosts/NightSprings-NixOS/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and `audio.dock.enable`, which sets its `audio.output`/`audio.input` |
 
 **Hyprland** (`user/hypr/`): `hyprland.lua` (entry, requires the rest, then
 `rescue.lua`), `monitors.lua` (the host's outputs and workspace rules from `host.lua`, else a catch-all), `internal.lua` (the built-in panel on only while no other monitor is and the lid is open: `hl.on` monitor events, for a host with `internalOutput`; the lid from logind at load and the switch binds, with `lidSwitch`; the lock on a lid closed on battery, with `lidLock`), `lock.lua` (the lock screen's command, for Super+L and the lid), `kvm.lua` (monitors behind a KVM switch off while its hub is gone: `desk_kvm` for `desk-kvm`, the state file read at load, for a host with `kvm.hub`), `input.lua` (keyboard, focus, touchpad scroll direction with `naturalScroll`),

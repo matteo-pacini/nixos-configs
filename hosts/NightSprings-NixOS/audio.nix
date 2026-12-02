@@ -10,18 +10,7 @@
 #            internal mic (effect_output.j316-mic, 2005).
 # The headphone jack (1009) counts only while something is plugged in.
 {
-  custom.desk.audio = {
-    dock.enable = true;
-    # The Audio panel's "Set in Nix" rows; the node names are BrightFalls'.
-    output = {
-      node = "alsa_output.usb-Schiit_Audio_USB_Modi_Device-00.analog-stereo";
-      label = "Modi";
-    };
-    input = {
-      node = "alsa_input.usb-Generic_Blue_Microphones-00.analog-stereo";
-      label = "Blue Microphones";
-    };
-  };
+  custom.desk.audio.dock.enable = true;
 
   # module-x11-bell crashes PipeWire when Xwayland exits at session end
   # (https://gitlab.freedesktop.org/pipewire/pipewire/-/issues/2834). Only

@@ -1,19 +1,7 @@
 # BrightFalls' hardware settings for the desk's Hyprland session
 # (modules/nixos/desk.nix).
 {
-  custom.desk = {
-    enable = true;
-    user = "matteo";
-    # The DAC and the microphone whose rules modules/nixos/desk-audio sets.
-    audio.output = {
-      node = "alsa_output.usb-Schiit_Audio_USB_Modi_Device-00.analog-stereo";
-      label = "Modi";
-    };
-    audio.input = {
-      node = "alsa_input.usb-Generic_Blue_Microphones-00.analog-stereo";
-      label = "Blue Microphones";
-    };
-  };
+  custom.desk.enable = true;
 
   # Stable card-node names for AQ_DRM_DEVICES, which is colon-separated and so
   # cannot take /dev/dri/by-path names. Card numbers are not stable across boots.

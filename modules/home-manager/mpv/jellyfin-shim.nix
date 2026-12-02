@@ -159,7 +159,11 @@ in
     systemd.user.services.jellyfin-mpv-shim = lib.mkIf (!isDarwin && shimCfg.autoStart) {
       Unit = {
         Description = "Jellyfin MPV Shim";
-        After = [ "graphical-session.target" ];
+        # The shim closes to the tray only when a tray host is up: the desk's
+        # Quickshell bar.
+        After = lib.optional config.custom.desk.enable "quickshell.service" ++ [
+          "graphical-session.target"
+        ];
         PartOf = [ "graphical-session.target" ];
       };
       Service = {

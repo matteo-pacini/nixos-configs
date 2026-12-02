@@ -1,9 +1,10 @@
 # NightSprings-NixOS' part of the desk (modules/home-manager/desk): its
 # monitors, panels and the hardware the system panel reads.
+let
+  inherit (import ../../../../lib/desk-monitors.nix) asus dell;
+in
 {
   custom.desk = {
-    enable = true;
-
     # The built-in panel is on only while neither external is (KVM switched
     # away, dock unplugged); its workspaces are then all ten.
     internalOutput = "eDP-1";
@@ -32,38 +33,20 @@
         extra.cm = "srgb";
         wallpaper = ../../../../assets/wallpapers/left.png;
       }
-      {
-        output = "desc:ASUSTek COMPUTER INC ROG PG278QR #ASO0f7HLJ+Pd";
-        mode = "2560x1440@144";
-        position = "0x0";
-        scale = 1;
-        workspaces = [
-          1
-          2
-          3
-          4
-          5
-        ];
-        description = "ASUSTek COMPUTER INC ROG PG278QR #ASO0f7HLJ+Pd";
-        kvm = true;
-        wallpaper = ../../../../assets/wallpapers/left.png;
-      }
-      {
-        output = "desc:Dell Inc. DELL U2719D 7CGY223";
-        mode = "2560x1440@60";
-        position = "2560x0";
-        scale = 1;
-        workspaces = [
-          6
-          7
-          8
-          9
-          10
-        ];
-        description = "Dell Inc. DELL U2719D 7CGY223";
-        kvm = true;
-        wallpaper = ../../../../assets/wallpapers/right.png;
-      }
+      (
+        asus
+        // {
+          output = "desc:${asus.description}";
+          kvm = true;
+        }
+      )
+      (
+        dell
+        // {
+          output = "desc:${dell.description}";
+          kvm = true;
+        }
+      )
       {
         output = "";
         mode = "preferred";

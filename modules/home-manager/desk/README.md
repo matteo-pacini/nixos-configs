@@ -146,7 +146,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
 | `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default | the default |
 | `system.*` | The hardware the System panel reads and draws ([System panel](#system-panel), "Per-host description") | the UM890 Pro and DEG1: k10temp, an amdgpu card and APU, two memory modules, the NVMe, `/`, `/home`, `/mnt/games` | the MacBook Pro 16: SMC sensors by label, three CPU clusters, the Apple GPU, unified memory, the NVMe, `/`, `/home`, two fans, system power, AC, the lid |
-| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue | `matteo`; the Modi, the Blue |
+| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files, and the Home Manager `custom.desk.enable`, on by default with the NixOS one); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | the defaults: `custom.host.user`; the Modi, the Blue (`audio.dock.enable`) | the defaults |
 | NixOS `audio.dock.enable`, `audio.dock.surround` | The dock's Modi 2 and Blue microphone rules, and the two HRIR surround sinks on the Modi (`modules/nixos/desk-audio/`, [Audio panel](#audio-panel)) | both | `enable` only |
 
 BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
@@ -154,6 +154,11 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 `hosts/BrightFalls/audio/default.nix`), NightSprings-NixOS in
 `hosts/NightSprings-NixOS/users/matteo/desk.nix`,
 `hosts/NightSprings-NixOS/desktop.nix` and `hosts/NightSprings-NixOS/audio.nix`.
+The ASUS's and the Dell's fields that do not depend on the host (mode,
+position, scale, workspaces, description, wallpaper) are in
+`lib/desk-monitors.nix`; each host adds `output` and, on NightSprings-NixOS,
+`kvm`. With `audio.dock.enable`, `audio.output` and `audio.input` default to
+the dock's Modi and Blue (`modules/nixos/desk-audio/`).
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
