@@ -5,7 +5,7 @@ Usage: test-desk-fleet.py <desk-fleet> <desk-fleet.py> <fixtures dir> <work dir>
 
 fixtures/*.probe are real probes cut down to the fields the model reads
 (brightfalls.probe in the current PROBE format; nexus and nightsprings from
-an older probe without kernels or profile time). Every other case is built
+an older probe without kernels, profile time or the poll timer). Every other case is built
 below. The fakes log every call to $FAKE/log; refused commands must add
 nothing to it.
 """
@@ -94,12 +94,12 @@ def status(deps=(), gens=(), builder=None, held="", deployment=None, deploying=F
     }
 
 
-def probe_text(st, current, booted=None, bk=K1, ck=K1, profile_ago=600, mode="manual", efi=()):
+def probe_text(st, current, booted=None, bk=K1, ck=K1, profile_ago=600, mode="manual", efi=(), poll=()):
     profile = "" if profile_ago is None else str(int((NOW - timedelta(minutes=profile_ago)).timestamp()))
     return "\n".join([
         "@@booted", booted or current or "", "@@current", current or "", "@@bkernel", bk or "",
         "@@ckernel", ck or "", "@@profile", profile, "@@efi", *efi, "@@mode", mode or "",
-        "@@status", json.dumps(st) if st is not None else "", "", "@@end", ""])
+        "@@poll", *poll, "@@status", json.dumps(st) if st is not None else "", "", "@@end", ""])
 
 
 LINUX = {"label": "Nexus", "alias": "nexus", "darwin": False, "device": "server", "local": False}
@@ -213,6 +213,20 @@ def model_tests():
     expect("behind, not fetched", r, "behind", keys=["mode", "reboot", "ssh"],
            has=[("comin", "has not fetched 2222222 yet · last fetch 1m ago")])
     check("behind why fetched", r["behind_why"] == "not-fetched", r["behind_why"])
+
+    # pollWhile's timer: stopped reads as not polling; running or absent keeps the wording.
+    gated = ["LoadState=loaded", "ActiveState=inactive"]
+    r = row(probe_text(status(base, gens=[g_a], builder=g_a, main=C1), A, profile_ago=6000, poll=gated))
+    expect("behind, poll gated off", r, "behind", keys=["mode", "reboot", "ssh"],
+           has=[("comin", "not polling on battery · last fetch 1m ago")])
+    for name, poll in (("timer active", ["LoadState=loaded", "ActiveState=active"]),
+                       ("no timer", ["LoadState=not-found", "ActiveState=inactive"])):
+        r = row(probe_text(status(base, gens=[g_a], builder=g_a, main=C1), A, profile_ago=6000, poll=poll))
+        expect(f"behind, {name}", r, "behind", keys=["mode", "reboot", "ssh"],
+               has=[("comin", "has not fetched 2222222 yet · last fetch 1m ago")])
+    r = row(probe_text(status(base, gens=[g_a], builder=g_a, main=C1), A, profile_ago=6000, poll=gated),
+            github={**GH, "deploy": C1})
+    expect("up to date, poll gated off", r, "up-to-date", keys=["mode", "reboot", "ssh"], lacks=["comin"])
 
     r = row(probe_text(status(base, gens=[g_a, g_b], builder=g_b, main=C2), A, profile_ago=6000))
     expect("behind, different system", r, "behind", keys=["diff", "mode", "reboot", "ssh"],
@@ -399,7 +413,10 @@ if [ "$1" = -n ] && [ -e "$FAKE/$host.password" ]; then echo "sudo: a password i
 echo "$host sudo $*" >>"$FAKE/log"
 ''')
     write_exe(os.path.join(bindir, "ghostty"), 'echo "ghostty $*" >>"$FAKE/log"\n')
-    write_exe(os.path.join(bindir, "systemctl"), 'echo "${FAKE_HOST:-local} systemctl $*" >>"$FAKE/log"\n')
+    write_exe(os.path.join(bindir, "systemctl"), r'''
+if [ "$1" = show ]; then printf 'LoadState=not-found\nActiveState=inactive\n'; exit 0; fi
+echo "${FAKE_HOST:-local} systemctl $*" >>"$FAKE/log"
+''')
     gh = os.path.join(bindir, "fake-gh")
     write_exe(gh, r'''
 echo "gh $*" >>"$FAKE/gh.log"
