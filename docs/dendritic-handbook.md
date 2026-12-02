@@ -171,6 +171,13 @@ then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
 those last ones differs between hosts; it is whatever keeps each host's
 drvPath, so keep it unless the gate allows otherwise.
 
+Last come the OS-level features that have no `enable` option and are not in
+the `custom` bundle, in this order: `nix-core` (every host). A list option
+merges the definitions of deeper modules first, and within one depth those
+of later modules first, so the end of `features` is the depth-1 position
+whose definitions merge where the bundle's members (depth 2) merge, right
+before every other feature's.
+
 ## 6. `custom.host`
 
 `lib/host.nix` declares `custom.host = { name; class; system; user; }`, a
@@ -205,6 +212,7 @@ the host's files rather than in a shared feature because the desk's
 | `modules/home-manager/*.nix` and its directories | `flake.modules.homeManager.<name>`; `bundles.nix` registers the per-user bundles (§11) |
 | `modules/custom.nix` | the `custom` bundle of each class: every `custom.*` option module, in a fixed order |
 | `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
+| `modules/nix-core.nix` | `nix-core` for nixos and darwin: Nix settings, garbage collection, the attic cache and the remote builders (`custom.nix-core.*`) |
 | `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
 | `modules/ssh-mesh.nix` | `ssh-mesh` for nixos, darwin and homeManager: the SSH mesh (`lib/ssh-mesh.nix`, `docs/ssh-mesh-handbook.md`) as the host `custom.host.name`. The system halves add the homeManager half to `home-manager.users.<custom.host.user>` only |
 | `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module and the homeManager `custom` bundle in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
@@ -217,9 +225,9 @@ are CI attribute paths (`.github/workflows/pr-build.yml`); keep them.
 The `custom.*` option modules have `enable` options, and every host enables
 what it uses in its own module: listing `custom` imports them all, gated. A feature can
 leave the bundle and become a name hosts list on their own (dropping its
-`enable` option), or, for a Home Manager feature, a name users list (§11);
-the bundle's order is then no longer that feature's order, which the gate
-decides on.
+`enable` option), as `nix-core` has, or, for a Home Manager feature, a name
+users list (§11); the bundle's order is then no longer that feature's order,
+which the gate decides on (§5).
 
 ## 8. How to add a feature
 

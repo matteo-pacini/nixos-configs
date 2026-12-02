@@ -21,6 +21,7 @@
       "agenix"
       "openrouter"
       "desk-secrets"
+      "nix-core"
     ];
   };
 
@@ -57,7 +58,6 @@
       custom.nix-index.enable = true;
 
       custom.nix-core = {
-        enable = true;
         nexusBuilder = {
           enable = true;
           sshKey = "/home/matteo/.ssh/mesh";

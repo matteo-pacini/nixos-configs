@@ -5,7 +5,6 @@
 { modulesFor, ... }:
 {
   flake.modules.nixos.custom.imports = modulesFor "nixos" [
-    "nix-core"
     "locale"
     "bluetooth"
     "fonts"
@@ -17,7 +16,6 @@
   ];
 
   flake.modules.darwin.custom.imports = modulesFor "darwin" [
-    "nix-core"
     "system-defaults"
     "fonts"
     "nix-index"

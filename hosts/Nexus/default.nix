@@ -11,6 +11,7 @@
       "home-manager"
       "agenix"
       "openrouter"
+      "nix-core"
     ];
   };
 
@@ -46,7 +47,6 @@
       };
 
       custom.nix-core = {
-        enable = true;
         nightspringsBuilder = {
           enable = true;
           sshKey = "/home/matteo/.ssh/mesh";

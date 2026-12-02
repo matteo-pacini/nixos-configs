@@ -10,6 +10,7 @@
       "CauldronLake-wiring"
       "agenix"
       "home-manager"
+      "nix-core"
     ];
   };
 
@@ -38,7 +39,6 @@
       custom.nix-index.enable = true;
 
       custom.nix-core = {
-        enable = true;
         trustedUsers = [
           "debora"
           "root"

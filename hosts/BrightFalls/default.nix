@@ -18,6 +18,7 @@
       "agenix"
       "openrouter"
       "desk-secrets"
+      "nix-core"
     ];
   };
 
@@ -45,7 +46,6 @@
       custom.kernel.enable = true;
 
       custom.nix-core = {
-        enable = true;
         # Offload per command: nom build --builders @/etc/nix/machines -j0 ...
         nexusBuilder = {
           enable = true;

@@ -20,6 +20,7 @@
       "installer"
       "custom"
       "InstallerISO"
+      "nix-core"
     ];
   };
 
@@ -30,7 +31,6 @@
     in
     {
       custom.nix-core = {
-        enable = true;
         trustedUsers = [
           "root"
           "nixos"

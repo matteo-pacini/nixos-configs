@@ -68,7 +68,7 @@ custom.nix-core.atticCache = {
 ```
 
 This lands three settings in the **system** `nix.conf`
-(`modules/nixos/nix-core.nix` / `modules/darwin/nix-core.nix`):
+(`modules/nix-core.nix`):
 
 - `extra-substituters = https://cache.matteopacini.me/main`
 - `extra-trusted-public-keys = main:...`
@@ -309,7 +309,7 @@ nix run nixpkgs#attic-client -- cache configure main --regenerate-keypair
 
 Blast radius: every previously-pushed path becomes untrusted, and the
 new public key must be rolled out to `extra-trusted-public-keys` in
-`modules/{nixos,darwin}/nix-core.nix` and to this handbook. Avoid
+`modules/nix-core.nix` and to this handbook. Avoid
 unless the key is compromised.
 
 ## Cleaning Up Legacy Client State
