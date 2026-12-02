@@ -1,9 +1,9 @@
+{ inputs, ... }:
 {
   flake.modules.nixos.nix-index =
     {
       config,
       lib,
-      inputs,
       ...
     }:
     {
@@ -25,7 +25,6 @@
     {
       config,
       lib,
-      inputs,
       ...
     }:
     {

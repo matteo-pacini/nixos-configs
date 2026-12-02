@@ -1,12 +1,12 @@
 # comin pull deployments of the CI-gated `deploy` branch
 # (docs/auto-deploy-handbook.md).
+{ inputs, ... }:
 {
   flake.modules.nixos.auto-deploy =
     {
       config,
       lib,
       pkgs,
-      inputs,
       ...
     }:
     let
@@ -82,7 +82,6 @@
       config,
       lib,
       pkgs,
-      inputs,
       ...
     }:
     let

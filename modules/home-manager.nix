@@ -14,7 +14,6 @@ let
   wiring = sharedModules: {
     home-manager.useGlobalPkgs = true;
     home-manager.useUserPackages = true;
-    home-manager.extraSpecialArgs = { inherit inputs; };
     home-manager.sharedModules = sharedModules;
   };
   nixos = wiring [ inputs.nvf.homeModules.default ];

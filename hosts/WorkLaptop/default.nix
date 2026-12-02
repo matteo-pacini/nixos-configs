@@ -25,7 +25,6 @@
   flake.modules.darwin.WorkLaptop =
     {
       pkgs,
-      inputs,
       flake,
       config,
       ...

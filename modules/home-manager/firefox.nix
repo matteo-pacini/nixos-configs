@@ -1,10 +1,10 @@
+{ inputs, ... }:
 {
   flake.modules.homeManager.firefox =
     {
       config,
       lib,
       pkgs,
-      inputs,
       ...
     }:
     let

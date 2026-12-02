@@ -1,10 +1,10 @@
+{ inputs, ... }:
 {
   flake.modules.nixos.nix-core =
     {
       config,
       lib,
       pkgs,
-      inputs,
       ...
     }:
     let
@@ -203,7 +203,6 @@
       config,
       lib,
       pkgs,
-      inputs,
       ...
     }:
     let

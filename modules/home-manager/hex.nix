@@ -1,10 +1,10 @@
+{ inputs, ... }:
 {
   flake.modules.homeManager.hex =
     {
       config,
       lib,
       pkgs,
-      inputs,
       ...
     }:
     let

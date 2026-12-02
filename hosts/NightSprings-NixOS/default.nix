@@ -32,7 +32,6 @@
   flake.modules.nixos.NightSprings-NixOS =
     {
       config,
-      inputs,
       lib,
       pkgs,
       ...

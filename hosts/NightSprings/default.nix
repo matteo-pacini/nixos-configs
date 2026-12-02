@@ -24,7 +24,6 @@
   flake.modules.darwin.NightSprings =
     {
       pkgs,
-      inputs,
       flake,
       config,
       ...

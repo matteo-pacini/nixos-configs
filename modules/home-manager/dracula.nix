@@ -1,10 +1,10 @@
+{ inputs, ... }:
 {
   flake.modules.homeManager.dracula =
     {
       config,
       lib,
       pkgs,
-      inputs,
       ...
     }:
     let

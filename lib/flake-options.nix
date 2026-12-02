@@ -147,10 +147,7 @@ let
     h:
     h.builder {
       inherit (h) system;
-      specialArgs = {
-        inherit inputs;
-      }
-      // lib.optionalAttrs (h.class == "darwin") { flake = self; };
+      specialArgs = lib.optionalAttrs (h.class == "darwin") { flake = self; };
       modules = modulesFor h.class h.features ++ identity h;
     };
 

@@ -69,14 +69,13 @@ A top-level module is a function of (or attrset without) these arguments:
 | `lib` | nixpkgs' `lib` |
 | `modulesFor` | `class: names: [ module ]`, the modules registered under those names, spliced flat (§3) |
 
-Lower-level modules get, as `specialArgs`, `inputs` (and `flake = self` on
-nix-darwin, for `system.configurationRevision`); Home Manager users get
-`inputs` through `extraSpecialArgs`. They do not get the host entry: they
-read `config.custom.host` (§6).
+Lower-level modules get no `inputs` argument; nix-darwin ones get `flake =
+self` as a `specialArgs`, for `system.configurationRevision`. They do not get
+the host entry: they read `config.custom.host` (§6).
 
-A lower-level module written inline inside a top-level file can use the
+A lower-level module written inline inside a top-level file uses the
 top-level arguments by closure, e.g. `modulesFor` in `modules/nixos/desk.nix`,
-or `inputs` instead of the `inputs` specialArg. Its own function arguments
+or `inputs` in `modules/nix-core.nix`. Its own function arguments
 (`config`, `lib`, `pkgs`, …) shadow the top-level ones of the same name.
 
 ## 3. `flake.modules.<class>.<name>` and the depth rule

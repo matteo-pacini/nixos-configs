@@ -24,7 +24,7 @@
   };
 
   flake.modules.nixos.InstallerISO =
-    { inputs, ... }:
+    _:
     let
       netrcSrc = builtins.getEnv "ATTIC_NETRC_FILE";
     in

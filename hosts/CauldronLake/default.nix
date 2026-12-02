@@ -22,7 +22,6 @@
   flake.modules.nixos.CauldronLake =
     {
       config,
-      inputs,
       ...
     }:
     {
