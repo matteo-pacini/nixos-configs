@@ -45,6 +45,9 @@ in
             }
           ];
           deployConfirmer.mode = if cfg.confirm then "manual" else "without";
+          # nix-darwin leaves networking.hostName unset; comin needs the
+          # darwinConfigurations name.
+          hostname = config.custom.host.name;
         };
 
         # comin runs `activate` in comin's own process group, and activation unloads

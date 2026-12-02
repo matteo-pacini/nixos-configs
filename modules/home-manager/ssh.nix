@@ -1,5 +1,6 @@
 {
   config,
+  osConfig,
   lib,
   pkgs,
   ...
@@ -7,7 +8,11 @@
 let
   cfg = config.custom.ssh;
   mesh = import ../../lib/ssh-mesh.nix;
-  lanOnly = mesh.hosts.${cfg.mesh.host}.lanOnly or false;
+  meshHost = config.custom.host.name;
+  # The system's custom.sshMesh, for its main user only.
+  meshEnable =
+    (osConfig.custom.sshMesh.enable or false) && config.home.username == config.custom.host.user;
+  lanOnly = mesh.hosts.${meshHost}.lanOnly or false;
   # Tailscale first, LAN fallback. The Match block is ordered before the Host
   # block and ssh keeps the first HostName it sees, so the Tailscale name wins
   # whenever its sshd port answers within 2 s; otherwise the LAN name applies.
@@ -45,13 +50,6 @@ in
       type = lib.types.lines;
       default = "";
       description = "Extra SSH config lines";
-    };
-    mesh = {
-      enable = lib.mkEnableOption "SSH mesh host blocks and daily certificate renewal";
-      host = lib.mkOption {
-        type = lib.types.enum (lib.attrNames mesh.hosts);
-        description = "This host's name in lib/ssh-mesh.nix; selects which destinations get host blocks.";
-      };
     };
     brightfalls.initrd = lib.mkEnableOption "BrightFalls initrd (LUKS unlock) SSH blocks, using ~/.ssh/brightfalls";
     github = {
@@ -93,11 +91,11 @@ in
       (lib.mkIf (cfg.extraConfig != "") {
         programs.ssh.extraConfig = cfg.extraConfig;
       })
-      (lib.mkIf cfg.mesh.enable {
+      (lib.mkIf meshEnable {
         programs.ssh.settings = lib.mkMerge (
           map (
             dest: meshHostBlocks mesh.hosts.${dest}.principal mesh.hosts.${dest} mesh.hosts.${dest}.user
-          ) mesh.allow.${cfg.mesh.host}
+          ) mesh.allow.${meshHost}
           ++ [ (meshHostBlocks "mesh-ca" mesh.hosts.${mesh.signer} "sshca") ]
         );
 

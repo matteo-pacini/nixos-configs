@@ -1,31 +1,18 @@
 { lib, ... }:
 {
-  custom.sshMesh = {
-    enable = true;
-    host = "Nexus";
-  };
+  custom.sshMesh.enable = true;
 
-  services.openssh = {
-    enable = true;
-    settings = {
-      PermitRootLogin = "no";
-      PasswordAuthentication = false;
-      # Keyboard-interactive defaults to on and is offered to every source,
-      # routing to the same PAM auth stack. With unixAuth forced on below it
-      # would become password login from WAN/tailnet/any VLAN. Off globally;
-      # the Match block re-enables only the `password` method for the LAN.
-      KbdInteractiveAuthentication = false;
-    };
-    ports = [ 1788 ];
-    # Password login for matteo from the HOME VLAN only (installer ISO
-    # restore path). Tailnet (100.64.0.0/10) and WAN sources never match
-    # this block, so they stay key-only. Requires matteo to have a
-    # password on Nexus (mutableUsers: set once with `passwd`).
-    extraConfig = ''
-      Match User matteo Address 192.168.10.0/24
-        PasswordAuthentication yes
-    '';
-  };
+  # Password login for matteo from the HOME VLAN only (installer ISO restore
+  # path). Tailnet (100.64.0.0/10) and WAN sources never match this block, so
+  # they stay key-only. Requires matteo to have a password on Nexus
+  # (mutableUsers: set once with `passwd`). Keyboard-interactive stays off
+  # globally (modules/nixos/ssh-mesh.nix): it routes to the same PAM auth stack
+  # and, with unixAuth forced on below, would become password login from any
+  # source.
+  services.openssh.extraConfig = ''
+    Match User matteo Address 192.168.10.0/24
+      PasswordAuthentication yes
+  '';
 
   # NixOS ties security.pam.services.sshd.unixAuth to the *global*
   # PasswordAuthentication (false here), which strips pam_unix from the sshd

@@ -2,10 +2,7 @@
 {
   custom.system-defaults.enable = true;
 
-  custom.sshMesh = {
-    enable = true;
-    host = "WorkLaptop";
-  };
+  custom.sshMesh.enable = true;
 
   homebrew = {
     enable = true;

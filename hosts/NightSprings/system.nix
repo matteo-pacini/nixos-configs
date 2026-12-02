@@ -2,10 +2,7 @@
 {
   custom.system-defaults.enable = true;
 
-  custom.sshMesh = {
-    enable = true;
-    host = "NightSprings";
-  };
+  custom.sshMesh.enable = true;
 
   custom.xcode = {
     enable = true;

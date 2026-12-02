@@ -14,7 +14,10 @@
     ./power.nix
     ./gaming.nix
     ./kvm-raw.nix
+    ./secrets.nix
   ];
+
+  home-manager.backupFileExtension = "backup";
 
   aurora.desktop = "minimal";
 
@@ -64,10 +67,7 @@
 
   services.tailscale.enable = true;
 
-  custom.sshMesh = {
-    enable = true;
-    host = "NightSprings-NixOS";
-  };
+  custom.sshMesh.enable = true;
 
   # The resolver Mullvad's module asks for (by mkDefault), and the one
   # tailscaled then sets MagicDNS through, on tailscale0 only, instead of
@@ -86,18 +86,6 @@
 
   # Aurora keeps sshd off at boot unless this is set.
   aurora.openssh.startAtBoot = true;
-
-  services.openssh = {
-    enable = true;
-    openFirewall = true;
-    settings = {
-      PermitRootLogin = "no";
-      PasswordAuthentication = false;
-      # NixOS defaults this to true, which lets PAM prompt for a password.
-      KbdInteractiveAuthentication = false;
-    };
-    ports = [ 1788 ];
-  };
 
   # The lid stays closed at the desk, driving two external displays. With the
   # lid closed, nothing but the lid or the power button wakes this Mac from

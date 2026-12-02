@@ -190,7 +190,7 @@ with the manual work in between.
 ### Data disk
 
 **Commit 1 — the key only.** Declare the agenix secret and nothing else:
-`flake.nix` (`age.secrets."nexus/diskN".file`) and `secrets/secrets.nix`.
+`hosts/Nexus/secrets.nix` (`age.secrets."nexus/diskN".file`) and `secrets/secrets.nix`.
 Leave `diskNumbers`, the crypttab line and the mergerfs branch list
 alone. Switching this is inert: it just drops the keyfile at
 `/run/agenix/nexus/diskN`.
