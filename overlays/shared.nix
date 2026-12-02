@@ -29,6 +29,8 @@
 
     desk-wallpaper = self.callPackage ../packages/desk-wallpaper { };
 
+    openmono-nerd = self.callPackage ../packages/openmono-nerd.nix { };
+
     # Posts $1 to the Telegram chat in $TELEGRAM_ENV_FILE (BOT_TOKEN, CHANNEL_ID)
     # using legacy Markdown; callers must escape _ * ` [ in untrusted text.
     # $TELEGRAM_PREFIX, if set, is prepended verbatim.

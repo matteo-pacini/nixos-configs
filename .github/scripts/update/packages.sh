@@ -20,7 +20,7 @@ fi
 updaters=(
   maicord exiled-exchange-2 path-of-building-poe2
   webhook-conversation petlibro metron calendar-card-pro zp-cards
-  reshade-linux hex
+  reshade-linux hex openmono-nerd
 )
 rows=()
 failed=()
@@ -35,6 +35,7 @@ for name in "${updaters[@]}"; do
   case $name in
     maicord | exiled-exchange-2 | path-of-building-poe2 | reshade-linux) scope=brightfalls ;;
     hex) scope=hex ;;
+    openmono-nerd) scope=desk ;;
     *) scope=nexus ;;
   esac
 
