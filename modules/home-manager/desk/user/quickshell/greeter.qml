@@ -22,8 +22,6 @@ import "greeter/greeter.js" as G
 //   DESK_GREETER_STATUS   a file to write `launched` to once greetd has
 //                         taken the session, before exiting; desk-greeter
 //                         exits for greetd only after reading it
-//   DESK_GREETER_TEST=1   desk-nest only: the IPC functions that type and
-//                         press keys, and state()
 //
 //   qs ipc call greeter ready   "ready" once it has a monitor and greetd;
 //                               desk-greeter falls back to the text greeter
@@ -34,7 +32,6 @@ ShellRoot {
     // Files are not watched: a reload would throw away what was typed.
     settings.watchFiles: false
 
-    readonly property bool test: Quickshell.env("DESK_GREETER_TEST") === "1"
     readonly property string user: Quickshell.env("DESK_GREETER_USER") ?? ""
     readonly property string session: Quickshell.env("DESK_GREETER_SESSION") ?? ""
     readonly property string statusFile: Quickshell.env("DESK_GREETER_STATUS") ?? ""
@@ -321,57 +318,6 @@ ShellRoot {
             if (!Greetd.available)
                 return "no greetd";
             return Quickshell.screens.length > 0 ? "ready" : "no monitor";
-        }
-
-        // desk-nest only, from here on.
-        function type(text: string): void {
-            if (!root.test)
-                return;
-            for (const c of text)
-                root.key({
-                    key: 0,
-                    text: c,
-                    modifiers: Qt.NoModifier,
-                    isAutoRepeat: false,
-                    accepted: false
-                });
-        }
-        function press(name: string): void {
-            if (!root.test)
-                return;
-            const keys = {
-                enter: Qt.Key_Return,
-                escape: Qt.Key_Escape,
-                backspace: Qt.Key_Backspace,
-                f12: Qt.Key_F12,
-                up: Qt.Key_Up,
-                down: Qt.Key_Down,
-                r: Qt.Key_R,
-                s: Qt.Key_S
-            };
-            if (keys[name] === undefined)
-                return;
-            root.key({
-                key: keys[name],
-                text: "",
-                modifiers: Qt.NoModifier,
-                isAutoRepeat: false,
-                accepted: false
-            });
-        }
-        function state(): string {
-            if (!root.test)
-                return "";
-            return JSON.stringify({
-                phase: root.st.phase,
-                fieldState: root.fieldState,
-                failures: root.st.failures,
-                note: root.note,
-                typed: root.buffer.length,
-                menuOpen: root.menuOpen,
-                fieldScreen: root.fieldScreen,
-                greetd: GreetdState.toString(Greetd.state)
-            });
         }
     }
 }

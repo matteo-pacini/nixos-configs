@@ -3,8 +3,7 @@
 # QML) against its IpcHandlers; its QML and JavaScript against the built-in
 # methods Qt's JavaScript engine has (node, which runs the panels' tests, has
 # more); then each of those on a copy with one fault planted, which must
-# fail. desk-nest's root, nest/dev.qml, is linted at the root of a copy of
-# the tree. See run.sh; accepted warnings are in allowlist.
+# fail. See run.sh; accepted warnings are in allowlist.
 # hostLua: a host's generated host.lua, whose rescue binds are checked too.
 { pkgs, hostLua }:
 pkgs.runCommand "quickshell-lint"
@@ -18,7 +17,7 @@ pkgs.runCommand "quickshell-lint"
     QML_IMPORT_PATH = "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml";
   }
   ''
-    bash ${./.}/run.sh --dev ${../../nest/dev.qml} ${../../user/quickshell} \
+    bash ${./.}/run.sh ${../../user/quickshell} \
       ${../../user/hypr/bindings.lua} ${../../defaults/hypr/rescue.lua} ${hostLua} \
       ${pkgs.quickshell}/lib/qt-6/qml ${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml
     touch $out

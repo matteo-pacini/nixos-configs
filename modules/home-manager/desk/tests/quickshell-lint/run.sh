@@ -4,15 +4,12 @@
 # JavaScript engine has (builtins.js, with v4/ run through qmltestrunner),
 # then the same on copies with one fault planted each, which must fail with a
 # message naming the fault.
-# Usage: run.sh [--dev <dev.qml>] <quickshell dir> <bindings.lua> <rescue.lua>
+# Usage: run.sh <quickshell dir> <bindings.lua> <rescue.lua>
 #     <host.lua> <qml import dir>...
 #   host.lua: a host's generated one, for its rescue binds.
 #   (needs qmllint, qmltestrunner, jq, node and coreutils on PATH, and Qt's
 #   offscreen platform plugin; ipc.js, builtins.js, v4/ and allowlist are
 #   read from this script's directory)
-#   --dev: also desk-nest's root (nest/dev.qml), linted at the root of a
-#   copy of the tree as desk-nest runs it, apart from the IPC check (it
-#   declares the shell target too, as a second root of the same tree).
 #
 # qmllint sees the tree as Quickshell's scanner does (src/core/scan.cpp): a
 # qmldir per directory, "module qs" plus the path with dots, and one line per
@@ -36,11 +33,6 @@
 set -euo pipefail
 
 here=$(dirname "$(realpath "$0")")
-dev=
-if [ "$1" = --dev ]; then
-  dev=$(realpath "$2")
-  shift 2
-fi
 src=$(realpath "$1")
 bindings=$(realpath "$2")
 rescue=$(realpath "$3")
@@ -135,35 +127,22 @@ else
 fi
 ipc "$work/tree" "$bindings" "$rescue" "$hostlua" || failed=1
 mapfile -t scripts < <(find "$work/tree/qs" -name '*.qml' -o -name '*.js' | sort)
-if builtins "${scripts[@]}" ${dev:+"$dev"}; then
-  echo "builtins: ${#scripts[@]} files${dev:+ and dev.qml}, no method this Qt's JavaScript lacks"
+if builtins "${scripts[@]}"; then
+  echo "builtins: ${#scripts[@]} files, no method this Qt's JavaScript lacks"
 else
   failed=1
-fi
-if [ -n "$dev" ]; then
-  prepare "$work/nest"
-  cp "$dev" "$work/nest/qs/dev.qml"
-  if lint "$work/nest" 0 "$work/nest/qs/dev.qml"; then
-    echo "qmllint: dev.qml at the tree's root, no warnings outside the allowlist"
-  else
-    failed=1
-  fi
 fi
 
 # Each fault, planted in a fresh copy, must fail with output matching the
 # pattern (grep -E).
 n=0
-plant() { # name, pattern, file in the tree (or bindings.lua, dev.qml), sed script
+plant() { # name, pattern, file in the tree (or bindings.lua), sed script
   local dir=$work/plant$((n += 1)) out rc=0
   prepare "$dir"
   if [ "$3" = bindings.lua ]; then
     cp "$bindings" "$dir/bindings.lua"
     sed -i "$4" "$dir/bindings.lua"
     out=$(ipc "$dir" "$dir/bindings.lua" "$rescue" "$hostlua") || rc=$?
-  elif [ "$3" = dev.qml ]; then
-    cp "$dev" "$dir/qs/dev.qml"
-    sed -i "$4" "$dir/qs/dev.qml"
-    out=$(lint "$dir" 0 "$dir/qs/dev.qml") || rc=$?
   else
     sed -i "$4" "$dir/qs/$3"
     cmp -s "$src/$3" "$dir/qs/$3" && { echo "FAIL $1: the plant changed nothing"; failed=1; return; }
@@ -195,9 +174,6 @@ plant "built-in method V4 lacks" '^Power.qml:[0-9]+: Array.prototype.flat is not
 plant "misspelt Greetd member in the login screen" 'greeter.qml:[0-9]+:[0-9]+: .*"creatSession"' greeter.qml 's/Greetd\.createSession(user)/Greetd.creatSession(user)/'
 plant "unknown LockFace property in the login screen" 'greeter.qml:[0-9]+:[0-9]+: .*"hintKee"' greeter.qml 's/hintKey: "F12"/hintKee: "F12"/'
 plant "two handlers on one target" 'target "launcher" is also declared' Cheatsheet.qml 's/target: "cheatsheet"/target: "launcher"/'
-if [ -n "$dev" ]; then
-  plant "unknown component in dev.qml" 'dev.qml:[0-9]+:.*Weathr' dev.qml 's/^        Weather {}$/        Weathr {}/'
-fi
 
 echo "quickshell-lint: ${SECONDS}s"
 exit "$failed"
