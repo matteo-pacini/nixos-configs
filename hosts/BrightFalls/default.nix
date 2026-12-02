@@ -130,7 +130,11 @@
     nixpkgs.overlays = [ (import ../../overlays/brightfalls.nix) ];
     home-manager.backupFileExtension = "backup";
     home-manager.users.matteo = lib.mkMerge (
-      modulesFor "homeManager" [ "firefox" ] ++ [ (import ./users/matteo) ]
+      modulesFor "homeManager" [
+        "firefox"
+        "dracula"
+      ]
+      ++ [ (import ./users/matteo) ]
     );
     age.secrets."brightfalls/attic-netrc".file = ../../secrets/brightfalls/attic-netrc.age;
     # Read by desk-mqtt, which the Quickshell office panel runs.

@@ -78,7 +78,11 @@
     nixpkgs.overlays = [ (import ../../overlays/nightsprings.nix) ];
     home-manager.backupFileExtension = "backup";
     home-manager.users.matteo = lib.mkMerge (
-      modulesFor "homeManager" [ "firefox" ] ++ [ (import ./users/matteo) ]
+      modulesFor "homeManager" [
+        "firefox"
+        "dracula"
+      ]
+      ++ [ (import ./users/matteo) ]
     );
     age.secrets."nightsprings/attic-netrc".file = ../../secrets/nightsprings/attic-netrc.age;
   };

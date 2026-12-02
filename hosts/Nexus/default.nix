@@ -1,3 +1,4 @@
+{ lib, modulesFor, ... }:
 {
   hosts.Nexus = {
     system = "x86_64-linux";
@@ -97,7 +98,9 @@
   # The host's overlay, Home Manager user and secrets.
   flake.modules.nixos.Nexus-wiring = {
     nixpkgs.overlays = [ (import ../../overlays/nexus.nix) ];
-    home-manager.users.matteo = import ./users/matteo;
+    home-manager.users.matteo = lib.mkMerge (
+      modulesFor "homeManager" [ "dracula" ] ++ [ (import ./users/matteo) ]
+    );
     age.secrets."nexus/disk0".file = ../../secrets/nexus/disk0.age;
     age.secrets."nexus/disk1".file = ../../secrets/nexus/disk1.age;
     age.secrets."nexus/disk2".file = ../../secrets/nexus/disk2.age;

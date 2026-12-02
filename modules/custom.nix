@@ -26,7 +26,6 @@
   ];
 
   flake.modules.homeManager.custom.imports = modulesFor "homeManager" [
-    "dracula"
     "git"
     "ssh"
     "atuin"

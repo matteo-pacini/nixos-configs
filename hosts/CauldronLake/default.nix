@@ -63,7 +63,11 @@
   flake.modules.nixos.CauldronLake-wiring = {
     nixpkgs.overlays = [ (import ../../overlays/cauldronlake.nix) ];
     home-manager.users.debora = lib.mkMerge (
-      modulesFor "homeManager" [ "firefox" ] ++ [ (import ./users/debora) ]
+      modulesFor "homeManager" [
+        "firefox"
+        "dracula"
+      ]
+      ++ [ (import ./users/debora) ]
     );
     home-manager.users.matteo = import ./users/matteo;
   };

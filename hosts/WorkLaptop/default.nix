@@ -87,7 +87,11 @@
     nixpkgs.overlays = [ (import ../../overlays/worklaptop.nix) ];
     home-manager.backupFileExtension = "backup";
     home-manager.users."matteo.pacini" = lib.mkMerge (
-      modulesFor "homeManager" [ "firefox" ] ++ [ (import ./users/matteo.pacini) ]
+      modulesFor "homeManager" [
+        "firefox"
+        "dracula"
+      ]
+      ++ [ (import ./users/matteo.pacini) ]
     );
     age.secrets."worklaptop/attic-netrc".file = ../../secrets/worklaptop/attic-netrc.age;
   };

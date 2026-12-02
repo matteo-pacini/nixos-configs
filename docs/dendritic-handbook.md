@@ -360,6 +360,7 @@ flake.modules.nixos.<Host>-wiring = {
   home-manager.users.<user> = lib.mkMerge (
     modulesFor "homeManager" [
       "firefox"
+      "dracula"
     ]
     ++ [ (import ./users/<user>) ]
   );
@@ -388,6 +389,8 @@ to each other. A feature whose contributions to a list or a `lines` option
 (`home.packages`, `programs.zsh.initContent`, …) sat before a bundle member's
 or a Home Manager module's now merges after them: the drvPath changes and the
 change is gated on content, with the affected files diffed by hand (§10).
+dracula is one: its `EZA_COLORS` export follows Home Manager's prompt and hook
+lines in `.zshrc`.
 
 **Bundles of features.** Features several users share can be registered
 under one name and listed like a feature:
