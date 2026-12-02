@@ -202,7 +202,7 @@ the host's files rather than in a shared feature because the desk's
 |---|---|
 | `hosts/<Host>/default.nix` | `hosts.<Host>`, `flake.modules.<class>.<Host>` (the host's own module, which imports the rest of `hosts/<Host>/`), `<Host>-wiring`, and host-only features (`BrightFalls-disko`, `aurora`, `installer`) |
 | `modules/nixos/*.nix`, `modules/darwin/*.nix` | one feature each, `flake.modules.nixos.<file>` / `flake.modules.darwin.<file>` |
-| `modules/home-manager/*.nix` and its directories | `flake.modules.homeManager.<name>` |
+| `modules/home-manager/*.nix` and its directories | `flake.modules.homeManager.<name>`; `bundles.nix` registers the per-user bundles (§11) |
 | `modules/custom.nix` | the `custom` bundle of each class: every `custom.*` option module, in a fixed order |
 | `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
 | `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
@@ -359,8 +359,8 @@ takes `lib` and `modulesFor`):
 flake.modules.nixos.<Host>-wiring = {
   home-manager.users.<user> = lib.mkMerge (
     modulesFor "homeManager" [
-      "firefox"
-      "dracula"
+      "matteo-desktop"
+      "phone-scrcpy"
     ]
     ++ [ (import ./users/<user>) ]
   );
@@ -383,25 +383,42 @@ a value, not a path, for the same reason.
 
 **Order.** A user's features merge after everything in `sharedModules` (the
 `custom` bundle, nvf's module, mac-app-util's, `sleepmode`, `desk-wallpaper`)
-and before the user's own module. List them in the order they have in the
-`custom` bundle (`modules/custom.nix`), so features keep their order relative
-to each other. A feature whose contributions to a list or a `lines` option
-(`home.packages`, `programs.zsh.initContent`, …) sat before a bundle member's
-or a Home Manager module's now merges after them: the drvPath changes and the
-change is gated on content, with the affected files diffed by hand (§10).
-dracula is one: its `EZA_COLORS` export follows Home Manager's prompt and hook
-lines in `.zshrc`.
+and before the user's own module, so their contributions to a list or a
+`lines` option (`home.packages`, `programs.zsh.initContent`, …) follow those
+of Home Manager's own modules: dracula's `EZA_COLORS` export follows Home
+Manager's prompt and hook lines in `.zshrc`. Among themselves they keep the
+order of the `order` list in `modules/home-manager/bundles.nix`, which
+bundles apply. A feature listed beside a bundle comes after all of the
+bundle's (`phone-scrcpy` on BrightFalls: no list it writes to changes
+order); a change of order is gated on content (§10).
 
-**Bundles of features.** Features several users share can be registered
-under one name and listed like a feature:
+**Bundles of features.** Features and settings several users share are
+registered under one name, in `modules/home-manager/bundles.nix`, and listed
+like a feature:
 
-```nix
-flake.modules.homeManager.<bundle> = lib.mkMerge (modulesFor "homeManager" [ … ]);
-```
+| Bundle | Users | Holds |
+|---|---|---|
+| `matteo-cli` | matteo on CauldronLake | zsh, starship, release-check |
+| `matteo-dev` | matteo on Nexus | `matteo-cli`'s, dracula, git, atuin, shell-tools, nvf, claude-code, codex, opencode; dracula's eza, fzf and bat themes, git commit signing |
+| `matteo-desktop` | matteo on BrightFalls, NightSprings, NightSprings-NixOS; matteo.pacini on WorkLaptop | `matteo-dev`'s, firefox, nushell, mpv, ghostty, hex; nvimdiff as git's diff and merge tool, zsh's suggestion aliases, jellyfin-mpv-shim |
+| `matteo-darwin` | the two Mac users, beside `matteo-desktop` | settings only: the Darwin aliases of zsh and nushell, dracula's Xcode theme |
 
+Each of the first three is whole, a superset of the one before, so a user
+lists exactly one. Values that differ per host (atuin's sync address, the
+signing key, packages, herdr's options) stay in the user's own files;
+debora has her own list. A feature only one user has is listed beside the
+bundle (`phone-scrcpy` on BrightFalls).
+
+A bundle is
+`flake.modules.homeManager.<bundle> = lib.mkMerge (modulesFor "homeManager" [ … ] ++ [ settings ]);`:
 `lib.mkMerge`, not `imports`, so the members splice in flat (§3) at the
-position a direct listing would give them. A feature reached twice, directly
-and through a bundle, is included once (§4).
+position a direct listing would give them. `bundles.nix` splices features in
+one fixed order (its `order` list, the old `custom` bundle's), so a user's
+features keep their relative order whichever bundle brings them; a new
+feature must be added there. A feature or a keyed settings module reached
+twice, directly and through a bundle, is included once (§4).
+`flake.modules.<class>` is `lazyAttrsOf` for this: a name defined from other
+names would otherwise need every name merged first, itself included.
 
 **Is feature X present.** From another Home Manager module, test something
 the feature declares or always sets, under `config` (a module whose top-level

@@ -10,10 +10,6 @@
 
   custom.herdr.enable = true;
 
-  dracula.eza.enable = true;
-  dracula.fzf.enable = true;
-  dracula.bat.enable = true;
-
   home.packages = with pkgs; [
     gh
     rotate-github-key

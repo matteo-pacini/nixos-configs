@@ -20,21 +20,13 @@
     loopwm
   ];
 
-  custom.nushell.darwinAliases = true;
   custom.herdr.enable = true;
   custom.herdr.desktop = true;
   custom.herdr.workbench.enable = true;
-  custom.mpv.jellyfinShim.enable = true;
 
   home.stateVersion = "26.05";
 
   programs.home-manager.enable = true;
 
-  dracula = {
-    eza.enable = true;
-    xcode.enable = true;
-    fzf.enable = true;
-    bat.enable = true;
-    firefox.enable = true;
-  };
+  dracula.firefox.enable = true;
 }

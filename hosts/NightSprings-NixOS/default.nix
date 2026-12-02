@@ -172,25 +172,7 @@
   flake.modules.nixos.NightSprings-NixOS-wiring = {
     home-manager.backupFileExtension = "backup";
     home-manager.users.matteo = lib.mkMerge (
-      modulesFor "homeManager" [
-        "firefox"
-        "dracula"
-        "git"
-        "atuin"
-        "zsh"
-        "nushell"
-        "shell-tools"
-        "nvf"
-        "mpv"
-        "starship"
-        "ghostty"
-        "claude-code"
-        "codex"
-        "opencode"
-        "hex"
-        "release-check"
-      ]
-      ++ [ (import ./users/matteo) ]
+      modulesFor "homeManager" [ "matteo-desktop" ] ++ [ (import ./users/matteo) ]
     );
     age.secrets."nightsprings-nixos/attic-netrc".file =
       ../../secrets/nightsprings-nixos/attic-netrc.age;

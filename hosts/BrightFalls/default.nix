@@ -131,23 +131,8 @@
     home-manager.backupFileExtension = "backup";
     home-manager.users.matteo = lib.mkMerge (
       modulesFor "homeManager" [
-        "firefox"
-        "dracula"
-        "git"
-        "atuin"
-        "zsh"
-        "nushell"
-        "shell-tools"
-        "nvf"
-        "mpv"
-        "starship"
-        "ghostty"
-        "claude-code"
-        "codex"
-        "opencode"
+        "matteo-desktop"
         "phone-scrcpy"
-        "hex"
-        "release-check"
       ]
       ++ [ (import ./users/matteo) ]
     );

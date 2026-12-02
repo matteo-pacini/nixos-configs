@@ -74,12 +74,7 @@
       ++ [ (import ./users/debora) ]
     );
     home-manager.users.matteo = lib.mkMerge (
-      modulesFor "homeManager" [
-        "zsh"
-        "starship"
-        "release-check"
-      ]
-      ++ [ (import ./users/matteo) ]
+      modulesFor "homeManager" [ "matteo-cli" ] ++ [ (import ./users/matteo) ]
     );
   };
 }

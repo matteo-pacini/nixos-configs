@@ -1,12 +1,9 @@
 { ... }:
 {
   custom.git = {
-    signing = {
-      enable = true;
-      allowedSignersContent = ''
-        * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO5baw4ttSTVa2+SdBJO59KXQI8Gnhkf4PLhbq/vo0Ws
-      '';
-    };
+    signing.allowedSignersContent = ''
+      * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO5baw4ttSTVa2+SdBJO59KXQI8Gnhkf4PLhbq/vo0Ws
+    '';
   };
 
   custom.ssh = {

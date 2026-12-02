@@ -1,9 +1,5 @@
 { ... }:
 {
-  custom.zsh = {
-    suggestionAliases = true;
-  };
-
   custom.shell-tools.fzf.batPreview = true;
 
   custom.atuin = {

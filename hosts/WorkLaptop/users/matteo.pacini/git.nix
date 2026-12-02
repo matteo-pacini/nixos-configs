@@ -1,13 +1,9 @@
 { config, pkgs, ... }:
 {
   custom.git = {
-    diffMergeTool = "nvimdiff";
-    signing = {
-      enable = true;
-      allowedSignersContent = ''
-        * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDg9ccDSuBw5RACHU5kMX/vKcIDdPGCO7z1bIfjlWoEO
-      '';
-    };
+    signing.allowedSignersContent = ''
+      * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDg9ccDSuBw5RACHU5kMX/vKcIDdPGCO7z1bIfjlWoEO
+    '';
     extraAliases = {
       clean-safe-dr = "clean -xdnf -e /.direnv/ -e /.envrc -e /nix/";
       clean-safe = "clean -xdf -e /.direnv/ -e /.envrc -e /nix/";

@@ -1,13 +1,9 @@
 { ... }:
 {
   custom.git = {
-    diffMergeTool = "nvimdiff";
-    signing = {
-      enable = true;
-      allowedSignersContent = ''
-        * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILrPevTuRCf6Vv3a4G5WFxU/mFVuern2+pTQbneg3KNB
-      '';
-    };
+    signing.allowedSignersContent = ''
+      * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILrPevTuRCf6Vv3a4G5WFxU/mFVuern2+pTQbneg3KNB
+    '';
   };
 
   custom.ssh = {

@@ -99,20 +99,7 @@
   flake.modules.nixos.Nexus-wiring = {
     nixpkgs.overlays = [ (import ../../overlays/nexus.nix) ];
     home-manager.users.matteo = lib.mkMerge (
-      modulesFor "homeManager" [
-        "dracula"
-        "git"
-        "atuin"
-        "zsh"
-        "shell-tools"
-        "nvf"
-        "starship"
-        "claude-code"
-        "codex"
-        "opencode"
-        "release-check"
-      ]
-      ++ [ (import ./users/matteo) ]
+      modulesFor "homeManager" [ "matteo-dev" ] ++ [ (import ./users/matteo) ]
     );
     age.secrets."nexus/disk0".file = ../../secrets/nexus/disk0.age;
     age.secrets."nexus/disk1".file = ../../secrets/nexus/disk1.age;
