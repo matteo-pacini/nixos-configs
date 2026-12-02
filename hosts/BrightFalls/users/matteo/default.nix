@@ -61,7 +61,6 @@
   custom.herdr.workbench.enable = true;
   custom.herdr.workbench.nixpkgsPrs.enable = true;
   custom.hex.enable = true;
-  custom.phone.scrcpy.enable = true;
   custom.mpv.jellyfinShim.enable = true;
   # The shim closes to the tray only when a tray host is up, and the
   # Quickshell bar is it.

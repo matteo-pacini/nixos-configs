@@ -31,7 +31,6 @@
     "claude-code"
     "codex"
     "opencode"
-    "phone-scrcpy"
     "herdr"
     "hex"
     "desk"

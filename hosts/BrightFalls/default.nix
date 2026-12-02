@@ -141,6 +141,7 @@
         "mpv"
         "starship"
         "ghostty"
+        "phone-scrcpy"
       ]
       ++ [ (import ./users/matteo) ]
     );

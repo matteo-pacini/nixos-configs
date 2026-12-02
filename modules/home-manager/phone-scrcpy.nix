@@ -1,14 +1,11 @@
 {
   flake.modules.homeManager.phone-scrcpy =
     {
-      config,
       lib,
       pkgs,
       ...
     }:
     let
-      cfg = config.custom.phone.scrcpy;
-
       # Wireless debugging randomizes its port per session, so resolve the
       # phone's address via mDNS on every launch instead of hardcoding it.
       phone-mirror = pkgs.writeShellScriptBin "phone-mirror" ''
@@ -40,11 +37,7 @@
       '';
     in
     {
-      options.custom.phone.scrcpy = {
-        enable = lib.mkEnableOption "scrcpy phone mirroring with mDNS discovery";
-      };
-
-      config = lib.mkIf cfg.enable {
+      config = {
         home.packages = [
           phone-mirror
           pkgs.scrcpy

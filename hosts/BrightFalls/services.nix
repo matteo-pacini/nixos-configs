@@ -77,8 +77,8 @@ in
 
   services.fwupd.enable = true;
 
-  # mDNS discovery for phone mirroring (custom.phone.scrcpy) and the
-  # driverless printer queue cups-browsed creates
+  # mDNS discovery for phone mirroring (the phone-scrcpy Home Manager
+  # feature) and the driverless printer queue cups-browsed creates
   services.avahi.enable = true;
 
   # fwupd-refresh.service runs as the sessionless `fwupd-refresh` user,
