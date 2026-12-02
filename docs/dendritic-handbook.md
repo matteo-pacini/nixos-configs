@@ -172,7 +172,8 @@ those last ones differs between hosts; it is whatever keeps each host's
 drvPath, so keep it unless the gate allows otherwise.
 
 Last come the OS-level features that have no `enable` option and are not in
-the `custom` bundle, in this order: `nix-core` (every host), `locale`,
+the `custom` bundle, in this order: `nix-core` (every host),
+`system-defaults` (the Macs), `locale`,
 `bluetooth`, `kernel`, `apcupsd-multi` (Nexus), `nix-index`, `auto-deploy`
 (every host but InstallerISO). A list option
 merges the definitions of deeper modules first, and within one depth those

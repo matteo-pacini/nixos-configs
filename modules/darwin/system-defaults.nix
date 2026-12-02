@@ -10,7 +10,6 @@
     in
     {
       options.custom.system-defaults = {
-        enable = lib.mkEnableOption "Shared macOS system defaults";
         touchIdSudo = lib.mkOption {
           type = lib.types.bool;
           default = true;
@@ -18,7 +17,7 @@
         };
       };
 
-      config = lib.mkIf cfg.enable {
+      config = {
         system.defaults.NSGlobalDomain.AppleInterfaceStyle = "Dark";
         system.defaults.dock.magnification = true;
         system.defaults.dock.show-recents = false;

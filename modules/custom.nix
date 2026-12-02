@@ -10,7 +10,6 @@
   ];
 
   flake.modules.darwin.custom.imports = modulesFor "darwin" [
-    "system-defaults"
     "fonts"
     "xcode"
   ];

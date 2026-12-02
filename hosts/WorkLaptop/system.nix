@@ -1,7 +1,5 @@
 { ... }:
 {
-  custom.system-defaults.enable = true;
-
   homebrew = {
     enable = true;
     global = {

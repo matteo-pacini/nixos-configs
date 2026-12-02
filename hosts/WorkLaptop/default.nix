@@ -16,6 +16,7 @@
       "home-manager"
       "homebrew"
       "nix-core"
+      "system-defaults"
       "nix-index"
       "auto-deploy"
     ];

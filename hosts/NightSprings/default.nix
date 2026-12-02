@@ -14,6 +14,7 @@
       "agenix"
       "openrouter"
       "nix-core"
+      "system-defaults"
       "nix-index"
       "auto-deploy"
     ];

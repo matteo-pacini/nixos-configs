@@ -1,7 +1,5 @@
 { ... }:
 {
-  custom.system-defaults.enable = true;
-
   custom.xcode = {
     enable = true;
     versions = [ "27.2" ];
