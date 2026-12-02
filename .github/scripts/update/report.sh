@@ -116,13 +116,6 @@ echo
 cur=$(sed -nE 's#^ *comin\.url = "github:nlewo/comin/([^"]+)";$#\1#p' flake.nix)
 latest=$(newest_tag https://github.com/nlewo/comin 2>/dev/null)
 echo "- comin (\`flake.nix\`): ${cur:-unknown}, newest tag ${latest:-unknown}"
-
-# kokoro-wyoming: Docker Hub tags, plain X.Y.Z only (others are cuda-* and v-prefixed twins).
-cur=$(sed -nE 's#^ *image = "docker\.io/nordwestt/kokoro-wyoming:([^"]+)";$#\1#p' hosts/Nexus/services/home-assistant/default.nix)
-latest=$(curl -fsS 'https://hub.docker.com/v2/repositories/nordwestt/kokoro-wyoming/tags?page_size=100' 2>/dev/null \
-  | jq -r '.results[].name' 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+)*$' | sort -V | tail -n1)
-echo "- kokoro-wyoming image (\`hosts/Nexus/services/home-assistant/default.nix\`): ${cur:-unknown}, newest tag ${latest:-unknown}"
-
 # Kernel series pin.
 attr=$(sed -nE 's#^ *boot\.kernelPackages = pkgs\.(linuxPackages_[0-9_]+);$#\1#p' modules/nixos/kernel.nix)
 if [ -n "$attr" ]; then
