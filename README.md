@@ -228,7 +228,7 @@ Scoped to this flake but written with options should you want to crib them:
 - **`custom.nix-core`** *(NixOS, Darwin)* — Trusted users, experimental features, extra platforms.
 - **`custom.kernel`** *(NixOS)* — Linux 7.1.
 - **`custom.locale`** *(NixOS)* — Locale, timezone, console keymap and font.
-- **`custom.bluetooth`**, **`custom.fonts`** *(NixOS / Darwin)* — Simple bundles.
+- **`custom.fonts`** *(NixOS / Darwin)* — A simple bundle.
 - **`custom.system-defaults`** *(Darwin)* — Dock, Finder, Touch ID for `sudo`, dark mode.
 - **`programs.git`**, **`programs.ssh`**, **`programs.atuin`**, **`programs.shell-tools`** *(Home Manager)* — Wrappers around their upstream counterparts with my preferences pre-applied.
 - **[`apcupsd-multi`](modules/nixos/apcupsd-multi.nix)** *(NixOS)* — apcupsd configured for multiple UPS units.

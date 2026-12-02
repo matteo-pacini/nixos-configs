@@ -12,6 +12,7 @@
       "home-manager"
       "nix-core"
       "locale"
+      "bluetooth"
     ];
   };
 
@@ -35,7 +36,6 @@
       ];
 
       custom.kernel.enable = true;
-      custom.bluetooth.enable = true;
       custom.fonts.enable = true;
       custom.nix-index.enable = true;
 

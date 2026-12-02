@@ -5,7 +5,6 @@
 { modulesFor, ... }:
 {
   flake.modules.nixos.custom.imports = modulesFor "nixos" [
-    "bluetooth"
     "fonts"
     "kernel"
     "apcupsd-multi"

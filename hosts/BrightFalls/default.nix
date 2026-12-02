@@ -20,6 +20,7 @@
       "desk-secrets"
       "nix-core"
       "locale"
+      "bluetooth"
     ];
   };
 
@@ -93,7 +94,6 @@
         extensions = [ "fcoeoabgfenejglbffodgkkbkcdhcgfn" ];
       };
 
-      custom.bluetooth.enable = true;
       custom.fonts.enable = true;
       custom.nix-index.enable = true;
 

@@ -23,6 +23,7 @@
       "desk-secrets"
       "nix-core"
       "locale"
+      "bluetooth"
     ];
   };
 
@@ -54,7 +55,6 @@
       systemd.services.plymouth-start.enable = lib.mkIf (!config.boot.plymouth.enable) false;
       boot.initrd.systemd.services.plymouth-start.enable = lib.mkIf (!config.boot.plymouth.enable) false;
 
-      custom.bluetooth.enable = true;
       custom.fonts.enable = true;
       custom.nix-index.enable = true;
 
