@@ -12,7 +12,11 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    property var file: ({})
+    // A binding on text(), not a value set in onLoaded: with blockLoading the
+    // first read waits for the file, so nothing that reads Host at startup
+    // sees {} first (a Process started from a half-updated Host ran with an
+    // empty argument and was never restarted).
+    readonly property var file: parse(view.text())
 
     // The optional panels this host runs, by name: audio, calendar, office,
     // system, weather. Every other component is always on.
@@ -56,22 +60,25 @@ Singleton {
         return panel === undefined || panels[panel] === true;
     }
 
+    // "" (unreadable, warned by the FileView) or bad JSON gives {}.
+    function parse(text: string): var {
+        if (text === "")
+            return {};
+        try {
+            const parsed = JSON.parse(text);
+            return parsed !== null && typeof parsed === "object" ? parsed : {};
+        } catch (e) {
+            console.warn("host.json:", e.message);
+            return {};
+        }
+    }
+
     FileView {
+        id: view
+
         path: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/desk/host.json"
         printErrors: false
         blockLoading: true
-        onLoaded: {
-            try {
-                const parsed = JSON.parse(text());
-                root.file = parsed !== null && typeof parsed === "object" ? parsed : {};
-            } catch (e) {
-                console.warn("host.json:", e.message);
-                root.file = {};
-            }
-        }
-        onLoadFailed: {
-            console.warn("host.json: not readable; optional panels off");
-            root.file = {};
-        }
+        onLoadFailed: console.warn("host.json: not readable; optional panels off")
     }
 }
