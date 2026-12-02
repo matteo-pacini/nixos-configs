@@ -14,6 +14,7 @@
       "agenix"
       "openrouter"
       "nix-core"
+      "nix-index"
     ];
   };
 
@@ -43,7 +44,6 @@
       };
 
       custom.fonts.enable = true;
-      custom.nix-index.enable = true;
 
       custom.autoDeploy = {
         enable = true;

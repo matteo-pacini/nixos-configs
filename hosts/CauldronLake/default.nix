@@ -14,6 +14,7 @@
       "locale"
       "bluetooth"
       "kernel"
+      "nix-index"
     ];
   };
 
@@ -37,7 +38,6 @@
       ];
 
       custom.fonts.enable = true;
-      custom.nix-index.enable = true;
 
       custom.nix-core = {
         trustedUsers = [

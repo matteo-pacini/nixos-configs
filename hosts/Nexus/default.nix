@@ -15,6 +15,7 @@
       "locale"
       "kernel"
       "apcupsd-multi"
+      "nix-index"
     ];
   };
 
@@ -40,8 +41,6 @@
         ./disk-burnin.nix
         ./fans
       ];
-
-      custom.nix-index.enable = true;
 
       custom.autoDeploy = {
         enable = true;

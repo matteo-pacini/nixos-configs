@@ -24,6 +24,7 @@
       "nix-core"
       "locale"
       "bluetooth"
+      "nix-index"
     ];
   };
 
@@ -56,7 +57,6 @@
       boot.initrd.systemd.services.plymouth-start.enable = lib.mkIf (!config.boot.plymouth.enable) false;
 
       custom.fonts.enable = true;
-      custom.nix-index.enable = true;
 
       custom.nix-core = {
         nexusBuilder = {

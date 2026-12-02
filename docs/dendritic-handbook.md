@@ -173,11 +173,11 @@ drvPath, so keep it unless the gate allows otherwise.
 
 Last come the OS-level features that have no `enable` option and are not in
 the `custom` bundle, in this order: `nix-core` (every host), `locale`,
-`bluetooth`, `kernel`, `apcupsd-multi` (Nexus). A list option
+`bluetooth`, `kernel`, `apcupsd-multi` (Nexus), `nix-index`. A list option
 merges the definitions of deeper modules first, and within one depth those
-of later modules first, so the end of `features` is the depth-1 position
-whose definitions merge where the bundle's members (depth 2) merge, right
-before every other feature's.
+of later modules first. So these features' definitions merge after those of
+every module at depth 2 (the bundle's members, the host's imports, nix-darwin's
+own modules, `aurora`'s imports) and before those of every other feature.
 
 ## 6. `custom.host`
 
@@ -214,6 +214,7 @@ the host's files rather than in a shared feature because the desk's
 | `modules/custom.nix` | the `custom` bundle of each class: every `custom.*` option module, in a fixed order |
 | `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
 | `modules/nix-core.nix` | `nix-core` for nixos and darwin: Nix settings, garbage collection, the attic cache and the remote builders (`custom.nix-core.*`) |
+| `modules/nix-index.nix` | `nix-index` for nixos and darwin: nix-index with the prebuilt database, and `custom.nix-index.comma` |
 | `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
 | `modules/ssh-mesh.nix` | `ssh-mesh` for nixos, darwin and homeManager: the SSH mesh (`lib/ssh-mesh.nix`, `docs/ssh-mesh-handbook.md`) as the host `custom.host.name`. The system halves add the homeManager half to `home-manager.users.<custom.host.user>` only |
 | `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module and the homeManager `custom` bundle in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
