@@ -2151,7 +2151,8 @@ CalDAV server ──pimsync, one way──▶ ~/.local/share/calendars/       (v
 Three agenix files, encrypted to the BrightFalls and NightSprings-NixOS host keys
 (`secrets/secrets.nix`) and decrypted at activation to
 `/run/agenix/shared/caldav-{url,user,password}`, owner `matteo`, mode
-0400 (`age.secrets` in `hosts/<Host>/default.nix`):
+0400 (`age.secrets` in `modules/nixos/desk-secrets.nix`, the `desk-secrets`
+feature those hosts list):
 
 | File | Holds |
 |------|-------|

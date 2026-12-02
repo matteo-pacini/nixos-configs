@@ -166,7 +166,7 @@ starts with `installer` and has no overlays), `custom`, its own module
 `<Host>`, its `<Host>-wiring` module (its overlay from `overlays/<host>.nix`,
 `home-manager.users`, its own `age.secrets`, on the Macs `nix-homebrew.user`),
 then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
-`openrouter`, `BrightFalls-disko`, `mac-app-util` and `homebrew`. The relative order of
+`openrouter`, `desk-secrets`, `BrightFalls-disko`, `mac-app-util` and `homebrew`. The relative order of
 those last ones differs between hosts; it is whatever keeps each host's
 drvPath, so keep it unless the gate allows otherwise.
 

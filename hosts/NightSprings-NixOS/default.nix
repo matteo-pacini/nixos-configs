@@ -14,6 +14,7 @@
       "home-manager-aurora"
       "agenix"
       "openrouter"
+      "desk-secrets"
     ];
   };
 
@@ -172,24 +173,6 @@
     home-manager.users.matteo = import ./users/matteo;
     age.secrets."nightsprings-nixos/attic-netrc".file =
       ../../secrets/nightsprings-nixos/attic-netrc.age;
-    # Read by the calendar-sync user service and the Quickshell panel.
-    age.secrets."shared/caldav-url" = {
-      file = ../../secrets/shared/caldav-url.age;
-      owner = "matteo";
-    };
-    age.secrets."shared/caldav-user" = {
-      file = ../../secrets/shared/caldav-user.age;
-      owner = "matteo";
-    };
-    age.secrets."shared/caldav-password" = {
-      file = ../../secrets/shared/caldav-password.age;
-      owner = "matteo";
-    };
-    # Read by desk-weather, which the Quickshell weather panel runs.
-    age.secrets."shared/weather" = {
-      file = ../../secrets/shared/weather.age;
-      owner = "matteo";
-    };
   };
 
   # The module set of the flake the Aurora Installer writes to /etc/nixos.

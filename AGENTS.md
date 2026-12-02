@@ -76,7 +76,7 @@ nix run nix-darwin -- switch --flake .#<Host>
 All hosts use agenix secrets: Nexus holds the bulk (services, disk keyfiles), and every host except CauldronLake has an attic netrc.
 
 - Definitions: `secrets/secrets.nix`
-- Declared (`age.secrets`): a host's own secrets in its `<Host>-wiring` (`hosts/<Host>/default.nix`); shared ones in features the hosts list, owned by `custom.host.user`: `openrouter` (`modules/openrouter.nix`)
+- Declared (`age.secrets`): a host's own secrets in its `<Host>-wiring` (`hosts/<Host>/default.nix`); shared ones in features the hosts list, owned by `custom.host.user`: `openrouter` (`modules/openrouter.nix`), `desk-secrets` (`modules/nixos/desk-secrets.nix`, CalDAV and weather)
 - Encrypted files: `secrets/<host>/*.age`
 - Re-key after changing `secrets.nix`:
   ```bash
