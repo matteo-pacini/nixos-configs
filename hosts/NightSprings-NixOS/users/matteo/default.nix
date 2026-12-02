@@ -30,7 +30,6 @@
     mesa-demos
   ];
   custom.nvf.enable = true;
-  custom.nushell.enable = true;
   custom.starship.enable = true;
   custom.ghostty.enable = true;
   programs.ghostty.settings.background-opacity = lib.mkForce 0.85;

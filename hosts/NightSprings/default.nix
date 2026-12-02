@@ -83,6 +83,7 @@
         "dracula"
         "atuin"
         "zsh"
+        "nushell"
       ]
       ++ [ (import ./users/matteo) ]
     );
