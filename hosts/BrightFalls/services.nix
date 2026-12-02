@@ -48,23 +48,7 @@ let
   '';
 in
 {
-  custom.sshMesh = {
-    enable = true;
-    host = "BrightFalls";
-  };
-
-  services.openssh = {
-    openFirewall = true;
-    enable = true;
-    settings = {
-      PermitRootLogin = "no";
-      PasswordAuthentication = false;
-      # NixOS defaults this to true, which lets PAM prompt for a password.
-      # The initrd sshd (LUKS unlock) has its own config and is unaffected.
-      KbdInteractiveAuthentication = false;
-    };
-    ports = [ 1788 ];
-  };
+  custom.sshMesh.enable = true;
 
   users.users.matteo.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILQiM93t9mXjpqdtY12ohNAELZNg1SOdE47bWNRb4HC0 matteo@NightSprings"

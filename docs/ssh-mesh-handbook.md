@@ -27,6 +27,10 @@ WorkLaptop is a source only. Its work MDM (Kandji) runs a "Disable Remote Login"
 
 Every NixOS mesh host runs its firewall with `tailscale0` trusted and its sshd port open, so the LAN fallback still connects.
 
+A host joins with `custom.sshMesh.enable = true;` in its system configuration; its entry in `lib/ssh-mesh.nix` is the one named by `custom.host.name` (its configuration name, set by `lib/mk-host.nix`). That one switch covers:
+- `modules/nixos/ssh-mesh.nix` / `modules/darwin/ssh-mesh.nix`: pinned host keys for every mesh host, and on a destination, sshd trusting the CA and the KRL, with password and keyboard-interactive login off. On NixOS it also sets sshd's port from `lib/ssh-mesh.nix`, opens it in the firewall and turns off root login. Host-specific sshd settings stay in the host (CauldronLake's `AllowUsers`, Nexus's LAN password `Match` block and PAM override, NightSprings-NixOS' `aurora.openssh.startAtBoot`).
+- `modules/home-manager/ssh.nix`, for the main user (`custom.host.user`) when that user has `custom.ssh.enable`: the host blocks for the destinations this host may reach and `ssh-mesh-renew` with its timer or launchd agent.
+
 Outside the mesh:
 - The BrightFalls initrd unlock (`brightfalls-stage1`, `~/.ssh/brightfalls`) keeps static keys.
 - Pixel keeps a static `authorized_keys` entry on Nexus.
@@ -76,10 +80,10 @@ To rotate without a gap, first deploy both CA public keys (`TrustedUserCAKeys` a
 1. Add it to `hosts` in `lib/ssh-mesh.nix`:
    - `principal`: lowercase host name. It's both the cert key ID when the host connects out and the principal other hosts need to log into it.
    - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host. Mesh hosts pin it in `known_hosts`, and `secrets/secrets.nix` uses it as the host's agenix recipient.
-   - `user`, `lan`, `tailscale`, `port`: only if the host runs sshd (accepts mesh logins). On macOS the port is 22, because launchd owns the socket and ignores `Port`.
+   - `user`, `lan`, `tailscale`, `port`: only if the host runs sshd (accepts mesh logins). On NixOS sshd listens on `port`; on macOS the port is 22, because launchd owns the socket and ignores `Port`.
    - `lanOnly = true`: only if the host has no Tailscale. Its outbound mesh connections then use `lan` instead of `tailscale`.
 2. Add it to `allow`: as a source with its destinations, and/or in other hosts' destination lists.
-3. Set `custom.sshMesh = { enable = true; host = "<Host>"; }` at system level and `custom.ssh.mesh = { enable = true; host = "<Host>"; }` in Home Manager.
+3. Its name in `hosts` must be its configuration name (`custom.host.name`). Set `custom.sshMesh.enable = true;` at system level, and `custom.ssh.enable = true;` for the main user in Home Manager.
 4. Rebuild **Nexus** first, so the signer knows the new key ID.
 5. Rebuild the new host, then bootstrap it (see above, with `--host <principal>`).
 6. Rebuild every other mesh host. They pick up the new host's pinned key, and destinations it may reach start accepting its principal. Sources that may reach it also need `ssh-mesh-renew --force` to get the new principal in their cert.
@@ -90,7 +94,7 @@ If the principal was revoked before (see below), remove it from `revokedKeyIds` 
 
 Planned removal, such as a retired machine:
 
-1. Delete it from `hosts`, from every `allow` list (as source and as destination), and from any `custom.sshMesh` / `custom.ssh.mesh` settings.
+1. Delete it from `hosts`, from every `allow` list (as source and as destination), and drop `custom.sshMesh.enable` from its configuration.
 2. Rebuild **Nexus**. From then on the signer refuses that key ID, so the host can't renew.
 3. Rebuild the other mesh hosts. That drops its pinned host key, its `Host` aliases, and, if it was a destination, the principal other certs carried for it. Run `ssh-mesh-renew --force` on the sources to get certs without it.
 4. If it held agenix secrets, remove it from `secrets/secrets.nix` and re-key.

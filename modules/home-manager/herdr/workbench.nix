@@ -1,6 +1,7 @@
 # The desktop app's `workbench` layout and the mods drawn in it.
 {
   config,
+  osConfig,
   lib,
   pkgs,
   ...
@@ -12,7 +13,7 @@ let
 
   # The device space-tree draws, and whether it runs nix-darwin.
   hostKinds = import ../../../lib/host-kinds.nix;
-  meshHost = config.custom.ssh.mesh.host;
+  meshHost = config.custom.host.name;
 
   # lib/hosts.js, for the mods that draw the mesh's hosts. Generated per machine, so
   # it isn't in lib/ in the repo.
@@ -91,8 +92,8 @@ in
       a space's right-click menu is `space-menu`, whose "Back to <default branch>"
       opens the `back-to-master` dialog) and the `pane-header` pane header
       (outdated agents restart on the installed version). Draws the SSH mesh's
-      hosts, so it needs `custom.ssh.mesh`. The first activation with the app
-      open shows it
+      hosts, so it needs the system's `custom.sshMesh`, for the main user
+      (`custom.host.user`). The first activation with the app open shows it
     '';
     nixpkgsPrs.enable = lib.mkEnableOption ''
       the nixpkgs panel in the workbench layout: open NixOS/nixpkgs PRs that
@@ -112,8 +113,9 @@ in
           ++ lib.optional cfg.workbench.nixpkgsPrs.enable (needsWorkbench "nixpkgsPrs")
           ++ lib.optionals cfg.workbench.enable [
             {
-              assertion = config.custom.ssh.mesh.enable;
-              message = "custom.herdr.workbench draws the SSH mesh's hosts; enable custom.ssh.mesh.";
+              assertion =
+                (osConfig.custom.sshMesh.enable or false) && config.home.username == config.custom.host.user;
+              message = "custom.herdr.workbench draws the SSH mesh's hosts: it needs custom.sshMesh.enable on the system, for its main user (custom.host.user).";
             }
             {
               assertion = lib.all (name: hostKinds ? ${name}) (lib.attrNames mesh.hosts);

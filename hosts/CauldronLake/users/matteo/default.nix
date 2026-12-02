@@ -2,11 +2,7 @@ _: {
   home.username = "matteo";
   home.homeDirectory = "/home/matteo";
 
-  custom.ssh = {
-    enable = true;
-    mesh.enable = true;
-    mesh.host = "CauldronLake";
-  };
+  custom.ssh.enable = true;
 
   custom.zsh.enable = true;
   custom.starship.enable = true;

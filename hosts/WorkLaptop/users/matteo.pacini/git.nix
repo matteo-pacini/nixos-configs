@@ -46,8 +46,6 @@
       IdentitiesOnly yes
     '';
     identitiesOnly = false;
-    mesh.enable = true;
-    mesh.host = "WorkLaptop";
     github.enable = true;
   };
 }

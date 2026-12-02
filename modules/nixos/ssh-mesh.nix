@@ -7,17 +7,12 @@
 let
   cfg = config.custom.sshMesh;
   mesh = import ../../lib/ssh-mesh.nix;
-  self = mesh.hosts.${cfg.host};
-  isDestination = lib.any (src: lib.elem cfg.host mesh.allow.${src}) (lib.attrNames mesh.allow);
+  inherit (config.custom.host) name;
+  self = mesh.hosts.${name};
+  isDestination = lib.any (src: lib.elem name mesh.allow.${src}) (lib.attrNames mesh.allow);
 in
 {
-  options.custom.sshMesh = {
-    enable = lib.mkEnableOption "SSH mesh (user CA trust and pinned mesh host keys)";
-    host = lib.mkOption {
-      type = lib.types.enum (lib.attrNames mesh.hosts);
-      description = "This host's name in lib/ssh-mesh.nix.";
-    };
-  };
+  options.custom.sshMesh.enable = lib.mkEnableOption "SSH mesh for custom.host.name: user CA trust, pinned mesh host keys, sshd on a mesh destination, and the main user's host blocks and certificate renewal (modules/home-manager/ssh.nix)";
 
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
@@ -31,13 +26,24 @@ in
         }) (lib.filterAttrs (_: h: h ? lan) mesh.hosts);
       }
       (lib.mkIf isDestination {
-        # Global directives must go in settings: extraConfig may end in a Match
-        # block (Nexus), which would capture anything rendered after it.
-        services.openssh.settings = {
-          TrustedUserCAKeys = "${pkgs.writeText "ssh-mesh-ca.pub" mesh.caPublicKey}";
-          # The path users.users.<u>.openssh.authorizedPrincipals writes to.
-          AuthorizedPrincipalsFile = "/etc/ssh/authorized_principals.d/%u";
-          RevokedKeys = "${pkgs.callPackage ../../lib/ssh-mesh-krl.nix { }}";
+        services.openssh = {
+          enable = true;
+          ports = [ self.port ];
+          # Aurora (NightSprings-NixOS) defaults this to false.
+          openFirewall = true;
+          # Global directives must go in settings: extraConfig may end in a Match
+          # block (Nexus), which would capture anything rendered after it.
+          settings = {
+            PermitRootLogin = "no";
+            PasswordAuthentication = false;
+            # NixOS defaults this to true, which lets PAM prompt for a password.
+            # A host's initrd sshd (BrightFalls' LUKS unlock) has its own config.
+            KbdInteractiveAuthentication = false;
+            TrustedUserCAKeys = "${pkgs.writeText "ssh-mesh-ca.pub" mesh.caPublicKey}";
+            # The path users.users.<u>.openssh.authorizedPrincipals writes to.
+            AuthorizedPrincipalsFile = "/etc/ssh/authorized_principals.d/%u";
+            RevokedKeys = "${pkgs.callPackage ../../lib/ssh-mesh-krl.nix { }}";
+          };
         };
         users.users.${self.user}.openssh.authorizedPrincipals = [ self.principal ];
       })

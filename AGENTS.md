@@ -120,6 +120,7 @@ The short version:
 | Nexus storage docs | `docs/nexus/` |
 | CI/CD | `.github/workflows/` |
 | Auto-deploy (comin, `deploy` branch) | `docs/auto-deploy-handbook.md` |
+| SSH mesh: who may SSH into which host, the user CA, `custom.sshMesh` (host from `custom.host.name`) | `docs/ssh-mesh-handbook.md`; data in `lib/ssh-mesh.nix` |
 | Home Assistant (what is in the repo vs only in HA, gotchas) | `hosts/Nexus/services/home-assistant/AGENTS.md` |
 | Home Assistant topic docs: Zigbee watchdog, blueprints, heating, dashboards, metrics, working on the live half | `hosts/Nexus/services/home-assistant/docs/` (indexed in the `AGENTS.md` above) |
 | Home Assistant custom cards (house floorplan: where its layout lives, how to add sensors) | `hosts/Nexus/services/home-assistant/cards/README.md` |

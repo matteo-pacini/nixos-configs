@@ -7,17 +7,12 @@
 let
   cfg = config.custom.sshMesh;
   mesh = import ../../lib/ssh-mesh.nix;
-  self = mesh.hosts.${cfg.host};
-  isDestination = lib.any (src: lib.elem cfg.host mesh.allow.${src}) (lib.attrNames mesh.allow);
+  inherit (config.custom.host) name;
+  self = mesh.hosts.${name};
+  isDestination = lib.any (src: lib.elem name mesh.allow.${src}) (lib.attrNames mesh.allow);
 in
 {
-  options.custom.sshMesh = {
-    enable = lib.mkEnableOption "SSH mesh (user CA trust and pinned mesh host keys)";
-    host = lib.mkOption {
-      type = lib.types.enum (lib.attrNames mesh.hosts);
-      description = "This host's name in lib/ssh-mesh.nix.";
-    };
-  };
+  options.custom.sshMesh.enable = lib.mkEnableOption "SSH mesh for custom.host.name: user CA trust, pinned mesh host keys, sshd on a mesh destination, and the main user's host blocks and certificate renewal (modules/home-manager/ssh.nix)";
 
   config = lib.mkIf cfg.enable (
     lib.mkMerge [

@@ -12,8 +12,6 @@ _: {
 
   custom.ssh = {
     enable = true;
-    mesh.enable = true;
-    mesh.host = "BrightFalls";
     extraSettings."fpnas" = {
       HostName = "fpnas3.tailadca8a.ts.net";
       User = "fabrizio";
