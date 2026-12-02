@@ -1,7 +1,6 @@
 { ... }:
 {
   custom.git = {
-    enable = true;
     diffMergeTool = "nvimdiff";
     signing = {
       enable = true;
@@ -9,16 +8,6 @@
         * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDrJTfkpn4k43/HcSuhM71ciHXAwjMphCxZXRR3zLhPG
       '';
     };
-    includes = [
-      {
-        contents = {
-          user = {
-            email = "matteo.pacini@transreport.co.uk";
-          };
-        };
-        condition = "gitdir:/Users/matteo/Work/";
-      }
-    ];
   };
 
   custom.ssh = {

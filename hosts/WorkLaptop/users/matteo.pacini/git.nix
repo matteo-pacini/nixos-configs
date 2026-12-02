@@ -1,7 +1,6 @@
 { config, pkgs, ... }:
 {
   custom.git = {
-    enable = true;
     diffMergeTool = "nvimdiff";
     signing = {
       enable = true;

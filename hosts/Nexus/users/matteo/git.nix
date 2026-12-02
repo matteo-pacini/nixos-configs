@@ -1,7 +1,6 @@
 { ... }:
 {
   custom.git = {
-    enable = true;
     signing = {
       enable = true;
       allowedSignersContent = ''

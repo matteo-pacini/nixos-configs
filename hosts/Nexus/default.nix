@@ -101,6 +101,7 @@
     home-manager.users.matteo = lib.mkMerge (
       modulesFor "homeManager" [
         "dracula"
+        "git"
         "atuin"
         "zsh"
         "shell-tools"

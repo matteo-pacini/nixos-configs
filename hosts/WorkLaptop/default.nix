@@ -90,6 +90,7 @@
       modulesFor "homeManager" [
         "firefox"
         "dracula"
+        "git"
         "atuin"
         "zsh"
         "nushell"
