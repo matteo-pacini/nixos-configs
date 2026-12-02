@@ -1,8 +1,5 @@
 { config, pkgs, ... }:
 let
-  # n8n's podman network — see the file for why this is not a literal.
-  podmanSubnet = import ./n8n/bridge-subnet.nix;
-
   securityHeaders = ''
     header {
       -Server  # Hide Caddy version (security hardening)
@@ -20,11 +17,9 @@ let
 
   # Gate for vhosts that must not answer the internet. Nothing is
   # port-forwarded to :443, but this source-IP check is what keeps the
-  # services private if that ever changes. The podman bridge is listed because
-  # n8n's agent tools reach these hosts from inside the container.
-
+  # services private if that ever changes.
   privateOnly = ''
-    @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 ${podmanSubnet} 127.0.0.1/8
+    @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 127.0.0.1/8
     respond @external 403
     @ci remote_ip ${ciPool}
     respond @ci 403
@@ -70,41 +65,6 @@ in
           }
 
           reverse_proxy 127.0.0.1:8096
-        '';
-      };
-
-      "n8n.matteopacini.me" = {
-        logFormat = ''
-          output file /var/log/caddy/access.log
-          format json
-        '';
-        extraConfig = ''
-          header {
-            -Server  # Hide Caddy version (security hardening)
-            X-Content-Type-Options nosniff
-            -X-Frame-Options  # Strip n8n's X-Frame-Options to allow HA iframe embedding
-            Content-Security-Policy "frame-ancestors 'self' https://home.matteopacini.me"
-            Referrer-Policy no-referrer
-            Strict-Transport-Security "max-age=31536000; includeSubDomains"
-          }
-
-          # LAN + tailnet only. n8n's UI has its own login, but the Paperless
-          # document agent is reached through webhook paths that take no
-          # credentials, so without this gate the archive is queryable by
-          # anyone who learns the URL. Home Assistant calls n8n over loopback
-          # (webhook_conversation -> 127.0.0.1:5678), so nothing here needs to
-          # be reachable from outside.
-          @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 127.0.0.1/8
-          respond @external 403
-          @ci remote_ip ${ciPool}
-          respond @ci 403
-
-          # Larger limit for workflow imports/exports and webhook payloads
-          request_body {
-            max_size 16MB
-          }
-
-          reverse_proxy 127.0.0.1:5678
         '';
       };
 
@@ -199,21 +159,19 @@ in
         extraConfig = ''
           ${securityHeaders}
 
-          # Read-only window onto VictoriaMetrics for n8n's metrics agent.
-          # n8n runs in a podman container, so it cannot reach the archive's
-          # loopback listener; this vhost is the only way in.
+          # Read-only window onto VictoriaMetrics, whose own listener is
+          # loopback-only.
           #
           # Everything is wrapped in `route` so the directives run top to
           # bottom. Caddy's default ordering puts reverse_proxy after respond
           # but handle before it, and a gate that runs after the thing it
           # guards is not a gate.
           route {
-            # LAN, tailnet, the podman bridge, and the host itself. Nothing
-            # resolves this name today except n8n's --add-host entry; if a
-            # record is ever added it should CNAME to nexus-ts like grafana,
+            # LAN, tailnet, and the host itself. If a DNS record is ever
+            # added for this name it should CNAME to nexus-ts like grafana,
             # and this source-IP gate stays the thing that actually enforces
             # reachability.
-            @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 ${podmanSubnet} 127.0.0.1/8
+            @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 127.0.0.1/8
             respond @external 403
             @ci remote_ip ${ciPool}
             respond @ci 403
@@ -249,11 +207,10 @@ in
             Strict-Transport-Security "max-age=31536000; includeSubDomains"
           }
 
-          # LAN, tailnet and the podman bridge. The name CNAMEs to nexus-ts, a
-          # 100.x address nothing off-tailnet can route, and this source-IP
-          # gate is what keeps everyone else off the document archive. n8n's document agent reaches Paperless through this vhost
-          # and arrives from the bridge, not a LAN address.
-          @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 ${podmanSubnet} 127.0.0.1/8
+          # LAN and tailnet. The name CNAMEs to nexus-ts, a 100.x address
+          # nothing off-tailnet can route, and this source-IP gate is what
+          # keeps everyone else off the document archive.
+          @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 127.0.0.1/8
           respond @external 403
           @ci remote_ip ${ciPool}
           respond @ci 403

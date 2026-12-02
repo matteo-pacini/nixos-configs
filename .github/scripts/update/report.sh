@@ -117,12 +117,6 @@ cur=$(sed -nE 's#^ *comin\.url = "github:nlewo/comin/([^"]+)";$#\1#p' flake.nix)
 latest=$(newest_tag https://github.com/nlewo/comin 2>/dev/null)
 echo "- comin (\`flake.nix\`): ${cur:-unknown}, newest tag ${latest:-unknown}"
 
-# n8n: its release tags are "n8n@X.Y.Z".
-cur=$(sed -nE 's#^ *image = "docker\.n8n\.io/n8nio/n8n:([^"]+)";$#\1#p' hosts/Nexus/services/n8n/docker-compose.nix)
-latest=$(gh api repos/n8n-io/n8n/releases/latest --jq .tag_name 2>/dev/null)
-latest=${latest#n8n@}
-echo "- n8n image (\`hosts/Nexus/services/n8n/docker-compose.nix\`): ${cur:-unknown}, newest release ${latest:-unknown}"
-
 # kokoro-wyoming: Docker Hub tags, plain X.Y.Z only (others are cuda-* and v-prefixed twins).
 cur=$(sed -nE 's#^ *image = "docker\.io/nordwestt/kokoro-wyoming:([^"]+)";$#\1#p' hosts/Nexus/services/home-assistant/default.nix)
 latest=$(curl -fsS 'https://hub.docker.com/v2/repositories/nordwestt/kokoro-wyoming/tags?page_size=100' 2>/dev/null \

@@ -1,8 +1,4 @@
 { config, ... }:
-let
-  # n8n's podman network — see the file for why this is not a literal.
-  podmanSubnet = import ./n8n/bridge-subnet.nix;
-in
 {
   services.fail2ban = {
     enable = true;
@@ -16,7 +12,7 @@ in
       # Tailnet, both families. Devices here are already authenticated by
       # Tailscale before they reach Caddy, so banning them buys nothing — and
       # the caddy-http-auth failregex matches 403 as well as 401, which the
-      # LAN-only vhosts (grafana, photos, n8n, metrics) return by design to
+      # LAN-only vhosts (grafana, photos, metrics) return by design to
       # anyone outside the allowlist. With bantime-increment overalljails, a
       # few mistyped passwords would otherwise lock this machine out of every
       # service at once. Caddy listens dual-stack and every Tailscale node
@@ -24,13 +20,6 @@ in
       # half the exemption unwritten.
       "100.64.0.0/10"
       "fd7a:115c:a1e0::/48"
-      # Podman bridge. n8n runs here and reaches Caddy like any other client,
-      # so its requests are subject to both caddy jails. The metrics agent
-      # writes MetricsQL, and VictoriaMetrics answers a malformed query, a bad
-      # duration or a bad step with 400 — which caddy-botsearch bans on at
-      # maxretry 2. Without this the agent firewalls itself out on its second
-      # bad guess, and overalljails escalates that to 64 days.
-      podmanSubnet
     ];
     bantime = "1h";
     bantime-increment = {
@@ -69,19 +58,6 @@ in
           logpath = "/var/log/caddy/access.log";
           backend = "auto"; # Required for file-based monitoring
           maxretry = 2;
-        };
-      };
-
-      n8n-auth = {
-        settings = {
-          enabled = true;
-          filter = "n8n-auth";
-          port = "http,https";
-          logpath = "/var/log/caddy/access.log";
-          backend = "auto"; # Required for file-based monitoring
-          maxretry = 3;
-          findtime = "43200"; # 12 hours
-          bantime = "86400"; # 24 hours
         };
       };
 
@@ -142,23 +118,14 @@ in
   # assets and API endpoints on every load, so a handful of 404s is normal
   # operation. With maxretry = 2 that was enough to ban a legitimate user
   # mid-session.
-  # metrics answers a malformed MetricsQL query with 400, which is a routine
-  # result of an agent composing a query, not bot probing. The podman ignoreIP
-  # entry already covers the only client that reaches it, so this is the
-  # second lock on the same door.
+  # metrics answers a malformed MetricsQL query, a bad duration or a bad
+  # step with 400, which is a routine result of composing a query, not bot
+  # probing.
   environment.etc."fail2ban/filter.d/caddy-botsearch.conf".text = ''
     [Definition]
     failregex = "client_ip":"<HOST>"(?:.*)"status":(?:404|400)
     datepattern = "ts":{Epoch}
-    ignoreregex = "host":"(?:home|jellyfin|nextcloud|n8n|cache|grafana|photos|metrics)\.matteopacini\.me"
-  '';
-
-  environment.etc."fail2ban/filter.d/n8n-auth.conf".text = ''
-    [Definition]
-    failregex = "client_ip":"<HOST>"(?:.*)"uri":".*/rest/login.*"(?:.*)"status":(?:401|403)
-                "client_ip":"<HOST>"(?:.*)"uri":".*/rest/.*"(?:.*)"status":401
-    datepattern = "ts":{Epoch}
-    ignoreregex =
+    ignoreregex = "host":"(?:home|jellyfin|nextcloud|cache|grafana|photos|metrics)\.matteopacini\.me"
   '';
 
   # Custom filter for Nextcloud authentication failures
