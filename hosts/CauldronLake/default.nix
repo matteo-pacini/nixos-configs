@@ -67,6 +67,7 @@
         "firefox"
         "dracula"
         "zsh"
+        "shell-tools"
       ]
       ++ [ (import ./users/debora) ]
     );

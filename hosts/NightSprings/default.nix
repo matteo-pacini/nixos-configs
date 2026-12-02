@@ -84,6 +84,7 @@
         "atuin"
         "zsh"
         "nushell"
+        "shell-tools"
       ]
       ++ [ (import ./users/matteo) ]
     );

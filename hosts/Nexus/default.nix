@@ -103,6 +103,7 @@
         "dracula"
         "atuin"
         "zsh"
+        "shell-tools"
       ]
       ++ [ (import ./users/matteo) ]
     );

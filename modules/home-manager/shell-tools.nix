@@ -10,7 +10,6 @@
     in
     {
       options.custom.shell-tools = {
-        enable = lib.mkEnableOption "Shell productivity tools (direnv, zoxide, fzf, bat, ripgrep)";
         fzf.batPreview = lib.mkOption {
           type = lib.types.bool;
           default = false;
@@ -28,35 +27,33 @@
         };
       };
 
-      config = lib.mkIf cfg.enable (
-        lib.mkMerge [
-          {
-            programs.direnv = {
-              enable = true;
-              enableZshIntegration = true;
-              nix-direnv.enable = true;
-            };
-            programs.zoxide = {
-              enable = true;
-              enableZshIntegration = true;
-            };
-            programs.fzf = {
-              enable = true;
-              enableZshIntegration = true;
-              # atuin owns Ctrl-R
-              historyWidget.command = "";
-            };
-          }
-          (lib.mkIf cfg.fzf.batPreview {
-            programs.fzf.defaultOptions = [ "--preview 'bat --color=always {}'" ];
-          })
-          (lib.mkIf cfg.bat.enable {
-            programs.bat.enable = true;
-          })
-          (lib.mkIf cfg.ripgrep.enable {
-            programs.ripgrep.enable = true;
-          })
-        ]
-      );
+      config = lib.mkMerge [
+        {
+          programs.direnv = {
+            enable = true;
+            enableZshIntegration = true;
+            nix-direnv.enable = true;
+          };
+          programs.zoxide = {
+            enable = true;
+            enableZshIntegration = true;
+          };
+          programs.fzf = {
+            enable = true;
+            enableZshIntegration = true;
+            # atuin owns Ctrl-R
+            historyWidget.command = "";
+          };
+        }
+        (lib.mkIf cfg.fzf.batPreview {
+          programs.fzf.defaultOptions = [ "--preview 'bat --color=always {}'" ];
+        })
+        (lib.mkIf cfg.bat.enable {
+          programs.bat.enable = true;
+        })
+        (lib.mkIf cfg.ripgrep.enable {
+          programs.ripgrep.enable = true;
+        })
+      ];
     };
 }

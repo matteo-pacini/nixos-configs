@@ -28,7 +28,6 @@
   flake.modules.homeManager.custom.imports = modulesFor "homeManager" [
     "git"
     "ssh"
-    "shell-tools"
     "nvf"
     "mpv"
     "starship"
