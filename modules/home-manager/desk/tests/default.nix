@@ -6,7 +6,12 @@
 # host name; desk-config-links reads each, and the checks of the Hyprland
 # config and the generated per-host files read BrightFalls' and
 # NightSprings-NixOS'.
-{ pkgs, homes }:
+# deskVMs: the desk VMs (lib/desk-vm.nix), which desk-vm-eval evaluates.
+{
+  pkgs,
+  homes,
+  deskVMs,
+}:
 let
   bf = homes.BrightFalls;
   # BrightFalls' generated host.lua (custom.desk), laid out by the checks
@@ -40,6 +45,32 @@ pkgs.lib.fix (self: {
       "brightfalls-tests"
       "hypr-config"
     ]
+  );
+
+  # Evaluation only: every desk VM's drivers evaluate, its node has no
+  # network, and every secret it is given is a store file of invented
+  # content. Builds nothing of the VMs (they need KVM).
+  desk-vm-eval = pkgs.writeText "desk-vm-eval" (
+    pkgs.lib.concatStrings (
+      pkgs.lib.mapAttrsToList (
+        name: vm:
+        let
+          node = vm.nodes.machine;
+          secrets = pkgs.lib.attrValues node.age.secrets;
+          check = what: ok: if ok then true else throw "desk-vm-eval: ${name}: ${what}";
+        in
+        assert check "QEMU networking options" (node.virtualisation.qemu.networkingOptions == [ ]);
+        assert check "VLANs" (node.virtualisation.vlans == [ ]);
+        assert check "an interface" (node.networking.interfaces == { });
+        assert check "a secret outside the store" (
+          pkgs.lib.all (s: pkgs.lib.hasPrefix builtins.storeDir s.path) secrets
+        );
+        builtins.unsafeDiscardStringContext ''
+          ${name} ${vm.driver.drvPath}
+          ${name} ${vm.driverInteractive.drvPath}
+        ''
+      ) deskVMs
+    )
   );
 
   # The export of calendar/fixtures/ as of CALENDAR_NOW must equal

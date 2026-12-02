@@ -82,6 +82,7 @@
 
     let
       mkHost = import ./lib/mk-host.nix { inherit inputs self; };
+      deskVM = import ./lib/desk-vm.nix { inherit inputs self; };
     in
     {
       nixosConfigurations."BrightFalls" = mkHost {
@@ -160,6 +161,15 @@
         }/bin/xcode-fetch";
       };
 
+      # The desk of a desk host in a headless VM, on fake data:
+      # nix run .#desk-vm -- --help. Not in checks or CI: it needs KVM, and
+      # desk-vm-eval in the desk's checks evaluates it.
+      apps.x86_64-linux.desk-vm = {
+        type = "app";
+        program = "${deskVM.launcher}/bin/desk-vm";
+      };
+      legacyPackages.x86_64-linux.desk-vm = deskVM.vms;
+
       checks = inputs.nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-darwin" ] (
         system:
         import ./modules/home-manager/herdr/tests { pkgs = inputs.nixpkgs.legacyPackages.${system}; }
@@ -172,6 +182,7 @@
             homes.BrightFalls = self.nixosConfigurations.BrightFalls.config.home-manager.users.matteo;
             homes."NightSprings-NixOS" =
               self.nixosConfigurations."NightSprings-NixOS".config.home-manager.users.matteo;
+            deskVMs = deskVM.vms;
           }
           // import ./modules/home-manager/herdr/tests/headless.nix {
             pkgs = inputs.nixpkgs.legacyPackages.${system};
