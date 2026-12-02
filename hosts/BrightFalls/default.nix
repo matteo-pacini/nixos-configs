@@ -10,6 +10,7 @@
       "home-manager"
       "BrightFalls-disko"
       "agenix"
+      "openrouter"
     ];
   };
 
@@ -123,10 +124,6 @@
     home-manager.backupFileExtension = "backup";
     home-manager.users.matteo = import ./users/matteo;
     age.secrets."brightfalls/attic-netrc".file = ../../secrets/brightfalls/attic-netrc.age;
-    age.secrets."openrouter.env" = {
-      file = ../../secrets/shared/openrouter.env.age;
-      owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
-    };
     # Read by the calendar-sync user service and the Quickshell panel.
     age.secrets."shared/caldav-url" = {
       file = ../../secrets/shared/caldav-url.age;

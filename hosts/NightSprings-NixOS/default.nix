@@ -13,6 +13,7 @@
       "NightSprings-NixOS-wiring"
       "home-manager-aurora"
       "agenix"
+      "openrouter"
     ];
   };
 
@@ -171,10 +172,6 @@
     home-manager.users.matteo = import ./users/matteo;
     age.secrets."nightsprings-nixos/attic-netrc".file =
       ../../secrets/nightsprings-nixos/attic-netrc.age;
-    age.secrets."openrouter.env" = {
-      file = ../../secrets/shared/openrouter.env.age;
-      owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
-    };
     # Read by the calendar-sync user service and the Quickshell panel.
     age.secrets."shared/caldav-url" = {
       file = ../../secrets/shared/caldav-url.age;

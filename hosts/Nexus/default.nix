@@ -8,6 +8,7 @@
       "Nexus-wiring"
       "home-manager"
       "agenix"
+      "openrouter"
     ];
   };
 
@@ -145,10 +146,6 @@
       owner = "sshca";
       group = "sshca";
       mode = "400";
-    };
-    age.secrets."openrouter.env" = {
-      file = ../../secrets/shared/openrouter.env.age;
-      owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
     };
   };
 }

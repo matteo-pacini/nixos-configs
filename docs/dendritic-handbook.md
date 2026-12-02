@@ -164,9 +164,9 @@ The order of `features` is module order, so it is part of the drvPath. Each
 host lists `overlays` (after `aurora` on NightSprings-NixOS; InstallerISO
 starts with `installer` and has no overlays), `custom`, its own module
 `<Host>`, its `<Host>-wiring` module (its overlay from `overlays/<host>.nix`,
-`home-manager.users`, its `age.secrets`, on the Macs `nix-homebrew.user`),
+`home-manager.users`, its own `age.secrets`, on the Macs `nix-homebrew.user`),
 then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
-`BrightFalls-disko`, `mac-app-util` and `homebrew`. The relative order of
+`openrouter`, `BrightFalls-disko`, `mac-app-util` and `homebrew`. The relative order of
 those last ones differs between hosts; it is whatever keeps each host's
 drvPath, so keep it unless the gate allows otherwise.
 
@@ -197,6 +197,7 @@ main user's name by hand.
 | `modules/home-manager/*.nix` and its directories | `flake.modules.homeManager.<name>` |
 | `modules/custom.nix` | the `custom` bundle of each class: every `custom.*` option module, in a fixed order |
 | `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
+| `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
 | `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module and the homeManager `custom` bundle in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
 | `modules/darwin/mac-app-util.nix`, `modules/darwin/homebrew.nix` | the two Mac-only features |
 | `modules/outputs.nix` | `flake.checks`, `flake.apps`, `flake.formatter` |
