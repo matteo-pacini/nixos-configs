@@ -7,15 +7,10 @@
       ...
     }:
     let
-      cfg = config.custom.deskWallpaper;
       left = "${../../../../assets/wallpapers/left.png}";
     in
     {
-      options.custom.deskWallpaper = {
-        enable = lib.mkEnableOption "per-display desktop pictures for the desk's two monitors (README.md)";
-      };
-
-      config = lib.mkIf cfg.enable {
+      config = {
         # For `desk-wallpaper list` by hand.
         home.packages = [ pkgs.desk-wallpaper ];
 

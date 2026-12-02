@@ -132,5 +132,5 @@ The short version:
 | BrightFalls Hyprland session and Quickshell shell: how to work on it (process, testing, safety rules, code map, open work) | `modules/home-manager/desk/AGENTS.md` |
 | BrightFalls Hyprland session and Quickshell shell: what each piece is (layers, activation, `desk-nest`, every panel, lock screen, calendar sync) | `modules/home-manager/desk/README.md` |
 | mpv module (where each vendored file comes from, how to check for updates) | `modules/home-manager/mpv/README.md` |
-| Wallpapers: the shared PNGs (`assets/wallpapers/`), the Macs' per-display agent (`custom.deskWallpaper`, `desk-wallpaper`) | `modules/home-manager/darwin/desk-wallpaper/README.md`; BrightFalls' hyprpaper: `modules/home-manager/desk/README.md`, "Wallpaper" |
+| Wallpapers: the shared PNGs (`assets/wallpapers/`), the Macs' per-display agent (`desk-wallpaper`) | `modules/home-manager/darwin/desk-wallpaper/README.md`; BrightFalls' hyprpaper: `modules/home-manager/desk/README.md`, "Wallpaper" |
 | Herdr module (mods, workbench layout, agent labels, tests) | `modules/home-manager/herdr/README.md`; how to change it: `modules/home-manager/herdr/AGENTS.md` |

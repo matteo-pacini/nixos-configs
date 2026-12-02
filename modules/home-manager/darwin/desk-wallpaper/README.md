@@ -2,8 +2,9 @@
 
 The two Macs share the desk's monitors with BrightFalls through a KVM and
 show the same pictures on them: the ASUS (left) gets `assets/wallpapers/left.png`,
-the Dell (right) gets `assets/wallpapers/right.png`. Enabled per user with
-`custom.deskWallpaper.enable = true;`. Pictures, display names and ids are
+the Dell (right) gets `assets/wallpapers/right.png`. Every Mac user has it: the darwin
+`home-manager` feature (`modules/home-manager.nix`) puts it in
+`sharedModules`. Pictures, display names and ids are
 fixed in `default.nix`, since both Macs sit at the same desk.
 
 ## How it works
@@ -45,8 +46,10 @@ launchctl print gui/$UID/org.nix-community.home.desk-wallpaper
 tail -f ~/Library/Logs/desk-wallpaper.log
 ```
 
-To turn it off on one Mac, set `custom.deskWallpaper.enable = false;` for
-that user and switch: Home Manager unloads the agent. The pictures it set
+It has no switch of its own. To turn it off on one Mac, move `desk-wallpaper`
+from the darwin `home-manager` feature's `sharedModules` to the feature list
+of the user on the Mac that keeps it (docs/dendritic-handbook.md §11) and
+switch: Home Manager unloads the agent on the other. The pictures it set
 stay until changed by hand.
 
 ## Changing things
