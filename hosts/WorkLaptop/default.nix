@@ -82,12 +82,11 @@
       system.configurationRevision = flake.rev or flake.dirtyRev or null;
     };
 
-  # The host's overlay, Home Manager user, Homebrew user and secrets.
+  # The host's overlay, Home Manager user and secrets.
   flake.modules.darwin.WorkLaptop-wiring = {
     nixpkgs.overlays = [ (import ../../overlays/worklaptop.nix) ];
     home-manager.backupFileExtension = "backup";
     home-manager.users."matteo.pacini" = import ./users/matteo.pacini;
-    nix-homebrew.user = "matteo.pacini";
     age.secrets."worklaptop/attic-netrc".file = ../../secrets/worklaptop/attic-netrc.age;
   };
 }

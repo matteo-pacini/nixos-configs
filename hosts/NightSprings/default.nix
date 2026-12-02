@@ -73,12 +73,11 @@
       system.configurationRevision = flake.rev or flake.dirtyRev or null;
     };
 
-  # The host's overlay, Home Manager user, Homebrew user and secrets.
+  # The host's overlay, Home Manager user and secrets.
   flake.modules.darwin.NightSprings-wiring = {
     nixpkgs.overlays = [ (import ../../overlays/nightsprings.nix) ];
     home-manager.backupFileExtension = "backup";
     home-manager.users.matteo = import ./users/matteo;
-    nix-homebrew.user = "matteo";
     age.secrets."nightsprings/attic-netrc".file = ../../secrets/nightsprings/attic-netrc.age;
   };
 }
