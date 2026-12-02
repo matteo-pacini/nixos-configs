@@ -102,6 +102,7 @@
       modulesFor "homeManager" [
         "dracula"
         "atuin"
+        "zsh"
       ]
       ++ [ (import ./users/matteo) ]
     );

@@ -82,6 +82,7 @@
         "firefox"
         "dracula"
         "atuin"
+        "zsh"
       ]
       ++ [ (import ./users/matteo) ]
     );

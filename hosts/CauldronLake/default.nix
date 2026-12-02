@@ -66,9 +66,12 @@
       modulesFor "homeManager" [
         "firefox"
         "dracula"
+        "zsh"
       ]
       ++ [ (import ./users/debora) ]
     );
-    home-manager.users.matteo = import ./users/matteo;
+    home-manager.users.matteo = lib.mkMerge (
+      modulesFor "homeManager" [ "zsh" ] ++ [ (import ./users/matteo) ]
+    );
   };
 }

@@ -1,7 +1,6 @@
 { ... }:
 {
   custom.zsh = {
-    enable = true;
     suggestionAliases = true;
     darwinAliases = true;
   };
