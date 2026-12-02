@@ -137,6 +137,7 @@
         "zsh"
         "nushell"
         "shell-tools"
+        "nvf"
       ]
       ++ [ (import ./users/matteo) ]
     );

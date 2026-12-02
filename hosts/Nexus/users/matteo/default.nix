@@ -8,7 +8,6 @@
   home.username = "matteo";
   home.homeDirectory = "/home/matteo";
 
-  custom.nvf.enable = true;
   custom.starship.enable = true;
   custom.claude-code.enable = true;
   custom.codex.enable = true;

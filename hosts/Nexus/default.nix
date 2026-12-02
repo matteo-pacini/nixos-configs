@@ -104,6 +104,7 @@
         "atuin"
         "zsh"
         "shell-tools"
+        "nvf"
       ]
       ++ [ (import ./users/matteo) ]
     );

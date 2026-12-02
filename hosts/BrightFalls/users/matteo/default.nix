@@ -51,7 +51,6 @@
       maicord
     ];
 
-  custom.nvf.enable = true;
   custom.ghostty.enable = true;
   programs.ghostty.settings.background-opacity = lib.mkForce 0.85;
   custom.starship.enable = true;

@@ -20,7 +20,6 @@
     rotate-github-key
     loopwm
   ];
-  custom.nvf.enable = true;
   custom.nushell.darwinAliases = true;
   custom.starship.enable = true;
   custom.ghostty.enable = true;
