@@ -19,12 +19,11 @@ fi
 
 updaters=(
   maicord exiled-exchange-2 path-of-building-poe2
-  webhook-conversation petlibro metron calendar-card-pro zp-cards
+  petlibro metron calendar-card-pro zp-cards
   reshade-linux hex
 )
 rows=()
 failed=()
-patch_note=
 
 for name in "${updaters[@]}"; do
   case $name in
@@ -47,9 +46,6 @@ for name in "${updaters[@]}"; do
       read -r old new compare <<<"$result"
       git commit -q -a -m "chore($scope): $name $old -> $new"
       rows+=("| $name | $old -> $new | $compare |")
-      if [ "$name" = webhook-conversation ]; then
-        patch_note="webhook-conversation moved: check that \`hosts/Nexus/services/home-assistant/patches/webhook-conversation-stream-errors.patch\` is still needed and still right."
-      fi
     else
       git reset -q --hard HEAD
     fi
@@ -75,10 +71,6 @@ done
     printf '%s\n' "${rows[@]}"
   else
     echo "No package moved."
-  fi
-  if [ -n "$patch_note" ]; then
-    echo
-    echo "$patch_note"
   fi
   echo
   if [ "${#failed[@]}" -gt 0 ]; then

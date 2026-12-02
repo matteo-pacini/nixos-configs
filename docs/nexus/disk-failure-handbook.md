@@ -345,7 +345,6 @@ sudo systemctl stop \
   jellyfin nzbget nzbhydra2 radarr sonarr \
   paperless-web paperless-scheduler paperless-consumer paperless-task-queue \
   phpfpm-nextcloud nginx
-sudo systemctl stop podman-compose-nexus-n8n-root.target
 sudo systemctl stop \
   nextcloud-cron.service nextcloud-scan-external.service 2>/dev/null || true
 

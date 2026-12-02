@@ -30,14 +30,10 @@ let
     "phpfpm-nextcloud"
     "nginx"
   ];
-  affectedComposeTargets = [
-    "nexus-n8n"
-  ];
   nextcloudTimers = [
     "nextcloud-cron.timer"
     "nextcloud-scan-external.timer"
   ];
-  fullComposeTargetName = shortName: "podman-compose-${shortName}-root.target";
 
   b2Endpoint = "s3:s3.eu-central-003.backblazeb2.com";
 
@@ -170,9 +166,6 @@ let
     cleanup() {
       ${lib.concatMapStringsSep "\n  " (timer: "systemctl start ${timer}") nextcloudTimers}
       ${lib.concatMapStringsSep "\n  " (service: "systemctl start ${service}") affectedServices}
-      ${lib.concatMapStringsSep "\n  " (
-        service: "systemctl start ${fullComposeTargetName service}"
-      ) affectedComposeTargets}
     }
     trap cleanup EXIT
 
@@ -181,10 +174,6 @@ let
     sleep 60
 
     ${lib.concatMapStringsSep "\n" (service: "systemctl stop ${service}") affectedServices}
-
-    ${lib.concatMapStringsSep "\n" (
-      service: "systemctl stop ${fullComposeTargetName service}"
-    ) affectedComposeTargets}
 
     # Stop Nextcloud background timers to prevent writes during SnapRAID sync
     ${lib.concatMapStringsSep "\n" (timer: "systemctl stop ${timer}") nextcloudTimers}
@@ -209,7 +198,6 @@ let
     mkdir -p ${backupDestination}/paperless
     ''${RSYNC_CMD} ${config.services.paperless.dataDir}/ ${backupDestination}/paperless/data/
     ''${RSYNC_CMD} ${config.services.paperless.mediaDir}/ ${backupDestination}/paperless/media/
-    ''${RSYNC_CMD} /var/lib/n8n ${backupDestination}/
     ''${RSYNC_CMD} /diskpool/nextcloud ${backupDestination}/
 
     ${pkgs.snapraid}/bin/snapraid --force-zero sync

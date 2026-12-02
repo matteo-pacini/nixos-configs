@@ -32,7 +32,6 @@ in
       "sonarr-main"
       "sonarr-log"
       "grafana"
-      "n8n"
       # Metron (named after its old name, ZPMyFitnessCards), owned by hass
       # below.
       "zp_my_fitness"
@@ -60,10 +59,6 @@ in
       }
       {
         name = "grafana";
-        ensureDBOwnership = true;
-      }
-      {
-        name = "n8n";
         ensureDBOwnership = true;
       }
     ];

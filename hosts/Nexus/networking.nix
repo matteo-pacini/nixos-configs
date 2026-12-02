@@ -52,10 +52,6 @@
           ip saddr { 192.168.10.0/24, 192.168.20.143 } tcp dport { ${uiPorts} } accept
         '';
 
-      # n8n's paperless agent tools call 28981 from inside the container;
-      # that traffic arrives via the podman bridge, not a trusted saddr.
-      interfaces."podman*".allowedTCPPorts = [ config.services.paperless.port ];
-
       # Allow HTTP/3 (QUIC) for Caddy
       allowedUDPPorts = [
         443 # HTTP/3 (QUIC)

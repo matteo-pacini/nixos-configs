@@ -24,7 +24,6 @@ in
   path-of-building-poe2 = pkgs.callPackage ./path-of-building-poe2.nix { };
   reshade-linux = pkgs.callPackage ./reshade-linux { };
 
-  webhook-conversation = pkgs.callPackage ./home-assistant/webhook-conversation.nix { };
   petlibro = pkgs.callPackage ./home-assistant/petlibro.nix { };
   metron = pkgs.callPackage ./home-assistant/metron.nix { };
   calendar-card-pro = pkgs.callPackage ./home-assistant/calendar-card-pro.nix { };
