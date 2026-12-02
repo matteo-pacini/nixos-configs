@@ -68,11 +68,16 @@
         "dracula"
         "zsh"
         "shell-tools"
+        "starship"
       ]
       ++ [ (import ./users/debora) ]
     );
     home-manager.users.matteo = lib.mkMerge (
-      modulesFor "homeManager" [ "zsh" ] ++ [ (import ./users/matteo) ]
+      modulesFor "homeManager" [
+        "zsh"
+        "starship"
+      ]
+      ++ [ (import ./users/matteo) ]
     );
   };
 }

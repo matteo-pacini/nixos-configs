@@ -105,6 +105,7 @@
         "zsh"
         "shell-tools"
         "nvf"
+        "starship"
       ]
       ++ [ (import ./users/matteo) ]
     );

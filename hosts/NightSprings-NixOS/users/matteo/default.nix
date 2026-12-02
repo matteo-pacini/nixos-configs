@@ -29,7 +29,6 @@
     vulkan-tools
     mesa-demos
   ];
-  custom.starship.enable = true;
   custom.ghostty.enable = true;
   programs.ghostty.settings.background-opacity = lib.mkForce 0.85;
   custom.claude-code.enable = true;

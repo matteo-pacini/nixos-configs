@@ -21,7 +21,6 @@
   ];
 
   custom.nushell.darwinAliases = true;
-  custom.starship.enable = true;
   custom.ghostty.enable = true;
   custom.claude-code.enable = true;
   custom.codex.enable = true;

@@ -139,6 +139,7 @@
         "shell-tools"
         "nvf"
         "mpv"
+        "starship"
       ]
       ++ [ (import ./users/matteo) ]
     );

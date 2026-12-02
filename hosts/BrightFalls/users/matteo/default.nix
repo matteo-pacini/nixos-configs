@@ -53,7 +53,6 @@
 
   custom.ghostty.enable = true;
   programs.ghostty.settings.background-opacity = lib.mkForce 0.85;
-  custom.starship.enable = true;
   custom.claude-code.enable = true;
   custom.claude-code.chrome.enable = true;
   custom.codex.enable = true;

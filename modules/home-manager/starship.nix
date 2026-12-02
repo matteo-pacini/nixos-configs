@@ -1,20 +1,8 @@
 {
   flake.modules.homeManager.starship =
+    { pkgs, ... }:
     {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
-    let
-      cfg = config.custom.starship;
-    in
-    {
-      options.custom.starship = {
-        enable = lib.mkEnableOption "Starship prompt with Dracula theme";
-      };
-
-      config = lib.mkIf cfg.enable {
+      config = {
         programs.starship = {
           enable = true;
           enableZshIntegration = true;
