@@ -494,8 +494,8 @@ A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
 
 Home Manager puts the three links in place at every activation: at boot
 (comin) and on `nixos-rebuild switch`. A real file or directory where a link
-goes is moved aside to `<path>.backup` first (`backupFileExtension` in
-`flake.nix`); if `<path>.backup` already exists, activation stops before
+goes is moved aside to `<path>.backup` first (`home-manager.backupFileExtension` in
+`hosts/BrightFalls/default.nix`); if `<path>.backup` already exists, activation stops before
 linking anything and names the path, and the fix is to move that `.backup`
 away and switch again. Nothing deletes a `.backup`.
 
@@ -2200,7 +2200,7 @@ CalDAV server ──pimsync, one way──▶ ~/.local/share/calendars/       (v
 Three agenix files, encrypted to the BrightFalls and NightSprings-NixOS host keys
 (`secrets/secrets.nix`) and decrypted at activation to
 `/run/agenix/shared/caldav-{url,user,password}`, owner `matteo`, mode
-0400 (`age.secrets` in `flake.nix`):
+0400 (`age.secrets` in each host's `secrets.nix`):
 
 | File | Holds |
 |------|-------|

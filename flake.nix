@@ -81,323 +81,44 @@
     inputs@{ self, ... }:
 
     let
-      baseOverlays = [
-        inputs.nur.overlays.default
-        (import ./overlays/shared.nix { inherit inputs; })
-      ];
-      # custom.host (lib/host.nix) for a configuration and every one of its
-      # Home Manager users.
-      hostIdentity =
-        name: user: system:
-        let
-          identity = {
-            imports = [ ./lib/host.nix ];
-            custom.host = { inherit name user system; };
-          };
-        in
-        {
-          imports = [ identity ];
-          home-manager.sharedModules = [ identity ];
-        };
+      mkHost = import ./lib/mk-host.nix { inherit inputs self; };
     in
     {
-      nixosModules.default = {
-        imports = [
-          ./modules/nixos/nix-core.nix
-          ./modules/nixos/locale.nix
-          ./modules/nixos/bluetooth.nix
-          ./modules/nixos/fonts.nix
-          ./modules/nixos/kernel.nix
-          ./modules/nixos/apcupsd-multi.nix
-          ./modules/nixos/nix-index.nix
-          ./modules/nixos/ssh-mesh.nix
-          ./modules/nixos/auto-deploy.nix
-          ./modules/nixos/desk.nix
-        ];
-      };
-
-      darwinModules.default = {
-        imports = [
-          ./modules/darwin/nix-core.nix
-          ./modules/darwin/system-defaults.nix
-          ./modules/darwin/fonts.nix
-          ./modules/darwin/nix-index.nix
-          ./modules/darwin/ssh-mesh.nix
-          ./modules/darwin/auto-deploy.nix
-          ./modules/darwin/xcode.nix
-        ];
-      };
-
-      homeManagerModules.default = {
-        imports = [
-          ./modules/home-manager/firefox.nix
-          ./modules/home-manager/dracula.nix
-          ./modules/home-manager/git.nix
-          ./modules/home-manager/ssh.nix
-          ./modules/home-manager/atuin.nix
-          ./modules/home-manager/zsh.nix
-          ./modules/home-manager/nushell.nix
-          ./modules/home-manager/shell-tools.nix
-          ./modules/home-manager/nvf.nix
-          ./modules/home-manager/mpv
-          ./modules/home-manager/starship.nix
-          ./modules/home-manager/ghostty.nix
-          ./modules/home-manager/claude-code.nix
-          ./modules/home-manager/codex.nix
-          ./modules/home-manager/opencode.nix
-          ./modules/home-manager/phone-scrcpy.nix
-          ./modules/home-manager/herdr
-          ./modules/home-manager/hex.nix
-          ./modules/home-manager/desk
-          ./modules/home-manager/release-check.nix
-        ];
-      };
-
-      nixosConfigurations."BrightFalls" = inputs.nixpkgs.lib.nixosSystem {
+      nixosConfigurations."BrightFalls" = mkHost {
+        name = "BrightFalls";
         system = "x86_64-linux";
-        specialArgs = {
-          inherit inputs;
-        };
-        modules = [
-          {
-            nixpkgs.overlays = baseOverlays ++ [ (import ./overlays/brightfalls.nix) ];
-          }
-          self.nixosModules.default
-          ./hosts/BrightFalls
-          (hostIdentity "BrightFalls" "matteo" "x86_64-linux")
-          inputs.home-manager.nixosModules.home-manager
-          {
-            home-manager.backupFileExtension = "backup";
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.users.matteo = import ./hosts/BrightFalls/users/matteo;
-            home-manager.extraSpecialArgs = {
-              inherit inputs;
-            };
-            home-manager.sharedModules = [
-              inputs.nvf.homeModules.default
-              self.homeManagerModules.default
-            ];
-          }
-          inputs.disko.nixosModules.disko
-          ./hosts/BrightFalls/disko.nix
-          inputs.agenix.nixosModules.default
-          {
-            age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-            age.secrets."brightfalls/attic-netrc".file = ./secrets/brightfalls/attic-netrc.age;
-            age.secrets."openrouter.env" = {
-              file = ./secrets/shared/openrouter.env.age;
-              owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
-            };
-            # Read by the calendar-sync user service and the Quickshell panel.
-            age.secrets."shared/caldav-url" = {
-              file = ./secrets/shared/caldav-url.age;
-              owner = "matteo";
-            };
-            age.secrets."shared/caldav-user" = {
-              file = ./secrets/shared/caldav-user.age;
-              owner = "matteo";
-            };
-            age.secrets."shared/caldav-password" = {
-              file = ./secrets/shared/caldav-password.age;
-              owner = "matteo";
-            };
-            # Read by desk-mqtt, which the Quickshell office panel runs.
-            age.secrets."brightfalls/office-mqtt" = {
-              file = ./secrets/brightfalls/office-mqtt.age;
-              owner = "matteo";
-            };
-            # Read by desk-weather, which the Quickshell weather panel runs.
-            age.secrets."shared/weather" = {
-              file = ./secrets/shared/weather.age;
-              owner = "matteo";
-            };
-          }
-        ];
+        extraModules = [ inputs.disko.nixosModules.disko ];
       };
-      nixosConfigurations."Nexus" = inputs.nixpkgs.lib.nixosSystem {
+      nixosConfigurations."Nexus" = mkHost {
+        name = "Nexus";
         system = "x86_64-linux";
-        specialArgs = {
-          inherit inputs;
-        };
-        modules = [
-          {
-            nixpkgs.overlays = baseOverlays ++ [
-              (import ./overlays/nexus.nix)
-            ];
-          }
-          self.nixosModules.default
-          ./hosts/Nexus
-          (hostIdentity "Nexus" "matteo" "x86_64-linux")
-          inputs.home-manager.nixosModules.home-manager
-          {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.users.matteo = import ./hosts/Nexus/users/matteo;
-            home-manager.extraSpecialArgs = {
-              inherit inputs;
-            };
-            home-manager.sharedModules = [
-              inputs.nvf.homeModules.default
-              self.homeManagerModules.default
-            ];
-          }
-          inputs.agenix.nixosModules.default
-          {
-            age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-            age.secrets."nexus/disk0".file = ./secrets/nexus/disk0.age;
-            age.secrets."nexus/disk1".file = ./secrets/nexus/disk1.age;
-            age.secrets."nexus/disk2".file = ./secrets/nexus/disk2.age;
-            age.secrets."nexus/disk3".file = ./secrets/nexus/disk3.age;
-            age.secrets."nexus/disk4".file = ./secrets/nexus/disk4.age;
-            age.secrets."nexus/disk5".file = ./secrets/nexus/disk5.age;
-            age.secrets."nexus/disk6".file = ./secrets/nexus/disk6.age;
-            age.secrets."nexus/disk7".file = ./secrets/nexus/disk7.age;
-            age.secrets."nexus/disk8".file = ./secrets/nexus/disk8.age;
-            age.secrets."nexus/disk9".file = ./secrets/nexus/disk9.age;
-            age.secrets."nexus/attic-env".file = ./secrets/nexus/attic-env.age;
-            age.secrets."nexus/attic-netrc".file = ./secrets/nexus/attic-netrc.age;
-            age.secrets."nexus/janitor.env".file = ./secrets/nexus/janitor.env.age;
-            age.secrets."nexus/restic-env".file = ./secrets/nexus/restic-env.age;
-            age.secrets."nexus/restic-password".file = ./secrets/nexus/restic-password.age;
-            age.secrets."nexus/route53-env".file = ./secrets/nexus/route53-env.age;
-            age.secrets."nexus/fuel-finder".file = ./secrets/nexus/fuel-finder.age;
-            age.secrets."nexus/fuel-finder-station".file = ./secrets/nexus/fuel-finder-station.age;
-            age.secrets."nexus/fpnas-sync-key" = {
-              file = ./secrets/nexus/fpnas-sync-key.age;
-              owner = "fabrizio"; # fpnas-sync runs as fabrizio so pulled files get its ownership
-              mode = "400";
-            };
-
-            age.secrets."nexus/grafana-admin-password" = {
-              file = ./secrets/nexus/grafana-admin-password.age;
-              owner = "grafana";
-              group = "grafana";
-              mode = "770";
-            };
-            age.secrets."nexus/grafana-secret-key" = {
-              file = ./secrets/nexus/grafana-secret-key.age;
-              owner = "grafana";
-              group = "grafana";
-              mode = "770";
-            };
-
-            age.secrets."nexus/zigbee2mqtt.env" = {
-              file = ./secrets/nexus/zigbee2mqtt.env.age;
-              owner = "zigbee2mqtt";
-              group = "zigbee2mqtt";
-              mode = "770";
-            };
-            age.secrets."nexus/n8n-env".file = ./secrets/nexus/n8n-env.age;
-            age.secrets."nexus/ssh-mesh-ca" = {
-              file = ./secrets/nexus/ssh-mesh-ca.age;
-              owner = "sshca";
-              group = "sshca";
-              mode = "400";
-            };
-            age.secrets."openrouter.env" = {
-              file = ./secrets/shared/openrouter.env.age;
-              owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
-            };
-          }
-        ];
       };
-      nixosConfigurations."CauldronLake" = inputs.nixpkgs.lib.nixosSystem {
+      nixosConfigurations."CauldronLake" = mkHost {
+        name = "CauldronLake";
         system = "x86_64-linux";
-        specialArgs = {
-          inherit inputs;
-        };
-        modules = [
-          {
-            nixpkgs.overlays = baseOverlays ++ [ (import ./overlays/cauldronlake.nix) ];
-          }
-          self.nixosModules.default
-          ./hosts/CauldronLake
-          (hostIdentity "CauldronLake" "matteo" "x86_64-linux")
-          inputs.agenix.nixosModules.default
-          {
-            age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-          }
-          inputs.home-manager.nixosModules.home-manager
-          {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.users.debora = import ./hosts/CauldronLake/users/debora;
-            home-manager.users.matteo = import ./hosts/CauldronLake/users/matteo;
-            home-manager.extraSpecialArgs = {
-              inherit inputs;
-            };
-            home-manager.sharedModules = [
-              inputs.nvf.homeModules.default
-              self.homeManagerModules.default
-            ];
-          }
+        homeUsers = [
+          "debora"
+          "matteo"
         ];
+        agenixFirst = true;
       };
       # Built on Aurora's own nixpkgs, not this flake's: Aurora's binary cache
       # holds the kernel, Mesa and the other packages its overlay replaces.
-      nixosConfigurations."NightSprings-NixOS" = inputs.aurora.inputs.nixpkgs.lib.nixosSystem {
+      nixosConfigurations."NightSprings-NixOS" = mkHost {
+        name = "NightSprings-NixOS";
         system = "aarch64-linux";
-        specialArgs = {
-          inherit inputs;
-        };
-        modules = [
-          # The module set of the flake the Aurora Installer writes to /etc/nixos.
+        nixpkgs = inputs.aurora.inputs.nixpkgs;
+        home-manager = inputs.home-manager-aurora;
+        # The module set of the flake the Aurora Installer writes to /etc/nixos.
+        extraModules = [
           inputs.aurora.inputs.apple-silicon.nixosModules.default
           inputs.aurora.nixosModules.default
           inputs.aurora.nixosModules.image
           inputs.aurora.nixosModules.installed
-          {
-            nixpkgs.overlays = [
-              inputs.aurora.inputs.apple-silicon.overlays.default
-              inputs.aurora.overlays.default
-            ]
-            ++ baseOverlays;
-          }
-          self.nixosModules.default
-          ./hosts/NightSprings-NixOS
-          (hostIdentity "NightSprings-NixOS" "matteo" "aarch64-linux")
-          inputs.home-manager-aurora.nixosModules.home-manager
-          {
-            home-manager.backupFileExtension = "backup";
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.users.matteo = import ./hosts/NightSprings-NixOS/users/matteo;
-            home-manager.extraSpecialArgs = {
-              inherit inputs;
-            };
-            home-manager.sharedModules = [
-              inputs.nvf.homeModules.default
-              self.homeManagerModules.default
-            ];
-          }
-          inputs.agenix.nixosModules.default
-          {
-            age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-            age.secrets."nightsprings-nixos/attic-netrc".file = ./secrets/nightsprings-nixos/attic-netrc.age;
-            age.secrets."openrouter.env" = {
-              file = ./secrets/shared/openrouter.env.age;
-              owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
-            };
-            # Read by the calendar-sync user service and the Quickshell panel.
-            age.secrets."shared/caldav-url" = {
-              file = ./secrets/shared/caldav-url.age;
-              owner = "matteo";
-            };
-            age.secrets."shared/caldav-user" = {
-              file = ./secrets/shared/caldav-user.age;
-              owner = "matteo";
-            };
-            age.secrets."shared/caldav-password" = {
-              file = ./secrets/shared/caldav-password.age;
-              owner = "matteo";
-            };
-            # Read by desk-weather, which the Quickshell weather panel runs.
-            age.secrets."shared/weather" = {
-              file = ./secrets/shared/weather.age;
-              owner = "matteo";
-            };
-          }
+        ];
+        extraOverlays = [
+          inputs.aurora.inputs.apple-silicon.overlays.default
+          inputs.aurora.overlays.default
         ];
       };
       #################
@@ -405,6 +126,7 @@
       #################
       # Local x86_64-linux impure builds only (bakes the attic netrc token);
       # deliberately absent from CI. See hosts/InstallerISO/default.nix.
+      # No Home Manager, agenix or overlays, so not built with mkHost.
       nixosConfigurations."InstallerISO" = inputs.nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         specialArgs = {
@@ -412,121 +134,19 @@
         };
         modules = [
           "${inputs.nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
-          self.nixosModules.default
+          ./modules/nixos
           ./hosts/InstallerISO
         ];
       };
-      darwinConfigurations."NightSprings" = inputs.nix-darwin.lib.darwinSystem {
+      darwinConfigurations."NightSprings" = mkHost {
+        name = "NightSprings";
         system = "aarch64-darwin";
-        specialArgs = {
-          inherit inputs;
-          flake = self;
-        };
-        modules = [
-          {
-            nixpkgs.overlays = baseOverlays ++ [ (import ./overlays/nightsprings.nix) ];
-          }
-          self.darwinModules.default
-          ./hosts/NightSprings
-          (hostIdentity "NightSprings" "matteo" "aarch64-darwin")
-          inputs.mac-app-util.darwinModules.default
-          inputs.home-manager.darwinModules.home-manager
-          {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.users.matteo = import ./hosts/NightSprings/users/matteo;
-            home-manager.extraSpecialArgs = {
-              inherit inputs;
-            };
-            home-manager.backupFileExtension = "backup";
-            home-manager.sharedModules = [
-              inputs.mac-app-util.homeManagerModules.default
-              inputs.nvf.homeModules.default
-              self.homeManagerModules.default
-              self.homeManagerModules.sleepmode
-              self.homeManagerModules.deskWallpaper
-            ];
-          }
-          inputs.nix-homebrew.darwinModules.nix-homebrew
-          {
-            nix-homebrew = {
-              enable = true;
-              user = "matteo";
-              taps = {
-                "homebrew/homebrew-core" = inputs.homebrew-core;
-                "homebrew/homebrew-cask" = inputs.homebrew-cask;
-              };
-              mutableTaps = false;
-            };
-          }
-          inputs.agenix.darwinModules.default
-          {
-            age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-            age.secrets."nightsprings/attic-netrc".file = ./secrets/nightsprings/attic-netrc.age;
-            age.secrets."openrouter.env" = {
-              file = ./secrets/shared/openrouter.env.age;
-              owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
-            };
-          }
-        ];
       };
-      darwinConfigurations."WorkLaptop" = inputs.nix-darwin.lib.darwinSystem {
+      darwinConfigurations."WorkLaptop" = mkHost {
+        name = "WorkLaptop";
         system = "aarch64-darwin";
-        specialArgs = {
-          inherit inputs;
-          flake = self;
-        };
-        modules = [
-          {
-            nixpkgs.overlays = baseOverlays ++ [ (import ./overlays/worklaptop.nix) ];
-          }
-          self.darwinModules.default
-          ./hosts/WorkLaptop
-          (hostIdentity "WorkLaptop" "matteo.pacini" "aarch64-darwin")
-          inputs.agenix.darwinModules.default
-          {
-            age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-            age.secrets."worklaptop/attic-netrc".file = ./secrets/worklaptop/attic-netrc.age;
-            age.secrets."openrouter.env" = {
-              file = ./secrets/shared/openrouter.env.age;
-              owner = "matteo.pacini"; # opencode launcher runs as the user; default root:root 0400 would block it
-            };
-          }
-          inputs.mac-app-util.darwinModules.default
-          inputs.home-manager.darwinModules.home-manager
-          {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.users."matteo.pacini" = import ./hosts/WorkLaptop/users/matteo.pacini;
-            home-manager.extraSpecialArgs = {
-              inherit inputs;
-            };
-            home-manager.backupFileExtension = "backup";
-            home-manager.sharedModules = [
-              inputs.mac-app-util.homeManagerModules.default
-              inputs.nvf.homeModules.default
-              self.homeManagerModules.default
-              self.homeManagerModules.sleepmode
-              self.homeManagerModules.deskWallpaper
-            ];
-          }
-          inputs.nix-homebrew.darwinModules.nix-homebrew
-          {
-            nix-homebrew = {
-              enable = true;
-              user = "matteo.pacini";
-              taps = {
-                "homebrew/homebrew-core" = inputs.homebrew-core;
-                "homebrew/homebrew-cask" = inputs.homebrew-cask;
-              };
-              mutableTaps = false;
-            };
-          }
-        ];
-      };
-      homeManagerModules = {
-        sleepmode = import ./modules/home-manager/darwin/sleepmode.nix;
-        deskWallpaper = import ./modules/home-manager/darwin/desk-wallpaper;
+        user = "matteo.pacini";
+        agenixFirst = true;
       };
 
       apps.aarch64-darwin.xcode-fetch = {

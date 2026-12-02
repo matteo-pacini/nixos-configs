@@ -16,7 +16,11 @@
     ./boot-splash.nix
     ./printer.nix
     ./virtualization.nix
+    ./disko.nix
+    ./secrets.nix
   ];
+
+  home-manager.backupFileExtension = "backup";
 
   custom.kernel.enable = true;
 

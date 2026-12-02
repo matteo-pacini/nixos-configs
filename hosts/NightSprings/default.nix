@@ -8,7 +8,10 @@
 {
   imports = [
     ./system.nix
+    ./secrets.nix
   ];
+
+  home-manager.backupFileExtension = "backup";
 
   custom.nix-core = {
     enable = true;

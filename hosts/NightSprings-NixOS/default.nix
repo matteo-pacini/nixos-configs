@@ -14,7 +14,10 @@
     ./power.nix
     ./gaming.nix
     ./kvm-raw.nix
+    ./secrets.nix
   ];
+
+  home-manager.backupFileExtension = "backup";
 
   aurora.desktop = "minimal";
 

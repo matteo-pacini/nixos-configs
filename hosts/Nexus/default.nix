@@ -18,6 +18,7 @@
     ./hd-idle.nix
     ./disk-burnin.nix
     ./fans
+    ./secrets.nix
   ];
 
   custom.kernel.enable = true;

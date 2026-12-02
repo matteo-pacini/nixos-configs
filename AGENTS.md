@@ -1,6 +1,6 @@
 # Agent Instructions
 
-Multi-host NixOS/nix-darwin flake managing 7 build configurations (6 hosts + InstallerISO) across 5 physical hosts. Read `flake.nix` for host wiring and `README.md` for hardware details.
+Multi-host NixOS/nix-darwin flake managing 7 build configurations (6 hosts + InstallerISO) across 5 physical hosts. Read `flake.nix` and `lib/mk-host.nix` for host wiring and `README.md` for hardware details.
 
 ## Verification
 
@@ -64,9 +64,9 @@ nix run nix-darwin -- switch --flake .#<Host>
 - **Custom modules** use the `custom.X = { enable = true; }` convention: `mkEnableOption` + `mkIf` + `mkMerge`.
 - **Per-host CPU overlays** in `overlays/<host>.nix` (e.g. `znver4`, `apple-m4`). Shared overlays live in `overlays/shared.nix`.
 - **Darwin hosts** get extra modules NixOS hosts do not: `mac-app-util`, `custom.xcode` (Xcode from attic-cached `.xip` archives), and `nix-homebrew`.
-- **Shared Home Manager modules** are loaded on all hosts via `homeManagerModules.default` in `flake.nix`.
+- **`mkHost`** (`lib/mk-host.nix`) builds every configuration but InstallerISO from `hosts/<Host>`: it sets `custom.host` (`lib/host.nix`), the overlays (`overlays/shared.nix` plus `overlays/<host>.nix`), the shared module sets (`modules/nixos`, `modules/darwin`, `modules/home-manager`, each a `default.nix` import list), agenix and Home Manager. A host's secrets are in `hosts/<Host>/secrets.nix`. Module order is part of each host's result (list options merge in import order); `mkHost` parameters keep each host's order.
 - **Kernel:** `modules/nixos/kernel.nix` (`custom.kernel`) sets `linuxPackages_7_3` on the x86_64 hosts.
-- **NightSprings-NixOS** is the Aurora NixOS side of the dual-boot MacBook Pro M1 Max; `NightSprings` is the same Mac's macOS side, its own nix-darwin configuration (`hosts/NightSprings/`) and its own SSH mesh host (`lib/ssh-mesh.nix`) with its own host key. NightSprings-NixOS (`hosts/NightSprings-NixOS/`) runs Aurora NixOS on Apple silicon. It is built on Aurora's own nixpkgs pin (`inputs.aurora.inputs.nixpkgs.lib.nixosSystem`, no `follows`), with Aurora's kernel and boot chain, so `custom.kernel` stays off there. See `flake.nix`.
+- **NightSprings-NixOS** is the Aurora NixOS side of the dual-boot MacBook Pro M1 Max; `NightSprings` is the same Mac's macOS side, its own nix-darwin configuration (`hosts/NightSprings/`) and its own SSH mesh host (`lib/ssh-mesh.nix`) with its own host key. NightSprings-NixOS (`hosts/NightSprings-NixOS/`) runs Aurora NixOS on Apple silicon. It is built on Aurora's own nixpkgs pin (`nixpkgs = inputs.aurora.inputs.nixpkgs` in its `mkHost` call, no `follows`), with Aurora's kernel and boot chain, so `custom.kernel` stays off there. See `flake.nix`.
 
 ## Secrets
 
@@ -104,7 +104,9 @@ The short version:
 
 | What | Where |
 |------|-------|
-| Flake inputs, outputs, host wiring | `flake.nix` |
+| Flake inputs, outputs, host list | `flake.nix` |
+| Wiring every host shares (`mkHost`), shared module lists | `lib/mk-host.nix`, `modules/{nixos,darwin,home-manager}/default.nix` |
+| A host's agenix secrets | `hosts/<Host>/secrets.nix` |
 | Host system config | `hosts/<Host>/default.nix` |
 | User-level Home Manager config | `hosts/<Host>/users/<user>/default.nix` |
 | Shared NixOS modules | `modules/nixos/` |

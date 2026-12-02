@@ -100,9 +100,8 @@ with `--store` gets a 401 **by design** — that is not a fault.
    `"<host>/attic-netrc.age"` for it.
 3. Create the secret (netrc format, see below) encrypted to that key,
    under `secrets/<host>/attic-netrc.age`.
-4. Wire `age.secrets."<host>/attic-netrc"` in the host's `flake.nix`
-   block (Darwin hosts also need `inputs.agenix.darwinModules.default`
-   and `age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];`).
+4. Wire `age.secrets."<host>/attic-netrc"` in `hosts/<host>/secrets.nix`
+   (`lib/mk-host.nix` already imports agenix and sets `age.identityPaths`).
 5. Enable `custom.nix-core.atticCache` as above; rebuild.
 
 ### The installer ISO exception

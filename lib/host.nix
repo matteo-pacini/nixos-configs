@@ -1,4 +1,4 @@
-# The configuration's identity, set once in flake.nix for the system and for
+# The configuration's identity, set once in lib/mk-host.nix for the system and for
 # each of its Home Manager users. Read-only, so no other module can define a
 # second value.
 { lib, ... }:

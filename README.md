@@ -219,7 +219,7 @@ The image lands in `result/iso/`. Config: `hosts/InstallerISO/default.nix`.
 
 ## Modules
 
-The flake exposes three module sets — `nixosModules.default`, `darwinModules.default`, and `homeManagerModules.default` — plus the standalone Darwin `homeManagerModules.sleepmode` and `homeManagerModules.deskWallpaper`. Most modules are personal config; the ones below are written with options so they can be reused.
+`lib/mk-host.nix` builds every host from three module sets: `modules/nixos`, `modules/darwin` and `modules/home-manager` (each directory's `default.nix`), plus the Darwin-only Home Manager modules `modules/home-manager/darwin/sleepmode.nix` and `modules/home-manager/darwin/desk-wallpaper`. Most modules are personal config; the ones below are written with options so they can be reused.
 
 ### Other configurable modules
 
