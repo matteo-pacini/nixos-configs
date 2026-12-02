@@ -143,6 +143,7 @@
         "starship"
         "ghostty"
         "codex"
+        "opencode"
         "phone-scrcpy"
         "hex"
         "release-check"

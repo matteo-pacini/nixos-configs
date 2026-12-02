@@ -100,6 +100,7 @@
         "starship"
         "ghostty"
         "codex"
+        "opencode"
         "hex"
         "release-check"
       ]

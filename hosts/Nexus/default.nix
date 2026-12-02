@@ -108,6 +108,7 @@
         "nvf"
         "starship"
         "codex"
+        "opencode"
         "release-check"
       ]
       ++ [ (import ./users/matteo) ]

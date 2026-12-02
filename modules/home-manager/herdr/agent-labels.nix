@@ -6,6 +6,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -119,7 +120,7 @@ in
         '';
       })
 
-      (lib.mkIf config.custom.opencode.enable {
+      (lib.mkIf (options.custom ? opencode) {
         # Loaded from the plugins folder on start; sets the same labels from
         # opencode's session events.
         xdg.configFile."opencode/plugins/herdr-labels.js".source = ./scripts/opencode-labels.js;

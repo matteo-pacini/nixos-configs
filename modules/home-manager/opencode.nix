@@ -95,8 +95,6 @@
     in
     {
       options.custom.opencode = {
-        enable = lib.mkEnableOption "opencode with OpenRouter ZDR provider config";
-
         openrouterKeyFile = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = lib.attrByPath [
@@ -110,7 +108,7 @@
         };
       };
 
-      config = lib.mkIf cfg.enable {
+      config = {
         home.packages = [ launcher ];
         xdg.configFile."opencode/opencode.json".text = opencodeConfig;
         xdg.configFile."opencode/AGENTS.md".text = agentsMd;
