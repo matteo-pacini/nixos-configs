@@ -44,7 +44,7 @@ there is to understand:
 
 So a `.nix` file that is not a top-level module (a helper function, a
 `callPackage` file, a test, data) must either live inside a directory that
-has a `default.nix`, or carry the `_` prefix. Today's `_` entries:
+has a `default.nix`, or carry the `_` prefix. The `_` entries:
 `modules/_shared/` (helper functions for nix-core and auto-deploy) and
 `modules/_nvf/` (a module for nvf's own module system, imported by
 `modules/home-manager/nvf.nix`). Files that are not `.nix` are never walked.
@@ -108,9 +108,11 @@ exactly where a module written there by hand would. To keep that:
 - put several modules under one name with `lib.mkMerge [ a b ]`: each element
   becomes its own definition, at the same depth (see `modules/agenix.nix`,
   `modules/home-manager.nix`);
-- a bundle that should import other names at their usual depth uses
-  `imports = modulesFor "<class>" [ … ]` (`desk-audio` inside
-  `modules/nixos/desk.nix`).
+- a feature that needs other names imports them with
+  `imports = modulesFor "<class>" [ … ]` (`desk-audio` and `fonts` in
+  `modules/nixos/desk.nix`), which puts them one level below the feature;
+  a bundle, whose members must keep the depth a direct listing gives them,
+  uses `lib.mkMerge (modulesFor "<class>" [ … ])` instead (§11).
 
 The same name may also be registered by several files: `desk` is
 `modules/nixos/desk.nix` (nixos) and `modules/home-manager/desk/` (homeManager).
@@ -163,15 +165,16 @@ naming both lists if not. A new host therefore needs its mesh entry (or
 `inMesh = false`) in the same change.
 
 The order of `features` is module order, so it is part of the drvPath. Each
-host lists `overlays` (after `aurora` on NightSprings-NixOS; InstallerISO
-starts with `installer` and has no overlays), `desk` (BrightFalls and
-NightSprings-NixOS), `ssh-mesh` (not on InstallerISO), its own module
-`<Host>`, its `<Host>-wiring` module (its overlay from `overlays/<host>.nix`,
+host but InstallerISO lists `overlays` (after `aurora` on
+NightSprings-NixOS), `desk` (BrightFalls and NightSprings-NixOS), `ssh-mesh`,
+its own module `<Host>`, its `<Host>-wiring` module (its overlay from
+`overlays/<host>.nix`, which NightSprings-NixOS has none of,
 `home-manager.users` and its own `age.secrets`),
 then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
 `openrouter`, `BrightFalls-disko`, `mac-app-util` and `homebrew`. The relative order of
 those last ones differs between hosts; it is whatever keeps each host's
-drvPath, so keep it unless the gate allows otherwise.
+drvPath, so keep it unless the gate allows otherwise. InstallerISO lists
+only `installer`, `InstallerISO` and `nix-core`.
 
 Last come the OS-level features, in this order: `nix-core` (every host),
 `system-defaults` (the Macs), `locale`,
@@ -392,8 +395,8 @@ several users (CauldronLake).
 the features sit at the same depth as the user's own module. Writing
 `home-manager.users.<user>.imports =
 modulesFor … ++ [ ./users/<user> ]` puts the features and the user's module
-one level deeper, which reorders list merges (§3): it changed the toplevel of
-every host it was tried on. The user's module stays `(import ./users/<user>)`,
+one level deeper, which reorders list merges (§3) and changes the host's
+toplevel. The user's module stays `(import ./users/<user>)`,
 a value, not a path, for the same reason.
 
 **Order.** A user's features merge after everything in `sharedModules` (nvf's
