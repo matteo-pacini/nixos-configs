@@ -226,7 +226,9 @@ in
       enable = lib.mkEnableOption "the desk's system half: Hyprland under UWSM, greetd, and the services its shell uses";
       user = lib.mkOption {
         type = lib.types.str;
-        description = "The desk's user: greetd logs them in at the first login of a boot, and their Home Manager configuration gets the generated locked.json files.";
+        default = config.custom.host.user;
+        defaultText = lib.literalExpression "config.custom.host.user";
+        description = "The desk's user: greetd logs them in at the first login of a boot, and their Home Manager configuration gets the desk's user half (custom.desk.enable there) and the generated locked.json files.";
       };
       audio.output = device "output";
       audio.input = device "input";
@@ -241,11 +243,14 @@ in
       # it guards, so on a host without the Home Manager NixOS module (the
       # installer ISO) the definition must not exist at all.
       (lib.optionalAttrs (options ? home-manager) {
-        home-manager.users.${cfg.user}.xdg.dataFile = {
-          "desk/network/locked.json".text = builtins.toJSON lockedRows;
-          "desk/audio/locked.json".text = builtins.toJSON audioRows;
-          "desk/system/locked.json".text = builtins.toJSON systemRows;
-          "desk/bluetooth/locked.json".text = builtins.toJSON bluetoothRows;
+        home-manager.users.${cfg.user} = {
+          custom.desk.enable = lib.mkDefault true;
+          xdg.dataFile = {
+            "desk/network/locked.json".text = builtins.toJSON lockedRows;
+            "desk/audio/locked.json".text = builtins.toJSON audioRows;
+            "desk/system/locked.json".text = builtins.toJSON systemRows;
+            "desk/bluetooth/locked.json".text = builtins.toJSON bluetoothRows;
+          };
         };
       })
       {

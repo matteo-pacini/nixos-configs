@@ -24,6 +24,17 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # The audio panel's "Set in Nix" rows (modules/nixos/desk.nix) report the
+    # rules below for these two nodes.
+    custom.desk.audio.output = lib.mkDefault {
+      node = "alsa_output.usb-Schiit_Audio_USB_Modi_Device-00.analog-stereo";
+      label = "Modi";
+    };
+    custom.desk.audio.input = lib.mkDefault {
+      node = "alsa_input.usb-Generic_Blue_Microphones-00.analog-stereo";
+      label = "Blue Microphones";
+    };
+
     # Per-device rule for the Modi 2.
     #
     # Hardware facts that drive it:

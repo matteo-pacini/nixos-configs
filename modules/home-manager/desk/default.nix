@@ -792,12 +792,11 @@ in
       '';
 
     # Commands the binds in user/hypr/bindings.lua and the shell's panels run,
-    # with desk-unlock and desk-nest.
+    # with desk-unlock.
     home.packages =
       with pkgs;
       [
         deskUnlock
-        (callPackage ./desk-nest.nix { })
         grim
         slurp
         satty

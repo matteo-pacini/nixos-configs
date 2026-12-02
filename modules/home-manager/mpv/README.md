@@ -30,7 +30,7 @@ It starts the shim minimised at login.
 | Autostart | systemd user service on `graphical-session.target`, `Restart=on-failure` | launchd agent in the Aqua session, restarted unless it exits cleanly (Quit) |
 | Player | libmpv inside the shim | an external `mpv` process (the shim's default on macOS), nixpkgs' mpv from the package wrapper's `PATH` |
 | GPU | `MESA_VK_DEVICE_SELECT=discrete!` in the unit; NightSprings-NixOS clears it (integrated GPU only) | none |
-| Tray | the Quickshell bar (each host's user config orders the unit after it) | the menu bar |
+| Tray | the Quickshell bar (with the desk's `custom.desk.enable`, the unit is ordered after it) | the menu bar |
 | Package | nixpkgs plus the patch | also lifts nixpkgs' Linux-only platform list and skips python-mpv's tests, which cannot run in the Darwin build sandbox |
 
 The player in both cases is nixpkgs' plain mpv, not the `programs.mpv`

@@ -2,8 +2,8 @@
 
 Nix pins the packages and owns the desktop's config files: `~/.config/quickshell`,
 `~/.config/hypr` and `~/.config/desk` are read-only links to this
-directory's `user/` in the store. A change is made in a checkout, looked at
-in [desk-nest](#desk-nest), and put live by a deploy. This file says what each piece is and how
+directory's `user/` in the store. A change is made in a checkout, checked
+by the flake checks, and put live by a deploy. This file says what each piece is and how
 it works; how to work on it (process, testing, safety rules, code map, open
 work) is in [AGENTS.md](AGENTS.md).
 
@@ -15,8 +15,6 @@ work) is in [AGENTS.md](AGENTS.md).
   `host.lua`)
 - [Activation](#activation)
 - [Deploying a change](#deploying-a-change)
-- [desk-nest](#desk-nest) (the shell in a sealed nested Hyprland, on
-  fixtures)
 - [Quickshell](#quickshell): [Launcher](#launcher), [Bar](#bar),
   [Notifications](#notifications), [OSD](#osd), [Cheat sheet](#cheat-sheet),
   [Session menu](#session-menu), [Polkit dialog](#polkit-dialog),
@@ -146,7 +144,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
 | `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default | the default |
 | `system.*` | The hardware the System panel reads and draws ([System panel](#system-panel), "Per-host description") | the UM890 Pro and DEG1: k10temp, an amdgpu card and APU, two memory modules, the NVMe, `/`, `/home`, `/mnt/games` | the MacBook Pro 16: SMC sensors by label, three CPU clusters, the Apple GPU, unified memory, the NVMe, `/`, `/home`, two fans, system power, AC, the lid |
-| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | `matteo`; the Modi, the Blue | `matteo`; the Modi, the Blue |
+| NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files, and the Home Manager `custom.desk.enable`, on by default with the NixOS one); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | the defaults: `custom.host.user`; the Modi, the Blue (`audio.dock.enable`) | the defaults |
 | NixOS `audio.dock.enable`, `audio.dock.surround` | The dock's Modi 2 and Blue microphone rules, and the two HRIR surround sinks on the Modi (`modules/nixos/desk-audio/`, [Audio panel](#audio-panel)) | both | `enable` only |
 
 BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
@@ -154,6 +152,11 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 `hosts/BrightFalls/audio/default.nix`), NightSprings-NixOS in
 `hosts/NightSprings-NixOS/users/matteo/desk.nix`,
 `hosts/NightSprings-NixOS/desktop.nix` and `hosts/NightSprings-NixOS/audio.nix`.
+The ASUS's and the Dell's fields that do not depend on the host (mode,
+position, scale, workspaces, description, wallpaper) are in
+`lib/desk-monitors.nix`; each host adds `output` and, on NightSprings-NixOS,
+`kvm`. With `audio.dock.enable`, `audio.output` and `audio.input` default to
+the dock's Modi and Blue (`modules/nixos/desk-audio/`).
 
 - **`~/.local/share/desk/hypr/host.lua`** returns a table: `panels`,
   `gaming`, `powerKeyMenu`, `internal` (only with `internalOutput` set),
@@ -195,9 +198,7 @@ BrightFalls sets them in `hosts/BrightFalls/users/matteo/desk.nix` and
 - The `host-files` check compares BrightFalls' generated `host.lua`,
   `host.json` and hyprpaper config with frozen copies in
   `tests/host-files/brightfalls/`, and NightSprings-NixOS' `host.lua` and
-  `host.json` with `tests/host-files/nightsprings-nixos/`; desk-nest's
-  private home gets BrightFalls' `host.json`
-  (`nest/fixtures/home/data/desk/host.json` links to it).
+  `host.json` with `tests/host-files/nightsprings-nixos/`.
 
 ### Built-in panel
 
@@ -538,10 +539,8 @@ does not reload the shell.
    repository).
 2. Run the checks that cover it (see [Tests](#tests)): `brightfalls-tests`,
    and `hypr-config` for a change under `hypr/`.
-3. Look at it in [desk-nest](#desk-nest): `Configuration Loaded` in its
-   `qs.out`, then the panels on their fixtures.
-4. Commit. The owner deploys (`nixos-rebuild switch`, or comin).
-5. After the switch: `readlink -f ~/.config/quickshell` equals `readlink -f
+3. Commit. The owner deploys (`nixos-rebuild switch`, or comin).
+4. After the switch: `readlink -f ~/.config/quickshell` equals `readlink -f
    ~/.local/state/home-manager/gcroots/current-home/home-files/.config/quickshell`
    (that path changes only when `quickshell/` does, so the comparison, not
    the path alone, tells the new link from an old one). For a change under `quickshell/` or `desk/`,
@@ -558,194 +557,6 @@ A deployed change that breaks the desktop is undone by switching back to
 the previous generation. Until then, `rescue.lua`'s binds (terminal, reload,
 exit, restore monitors; see [The session](#the-session)) work even when
 `bindings.lua` fails.
-
-## desk-nest
-
-`desk-nest` runs the shell from a checkout, or any part of it, inside a
-nested Hyprland that is sealed off from the session, on fixture data. It is
-for developing and looking at panels without touching the shell the session
-runs. It is installed by `default.nix` (`desk-nest.nix`, `desk-nest.sh`);
-the harness it loads is in `nest/` and is never installed into `~/.config`.
-
-### The seal
-
-A Hyprland started by hand inside the session believes it has a seat
-session of its own, so it imports its environment into the user's systemd
-at start and stops `graphical-session.target` when it exits, which stops the
-session's compositor and everything bound to it. desk-nest starts it so that
-it cannot:
-
-- **Hyprland's own switches.** `HYPRLAND_NO_SD_VARS`, `HYPRLAND_NO_SD_TARGET`
-  and `HYPRLAND_NO_SD_NOTIFY` turn the systemd work off, and
-  `LIBSEAT_BACKEND` names a backend that does not exist, so it opens no seat
-  session and runs as a plain Wayland client of the session.
-- **A sandbox around it** (bubblewrap). Its own process, IPC, network and
-  host-name namespaces; the root file system read-only; only `/dev/dri`
-  from `/dev` (no input devices, no terminals); empty `/tmp`, `/run/dbus`
-  and `/run/systemd` (no system bus, no logind, no systemd sockets); an
-  empty runtime directory with only the session's Wayland socket bound back
-  in (no user systemd, no session bus, no PipeWire, no host Hyprland
-  sockets); a cleared environment; private XDG config, data, cache and state
-  homes; a private session bus; no XWayland; no update or donation popups.
-  It dies with the process that started it.
-- **The records desk-nest trusts are out of the nest's reach.** The state
-  directory is read-only inside, so nothing in the nest can change or
-  replace the snapshot taken at `up`, the recorded pids that `down` and the
-  other commands act on, the checkout's path or the lock. Writable inside
-  are only what the nest writes: the private homes (`home/`, where the shell
-  and its fakes keep their files), `shots/` (screenshots are taken inside)
-  and the logs `qs.out`, `hyprland.out`, `fakes.log`, `lock.out`,
-  `greeter.out`, `greetd.log`, `greeter.status` and `nested.env` (the nested display's name). desk-nest never writes into
-  the homes while a nest runs: `up` empties them and seeds them again
-  before the nest starts, and a `place` fixture is placed from inside.
-- **Nothing real behind the shell's commands.** Inside, `PATH` is the
-  checkout's `nest/fakes/bin` first, then only the tools Nix gives
-  `desk-nest`, never the user's `PATH`. Every command the shell runs that
-  would act outside is a fake (it answers from fixtures), a stub (it logs
-  the call and does nothing) or a wrapper (it answers some calls and passes
-  the rest to the real tool, which inside reaches only the nest). The
-  `nest-commands` check fails when the shell gains a command that is none of
-  these and not listed as harmless ([Tests](#tests)).
-- **The host check.** At `up` desk-nest records the user environment
-  (`systemctl --user show-environment`), the state of
-  `graphical-session.target`, `wayland-wm@hyprland.desktop.service`,
-  `wayland-session@hyprland.desktop.target`, `hyprland-session.target` and
-  `quickshell.service`, `hyprctl instances` and the user journal's cursor.
-  `up`, `check` and `down` compare the host with that record and print
-  `host unchanged` or exactly what differs; a journal line after the cursor
-  about those units, or any `Stopped target` line, counts as a difference,
-  so the owner restarting the shell while a nest runs also reads as
-  `HOST CHANGED`. It refuses to start when the session cannot be read.
-
-The window goes to a hidden special workspace, `nest`, and takes no focus
-(the `desk-nest` rule in `user/hypr/rules.lua`, which also keeps it
-drawing there; without that the nest draws one frame and stops). `up`
-refuses to start, `--visible` included, when `~/.config/hypr/rules.lua` has
-no rule named `desk-nest`, and says what to do (deploy a generation whose
-`rules.lua` has it, then `hyprctl reload`). That reads the file, not what
-Hyprland has loaded, so `up` also checks where the window is and says so;
-if it landed elsewhere, `up` moves it to `nest` and gives focus back, or
-takes the nest down. The owner brings it forward to look
-(`--visible`, or toggling the special workspace `nest`); agents work from
-screenshots taken inside. The rule matches any nested Hyprland's window,
-not only desk-nest's.
-
-### Commands
-
-Run from inside a checkout of this repository: the tree shown is that
-checkout's `user/quickshell` (or the one `--tree <dir>` names). Its state,
-logs and screenshots are in `$XDG_STATE_HOME/desk-nest/<name>/` (default
-name `nest`; `~/.local/state` when `XDG_STATE_HOME` is unset or not an
-absolute path), never under the checkout, and the checkout gains no file.
-
-- `desk-nest up [--visible] [--watch] [--fixtures <panel>=<name>]...
-  [component...]`: start a nest. With no component named it loads the
-  default set, every component of `shell.qml` but `System`; name one or more
-  (`Bar Weather`) for a subset. It waits for the nested shell's
-  `Configuration Loaded` (or prints its errors), runs the host check, and
-  prints where the logs and screenshots are. `--visible` shows the window
-  (it toggles the special workspace, so a second toggle hides it again);
-  `--watch` goes on to `watch`. Ctrl+C once the nest has started takes it
-  down (with the host check); an `up` that fails with the nest still
-  running says so and what to do next.
-- `desk-nest set [component...]`: change the loaded components in place, no
-  reload (none named: the default set). A panel's helper started by a
-  shared singleton keeps running until the next reload.
-- `desk-nest fixtures`: the fixture list. `desk-nest fixture <panel>
-  <name>`: switch a panel's fixture while it runs (or before `up`, for the
-  next one).
-- `desk-nest ipc <args>`: `qs ipc` against the nested shell (`ipc show`,
-  `ipc call weather toggle`): the loaded components' targets, plus
-  `dev.qml`'s `shell` (`reload`, as in `shell.qml`) and `harness`
-  (`components`).
-- `desk-nest shot [name]`: a screenshot inside the nest; prints the PNG's
-  path. It gives up after 10 s if the nest is not drawing.
-- `desk-nest reload`: copy the checkout's shell in again and reload it.
-  `desk-nest watch`: the same on every save in the checkout, `.js` files
-  included, until Ctrl+C.
-- `desk-nest lock`: the lock screen in the nest, with the stand-in check.
-- `desk-nest greeter`: the login screen in the nest, on a stand-in greetd;
-  `desk-nest greeter-ipc …` drives it ([Login screen](#login-screen)).
-- `desk-nest status`, `desk-nest check` (the host check alone),
-  `desk-nest down` (ends the nest, then the host check).
-- `desk-nest --name <name> …`: a second nest beside the first. One nest per
-  name runs at a time; a second `up` of the same name is refused.
-
-Logs: `qs.out` (the nested shell), `hyprland.out` (the nested compositor),
-`fakes.log` (every fake and stub call, every fixture switch),
-`supervisor.out`, `lock.out`.
-
-The shown tree is a copy, `<state>/tree`, refreshed by `up`, `reload` and
-`watch`, with `nest/dev.qml` at its root: Quickshell runs that file as its
-own config (`qs -p`), so `qs.*` imports resolve as for `shell.qml`. The
-nested Quickshell's own file watch is off; a save reaches it only through
-`reload` or `watch`.
-
-### Fixtures
-
-`nest/fixtures/index` lists them, one per line: `<panel> <name>`, then
-`place`, `inside` or nothing, then a description. A panel's first line is
-its default, set at `up`.
-
-- Most panels' fakes replay the fixtures their node checks already use
-  (`tests/<panel>-panel/fixtures`: weather, office, fleet, tokens,
-  Tailscale) and re-read the chosen name twice a second, so a switch shows
-  while the nest runs. Several weather fixtures joined by `+` replay one
-  after another.
-- `place` (calendar, limits): files the shell reads itself, written into
-  the nest's private homes with times moved to now: from inside a running
-  nest, or at `up` for one chosen before it.
-- `inside` (notifications): an action, not a state, sent into a running
-  nest (`fixture notifications sample`).
-- Network (an invented wired device or none), the cheat sheet (the
-  session's binds as captured in `nest/fixtures/binds.json`, or the nest's
-  own) and `lock sleep` (logind's "about to sleep", which makes the
-  shell ask for a lock; the request reaches a stub and starts nothing).
-- `nest/fixtures/home/` seeds the private homes: the palette, the Tailscale
-  mesh-host file, the `locked.json` files, the radar's coast outline.
-
-### What shows only an empty state
-
-No system bus, no PipeWire and no network inside, so: Polkit is never
-asked; Wi-Fi shows no device; the audio panel has no devices and the OSD no
-volume or Bluetooth changes; the Bluetooth panel has no adapter; the tray
-is empty unless a tray app runs in the nest. Speed tests fail, the launcher
-and the session menu launch nothing (stubs), the fleet refuses every action
-as read-only, and calendar sync never runs. `System` is out of the default
-set because it reads this machine's sensors; `up System` loads it, and it
-then shows the real machine's values, read-only. The bar reads the real
-temperatures read-only, as the live bar does.
-
-### The lock in the nest
-
-`desk-nest lock` runs `lock.qml` in the nest with one line added that points
-its PAM check at a stand-in (`nest/pam/`): only the word `nest-unlock`
-unlocks it. It is the real lock screen on the nest's display (faces, keys,
-"wrong", unlock and exit); the session is not locked. The stand-in
-directory is the only PAM stack it uses: Quickshell takes `pam/desk-lock`
-from there and refuses to start the check without it, with no fallback to
-`/etc/pam.d`. Never type a password into it. Not covered: the real PAM
-stack, the lock before sleep, notifications held back.
-
-### Recovery
-
-When the host check finds a difference while a nest runs, desk-nest says so
-and does not end the nest cleanly, because a clean exit is the path that
-talks to the session. It prints the recovery:
-
-1. `kill -9 <supervisor pid>` (the pid is in `<state>/supervisor`): the nest
-   ends with no cleanup. Printed only while that pid is provably the nest's.
-2. The `systemctl --user set-environment` and `unset-environment` lines that
-   put back the environment recorded at `up`.
-
-When no nest runs (`check` after a nest ended, or after a reboot), it prints
-no kill line and says the differences may not be a nest's doing: a new
-login changes the environment too. Put the environment back only if a nest
-caused them.
-
-Never stop `hyprland-session.target`: it stops `graphical-session.target`
-and the session with it. If the session ends anyway, log in again at
-the login screen on tty1; the nest's state is all in its state directory.
 
 ## Quickshell
 
@@ -904,8 +715,7 @@ differs from the last one read, and not within 1 s of the first read, so
 the level at startup and what boot services still set then do not show
 (`osd/backlight.js`, node-tested by `osd-brightness`). Any writer counts,
 the keys or another program; a level written again unchanged does not
-show. desk-nest has no backlight (it runs BrightFalls' `host.json`), so the
-brightness OSD is seen only on the host.
+show.
 
 ### Cheat sheet
 
@@ -2096,12 +1906,6 @@ second press; the session menu's box, `common/MenuBox.qml`).
   way out of a login screen that hangs), no runtime directory. The text
   consoles on tty2 and up are untouched. Logs: `journalctl -t desk-greeter
   -t desk-greeter-hyprland -t desk-greeter-qs`.
-- **In the nest.** `desk-nest greeter` runs `greeter.qml` against
-  `nest/greetd/fake-greetd.py` (only the word `nest-unlock` logs in, a
-  wrong word takes 2 s), with `DESK_GREETER_TEST=1`: `desk-nest greeter-ipc
-  call greeter type <text>`, `press enter|escape|backspace|f12|up|down|r|s`
-  and `state` drive and read it. The nest has one monitor and is not the
-  greeter's compositor: the layout and `hyprland.lua` are not covered there.
 
 ## single-monitor
 
@@ -2639,9 +2443,7 @@ instead of reading `capacity`; held by the SMC at 80, that came to 79.76 and
 lower, so the panel showed 79 beside "held at the 80% limit".
 
 The `power-helper` check runs it against a private D-Bus daemon playing
-UPower and tuned-ppd and a fake `hyprctl`; desk-nest's fake replays
-`tests/power-panel/fixtures/` (`power 01-battery` … `11-call-refused` in
-`nest/fixtures/index`).
+UPower and tuned-ppd and a fake `hyprctl`.
 
 ## Tailscale: status and mesh hosts
 
@@ -3044,19 +2846,17 @@ config on GitHub's runners, cause not known.
   (`tests/quickshell-lint/`): lays `user/quickshell` out as Quickshell's
   scanner does (a `qmldir` per directory, module `qs.<dir>`, `singleton`
   from `pragma Singleton`) and runs Qt's `qmllint` on every QML file with
-  Quickshell's installed type files, and desk-nest's `nest/dev.qml` at the
-  root of a separate copy of the tree (`run.sh --dev`; kept out of the IPC
-  part, since it declares `shell` a second time); then checks every `qs ipc call` in
+  Quickshell's installed type files; then checks every `qs ipc call` in
   `bindings.lua`, `rescue.lua`, BrightFalls' generated `host.lua` and the QML against the `IpcHandler`s (the
   target and function exist, the argument count matches, every handler
   parameter has a type Quickshell carries, no target is declared twice);
-  then checks every `.qml` and `.js` file and `dev.qml` for a call to a
+  then checks every `.qml` and `.js` file for a call to a
   built-in method that node has and Qt's JavaScript engine does not
   (`builtins.js`: `Array.prototype.flat`, `.at`, `String.prototype.replaceAll`,
   `Object.fromEntries` and the like, measured by running `v4/` through
   `qmltestrunner`, not listed; a method name the files define as a function
   themselves, `at` and `anchor` today, is not checked);
-  then plants sixteen faults in copies and fails if any of them passes.
+  then plants eighteen faults in copies and fails if any of them passes.
   About 10 s.
   - Catches: syntax errors, an unknown `qs.` import, component or `.js`
     file, a misspelt id, Qt or Quickshell property or singleton member, a
@@ -3089,47 +2889,6 @@ config on GitHub's runners, cause not known.
     the upstream gap or qmllint limit. No `// qmllint disable` in the QML.
     After a Quickshell or Qt update, delete the lines reported unused and
     check each new warning against the new `.qmltypes` before allowing it.
-- `nix build .#checks.x86_64-linux.desk-nest`: runs `desk-nest.sh` against
-  fake `bwrap`, `systemctl`, `hyprctl`, `journalctl`, `nsenter`, `grim` and
-  `qs` (`tests/desk-nest/run.sh`); no compositor starts. The seal's every
-  flag and environment variable, `--clearenv` before them, and that nothing
-  else passes inside; every writable bind, the state directory read-only
-  under them; the refusals before a start (a detached terminal, no session,
-  no window rule in `~/.config/hypr/rules.lua`, which the test lays out as
-  Home Manager does, a link to a read-only tree, outside a checkout, no
-  harness, an unreadable host, an unknown component or fixture, `_supervise`
-  run by hand); a relative `XDG_STATE_HOME` ignored; the copied tree, the
-  lock's added line and the checkout left without a new file; the private
-  homes emptied at `up`, a link left in them not written through, and a
-  `place` fixture placed from inside a running nest; one nest per name; the
-  host check catching each kind of change, and `down` refusing a clean exit
-  after one; no kill line from `check` with no nest running; Ctrl+C at each
-  stage of `up` (before the nest starts, waiting for the shell, placing the
-  window, checking the host) and each failed `up` that leaves the nest
-  running; `down` finding the nested compositor and nothing else; a reused
-  pid and a crash's stale records left alone; each command's arguments; the
-  stand-in PAM check (`nest/pam/check.sh`) accepting only `nest-unlock`.
-- `nix build .#checks.x86_64-linux.nest-fakes`: runs the fakes in
-  `nest/fakes` as the shell runs them and reads their output with each
-  panel's `.js` under node, for every fixture in `nest/fixtures/index`, in
-  London time (`tests/nest-fakes/`): the index lists every weather, office,
-  fleet and Tailscale panel fixture and only those, `bin/` matches the fakes' names, a fixture switched while a fake
-  runs, commands answered, the wrappers' answers, every stub logging and
-  writing nothing else, `nest-place` and `nest-notify`.
-- `nix build .#checks.x86_64-linux.nest-commands`
-  (`tests/nest-commands/`): reads every command the shell can start
-  (`Process` commands in either arm of a ternary, `execDetached`, the
-  command arrays functions return, the commands of `sh -c` scripts, where
-  a path or a quoted word in command position counts as a command) and
-  fails on one that is neither a name in `nest/fakes/bin` nor a `harmless`
-  line of its `allowlist`, on a command site it cannot read that is not a
-  `site` line there, on an allowlist line nothing uses, and on a Hyprland
-  dispatch that runs `exec`. It also holds `nest/dev.qml`'s component list
-  to `shell.qml`'s. Then faults planted in copies, which must fail. A new
-  command in the shell gets a fake or stub in `nest/fakes/fakes.py` and a
-  link in `bin/`, or, if it cannot reach outside the nest, a `harmless
-  <name> <why>` line; a command built from a variable gets a `site <file>
-  <expression> <where it resolves>` line.
 - `nix build .#checks.x86_64-linux.desk-unlock`: runs `desk-unlock.sh`
   against fake `hyprctl`, `systemctl` and `pkill`
   (`tests/desk-unlock/run.sh`): a crashed lock cleared at once, a stuck one
