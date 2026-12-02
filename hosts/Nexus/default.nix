@@ -106,6 +106,7 @@
         "shell-tools"
         "nvf"
         "starship"
+        "release-check"
       ]
       ++ [ (import ./users/matteo) ]
     );

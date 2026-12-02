@@ -184,6 +184,7 @@
         "starship"
         "ghostty"
         "hex"
+        "release-check"
       ]
       ++ [ (import ./users/matteo) ]
     );

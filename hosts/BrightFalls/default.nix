@@ -143,6 +143,7 @@
         "ghostty"
         "phone-scrcpy"
         "hex"
+        "release-check"
       ]
       ++ [ (import ./users/matteo) ]
     );

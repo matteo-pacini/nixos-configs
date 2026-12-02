@@ -69,6 +69,7 @@
         "zsh"
         "shell-tools"
         "starship"
+        "release-check"
       ]
       ++ [ (import ./users/debora) ]
     );
@@ -76,6 +77,7 @@
       modulesFor "homeManager" [
         "zsh"
         "starship"
+        "release-check"
       ]
       ++ [ (import ./users/matteo) ]
     );

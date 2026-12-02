@@ -33,6 +33,5 @@
     "opencode"
     "herdr"
     "desk"
-    "release-check"
   ];
 }
