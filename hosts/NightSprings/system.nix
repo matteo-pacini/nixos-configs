@@ -1,7 +1,6 @@
 { ... }:
 {
   custom.xcode = {
-    enable = true;
     versions = [ "27.2" ];
     active = "27.2";
   };

@@ -20,7 +20,7 @@ xcode-fetch 27.0 (by hand, once)              darwin activation (root)
 - Installs are named `/Applications/Xcode-<version>.app`. Any other `Xcode-*.app` in `/Applications` is deleted. Xcodes outside `/Applications`, or named differently (e.g. `Xcode.app`), are left alone.
 - Before installing or removing anything, activation shuts down booted simulators and asks Xcode and Simulator to quit (AppleScript, as the primary user). If either is still running 60 s later, e.g. waiting on a save dialog, activation **fails** rather than force-quitting. Activations that change nothing never touch running apps, and the step is skipped when `xcode-select` points at no Xcode (Command Line Tools or a deleted app).
 - If the `.xip` can't be fetched, activation **fails**. On NightSprings that is a comin deploy failure, reported on Telegram (see [auto-deploy](auto-deploy-handbook.md)), and every later deploy fails the same way until the `.xip` is back in attic.
-- CI (`build.yml`, `pr-build.yml`) checks that each listed `.xip` is in attic, without downloading it. A missing one fails the darwin build, so `deploy` doesn't move.
+- CI (`build.yml`, `pr-build.yml`) checks that each listed `.xip` is in attic, without downloading it (none on a Mac that does not list `xcode`). A missing one fails the darwin build, so `deploy` doesn't move.
 
 ## Adding or bumping a version
 
@@ -34,7 +34,7 @@ It asks for your Apple ID and 2FA code (xcodes), then your password (`sudo attic
 
 Then:
 
-1. Change `custom.xcode.versions` / `active` in `hosts/<Host>/system.nix`.
+1. Change `custom.xcode.versions` / `active` in `hosts/<Host>/system.nix`. A Mac gets Xcode installs by listing `"xcode"` in its `features` (`hosts/<Host>/default.nix`, last); only NightSprings does.
 2. Commit `xcode-versions.json` together with the host change.
 
 Remove a version by dropping it from `versions`; the next activation deletes the app. Drop its entry from `xcode-versions.json` once no host lists it.
@@ -61,7 +61,7 @@ rm -rf ~/Applications/Xcode-26.3.0.app
 
 | What | Where |
 |---|---|
-| Module (`custom.xcode`) | `modules/darwin/xcode.nix` |
+| The `xcode` feature (`custom.xcode`) | `modules/darwin/xcode.nix` |
 | Version → hash | `modules/darwin/xcode-versions.json` |
 | `xcode-fetch` | `packages/xcode-fetch.{nix,sh}`, exposed as `apps.aarch64-darwin.xcode-fetch` |
 | CI check | `.github/workflows/build.yml`, `pr-build.yml` |

@@ -17,6 +17,7 @@
       "system-defaults"
       "nix-index"
       "auto-deploy"
+      "xcode"
     ];
   };
 

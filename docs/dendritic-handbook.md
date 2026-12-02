@@ -175,7 +175,7 @@ Last come the OS-level features that have no `enable` option and are not in
 the `custom` bundle, in this order: `nix-core` (every host),
 `system-defaults` (the Macs), `locale`,
 `bluetooth`, `kernel`, `apcupsd-multi` (Nexus), `nix-index`, `auto-deploy`
-(every host but InstallerISO). A list option
+(every host but InstallerISO), `xcode` (NightSprings). A list option
 merges the definitions of deeper modules first, and within one depth those
 of later modules first. So these features' definitions merge after those of
 every module at depth 2 (the bundle's members, the host's imports, nix-darwin's

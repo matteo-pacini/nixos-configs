@@ -11,7 +11,6 @@
 
   flake.modules.darwin.custom.imports = modulesFor "darwin" [
     "fonts"
-    "xcode"
   ];
 
   flake.modules.homeManager.custom.imports = modulesFor "homeManager" [

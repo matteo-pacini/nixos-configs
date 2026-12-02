@@ -136,10 +136,11 @@ jobs:
       # The .xip archives are deliberately outside the system closure, so the
       # build below would not notice one missing from attic; hosts would then
       # fail at activation instead.
+      # A Mac that does not list the xcode feature has no custom.xcode.
       - name: Check Xcode archives are in attic
         if: ${{ matrix.system_attr == 'darwinConfigurations' }}
         run: |
-          for path in $(nix eval --json ".#darwinConfigurations.${{ matrix.host }}.config.custom.xcode.xipPaths" | jq -r '.[]'); do
+          for path in $(nix eval --json ".#darwinConfigurations.${{ matrix.host }}.config" --apply 'c: c.custom.xcode.xipPaths or [ ]' | jq -r '.[]'); do
             hash=$(basename "$path" | cut -d- -f1)
             curl -fsS -o /dev/null -H "Authorization: Bearer $ATTIC_TOKEN" \
               "${ATTIC_CACHE_URL%/}/main/$hash.narinfo" \

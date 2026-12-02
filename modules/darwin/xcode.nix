@@ -101,7 +101,6 @@
     in
     {
       options.custom.xcode = {
-        enable = lib.mkEnableOption "Xcode installs from .xip archives cached in attic";
         versions = lib.mkOption {
           type = lib.types.listOf (lib.types.enum (lib.attrNames hashes));
           description = ''
@@ -122,7 +121,7 @@
         };
       };
 
-      config = lib.mkIf cfg.enable {
+      config = {
         assertions = [
           {
             assertion = lib.elem cfg.active cfg.versions;
