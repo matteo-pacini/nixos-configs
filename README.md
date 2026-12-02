@@ -229,7 +229,7 @@ Scoped to this flake but written with options should you want to crib them:
 - **`custom.locale`** *(NixOS)* — Locale, timezone, console keymap and font.
 - **`custom.fonts`** *(NixOS / Darwin)* — Fira Code, plus `extraPackages` for other modules' fonts.
 - **`custom.system-defaults`** *(Darwin)* — Dock, Finder, Touch ID for `sudo`, dark mode.
-- **`programs.git`**, **`programs.ssh`**, **`programs.atuin`**, **`programs.shell-tools`** *(Home Manager)* — Wrappers around their upstream counterparts with my preferences pre-applied.
+- **`custom.git`**, **`custom.ssh`**, **`custom.atuin`**, **`custom.shell-tools`** *(Home Manager)* — Wrappers around their upstream counterparts with my preferences pre-applied.
 - **[`apcupsd-multi`](modules/nixos/apcupsd-multi.nix)** *(NixOS)* — apcupsd configured for multiple UPS units.
 
 ## Packages
