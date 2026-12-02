@@ -142,6 +142,7 @@
         "starship"
         "ghostty"
         "phone-scrcpy"
+        "hex"
       ]
       ++ [ (import ./users/matteo) ]
     );

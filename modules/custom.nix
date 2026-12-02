@@ -32,7 +32,6 @@
     "codex"
     "opencode"
     "herdr"
-    "hex"
     "desk"
     "release-check"
   ];

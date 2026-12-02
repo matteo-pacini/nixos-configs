@@ -89,6 +89,7 @@
         "mpv"
         "starship"
         "ghostty"
+        "hex"
       ]
       ++ [ (import ./users/matteo) ]
     );
