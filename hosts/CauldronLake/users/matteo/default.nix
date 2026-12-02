@@ -4,8 +4,6 @@ _: {
 
   custom.ssh = {
     enable = true;
-    mesh.enable = true;
-    mesh.host = "CauldronLake";
   };
 
   custom.zsh.enable = true;

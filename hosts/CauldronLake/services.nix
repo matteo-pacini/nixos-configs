@@ -10,11 +10,6 @@
 
   services.thermald.enable = true;
 
-  custom.sshMesh = {
-    enable = true;
-    host = "CauldronLake";
-  };
-
   services.openssh = {
     enable = true;
     settings = {

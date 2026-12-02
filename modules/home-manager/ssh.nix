@@ -3,32 +3,10 @@
     {
       config,
       lib,
-      pkgs,
       ...
     }:
     let
       cfg = config.custom.ssh;
-      mesh = import ../../lib/ssh-mesh.nix;
-      lanOnly = mesh.hosts.${cfg.mesh.host}.lanOnly or false;
-      # Tailscale first, LAN fallback. The Match block is ordered before the Host
-      # block and ssh keeps the first HostName it sees, so the Tailscale name wins
-      # whenever its sshd port answers within 2 s; otherwise the LAN name applies.
-      meshHostBlocks =
-        name: h: user:
-        {
-          ${name} = {
-            HostName = h.lan;
-            User = user;
-            IdentityFile = "~/.ssh/mesh";
-            Port = toString h.port;
-          };
-        }
-        // lib.optionalAttrs (!lanOnly && h ? tailscale) {
-          "${name}-tailscale" = lib.hm.dag.entryBefore [ name ] {
-            header = "Match host ${name} exec \"${lib.getExe' pkgs.netcat "nc"} -z -w 2 ${h.tailscale} ${toString h.port} >/dev/null 2>&1\"";
-            HostName = h.tailscale;
-          };
-        };
     in
     {
       options.custom.ssh = {
@@ -47,13 +25,6 @@
           type = lib.types.lines;
           default = "";
           description = "Extra SSH config lines";
-        };
-        mesh = {
-          enable = lib.mkEnableOption "SSH mesh host blocks and daily certificate renewal";
-          host = lib.mkOption {
-            type = lib.types.enum (lib.attrNames mesh.hosts);
-            description = "This host's name in lib/ssh-mesh.nix; selects which destinations get host blocks.";
-          };
         };
         brightfalls.initrd = lib.mkEnableOption "BrightFalls initrd (LUKS unlock) SSH blocks, using ~/.ssh/brightfalls";
         github = {
@@ -94,49 +65,6 @@
           }
           (lib.mkIf (cfg.extraConfig != "") {
             programs.ssh.extraConfig = cfg.extraConfig;
-          })
-          (lib.mkIf cfg.mesh.enable {
-            programs.ssh.settings = lib.mkMerge (
-              map (
-                dest: meshHostBlocks mesh.hosts.${dest}.principal mesh.hosts.${dest} mesh.hosts.${dest}.user
-              ) mesh.allow.${cfg.mesh.host}
-              ++ [ (meshHostBlocks "mesh-ca" mesh.hosts.${mesh.signer} "sshca") ]
-            );
-
-            home.packages = [ pkgs.ssh-mesh-renew ];
-
-            systemd.user.services.ssh-mesh-renew = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-              Unit.Description = "Renew SSH mesh certificate";
-              Service = {
-                Type = "oneshot";
-                ExecStart = lib.getExe pkgs.ssh-mesh-renew;
-              };
-            };
-            systemd.user.timers.ssh-mesh-renew = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-              Unit.Description = "Renew SSH mesh certificate";
-              Timer = {
-                OnCalendar = "daily";
-                Persistent = true;
-                RandomizedDelaySec = "1h";
-              };
-              Install.WantedBy = [ "timers.target" ];
-            };
-
-            launchd.agents.ssh-mesh-renew = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-              enable = true;
-              config = {
-                ProgramArguments = [ (lib.getExe pkgs.ssh-mesh-renew) ];
-                RunAtLoad = true;
-                StartCalendarInterval = [
-                  {
-                    Hour = 12;
-                    Minute = 0;
-                  }
-                ];
-                StandardOutPath = "${config.home.homeDirectory}/Library/Logs/ssh-mesh-renew.log";
-                StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/ssh-mesh-renew.log";
-              };
-            };
           })
           (lib.mkIf cfg.brightfalls.initrd {
             programs.ssh.settings."brightfalls-stage1" = {

@@ -1,7 +1,7 @@
 # nix.buildMachines entry for Nexus as a remote builder, reached over the
 # SSH mesh. The connection is made by nix-daemon (root), which reads the
 # user's mesh key; ssh loads the adjacent mesh-cert.pub automatically.
-# publicHostKey is left unset: the ssh-mesh modules pin Nexus's host key in
+# publicHostKey is left unset: the ssh-mesh feature pins Nexus's host key in
 # the system known_hosts, which root's ssh reads.
 #
 # Shared by the NixOS and Darwin nix-core modules. lanOnly: the source host

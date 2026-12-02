@@ -2,11 +2,6 @@
 {
   custom.system-defaults.enable = true;
 
-  custom.sshMesh = {
-    enable = true;
-    host = "NightSprings";
-  };
-
   custom.xcode = {
     enable = true;
     versions = [ "27.2" ];

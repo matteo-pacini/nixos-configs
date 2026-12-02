@@ -4,6 +4,7 @@
     features = [
       "overlays"
       "custom"
+      "ssh-mesh"
       "NightSprings"
       "NightSprings-wiring"
       "mac-app-util"

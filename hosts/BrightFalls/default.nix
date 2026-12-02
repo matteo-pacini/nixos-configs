@@ -5,6 +5,7 @@
     features = [
       "overlays"
       "custom"
+      "ssh-mesh"
       "BrightFalls"
       "BrightFalls-wiring"
       "home-manager"

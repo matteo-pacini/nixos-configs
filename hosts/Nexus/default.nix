@@ -4,6 +4,7 @@
     features = [
       "overlays"
       "custom"
+      "ssh-mesh"
       "Nexus"
       "Nexus-wiring"
       "home-manager"

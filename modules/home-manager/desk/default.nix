@@ -822,7 +822,7 @@
           )
           ++ [
             (callPackage ./desk-fleet.nix {
-              self = config.custom.ssh.mesh.host;
+              self = config.custom.host.name;
               inherit (cfg.fleet) repo;
             })
             (callPackage ./desk-tokens.nix { })

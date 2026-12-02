@@ -27,6 +27,8 @@ WorkLaptop is a source only. Its work MDM (Kandji) runs a "Disable Remote Login"
 
 Every NixOS mesh host runs its firewall with `tailscale0` trusted and its sshd port open, so the LAN fallback still connects.
 
+The wiring is one feature, `ssh-mesh` (`modules/ssh-mesh.nix`), listed in the `features` of each mesh host in `hosts/<Host>/default.nix`. It takes the host's mesh name from `custom.host.name`. Its NixOS and nix-darwin halves pin the host keys in the system `known_hosts` and, on a destination, set up sshd for the CA; each gives the Home Manager half (the aliases above and `ssh-mesh-renew` with its timer or agent) to the host's main user, `custom.host.user`, only.
+
 Outside the mesh:
 - The BrightFalls initrd unlock (`brightfalls-stage1`, `~/.ssh/brightfalls`) keeps static keys.
 - Pixel keeps a static `authorized_keys` entry on Nexus.
@@ -79,7 +81,7 @@ To rotate without a gap, first deploy both CA public keys (`TrustedUserCAKeys` a
    - `user`, `lan`, `tailscale`, `port`: only if the host runs sshd (accepts mesh logins). On macOS the port is 22, because launchd owns the socket and ignores `Port`.
    - `lanOnly = true`: only if the host has no Tailscale. Its outbound mesh connections then use `lan` instead of `tailscale`.
 2. Add it to `allow`: as a source with its destinations, and/or in other hosts' destination lists.
-3. Set `custom.sshMesh = { enable = true; host = "<Host>"; }` at system level and `custom.ssh.mesh = { enable = true; host = "<Host>"; }` in Home Manager.
+3. Add `"ssh-mesh"` to the host's `features` in `hosts/<Host>/default.nix`. The inventory entry's name is the host's name here, and its `user` (`custom.host.user`: by default this entry's `user`, set by hand on a host that has none here) gets the client config.
 4. Rebuild **Nexus** first, so the signer knows the new key ID.
 5. Rebuild the new host, then bootstrap it (see above, with `--host <principal>`).
 6. Rebuild every other mesh host. They pick up the new host's pinned key, and destinations it may reach start accepting its principal. Sources that may reach it also need `ssh-mesh-renew --force` to get the new principal in their cert.
@@ -90,7 +92,7 @@ If the principal was revoked before (see below), remove it from `revokedKeyIds` 
 
 Planned removal, such as a retired machine:
 
-1. Delete it from `hosts`, from every `allow` list (as source and as destination), and from any `custom.sshMesh` / `custom.ssh.mesh` settings.
+1. Delete it from `hosts`, from every `allow` list (as source and as destination), and drop `"ssh-mesh"` from its `features`. If its configuration stays, set `inMesh = false` on its inventory entry: every evaluation checks the inventory against `hosts` here.
 2. Rebuild **Nexus**. From then on the signer refuses that key ID, so the host can't renew.
 3. Rebuild the other mesh hosts. That drops its pinned host key, its `Host` aliases, and, if it was a destination, the principal other certs carried for it. Run `ssh-mesh-renew --force` on the sources to get certs without it.
 4. If it held agenix secrets, remove it from `secrets/secrets.nix` and re-key.

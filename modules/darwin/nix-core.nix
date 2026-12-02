@@ -103,7 +103,7 @@
             nix.buildMachines = [
               (import ../_shared/nexus-builder.nix {
                 sshKey = "${config.system.primaryUserHome}/.ssh/mesh";
-                lanOnly = (import ../../lib/ssh-mesh.nix).hosts.${config.custom.sshMesh.host}.lanOnly or false;
+                lanOnly = (import ../../lib/ssh-mesh.nix).hosts.${config.custom.host.name}.lanOnly or false;
               })
             ];
             nix.distributedBuilds = true;
@@ -113,7 +113,7 @@
             nix.buildMachines = [
               (import ../_shared/nightsprings-nixos-builder.nix {
                 sshKey = "${config.system.primaryUserHome}/.ssh/mesh";
-                lanOnly = (import ../../lib/ssh-mesh.nix).hosts.${config.custom.sshMesh.host}.lanOnly or false;
+                lanOnly = (import ../../lib/ssh-mesh.nix).hosts.${config.custom.host.name}.lanOnly or false;
               })
             ];
             nix.distributedBuilds = true;

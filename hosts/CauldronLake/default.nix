@@ -4,6 +4,7 @@
     features = [
       "overlays"
       "custom"
+      "ssh-mesh"
       "CauldronLake"
       "CauldronLake-wiring"
       "agenix"

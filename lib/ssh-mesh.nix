@@ -1,7 +1,6 @@
 # SSH mesh: which host may SSH into which, enforced by an OpenSSH user CA.
 #
-# Pure data, imported by modules/{nixos,darwin}/ssh-mesh.nix,
-# modules/home-manager/ssh.nix, hosts/Nexus/services/ssh-ca.nix,
+# Pure data, imported by modules/ssh-mesh.nix, hosts/Nexus/services/ssh-ca.nix,
 # lib/ssh-mesh-krl.nix and secrets/secrets.nix (host keys).
 # See docs/ssh-mesh-handbook.md.
 {

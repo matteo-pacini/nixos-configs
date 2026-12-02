@@ -48,11 +48,6 @@ let
   '';
 in
 {
-  custom.sshMesh = {
-    enable = true;
-    host = "BrightFalls";
-  };
-
   services.openssh = {
     openFirewall = true;
     enable = true;

@@ -1,7 +1,7 @@
 # nix.buildMachines entry for NightSprings-NixOS (the M1 Max booted into
 # Aurora NixOS) as a native aarch64-linux remote builder, reached over the
 # SSH mesh. As with nexus-builder.nix, nix-daemon (root) reads the user's
-# mesh key and the ssh-mesh modules pin NightSprings-NixOS' host key in the
+# mesh key and the ssh-mesh feature pins NightSprings-NixOS' host key in the
 # system known_hosts. It answers only while the Mac runs NixOS.
 #
 # Shared by the NixOS and Darwin nix-core modules. lanOnly: the source host

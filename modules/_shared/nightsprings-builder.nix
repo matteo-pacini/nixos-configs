@@ -1,7 +1,7 @@
 # nix.buildMachines entry for NightSprings (M1 Max) as an aarch64-darwin
 # remote builder, reached over the SSH mesh via Tailscale. As with
 # nexus-builder.nix, nix-daemon (root) reads the user's mesh key and the
-# ssh-mesh modules pin NightSprings's host key in the system known_hosts.
+# ssh-mesh feature pins NightSprings's host key in the system known_hosts.
 #
 # Used by the NixOS nix-core module.
 { sshKey }:

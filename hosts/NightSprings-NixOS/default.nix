@@ -9,6 +9,7 @@
       "aurora"
       "overlays"
       "custom"
+      "ssh-mesh"
       "NightSprings-NixOS"
       "NightSprings-NixOS-wiring"
       "home-manager-aurora"
@@ -84,11 +85,6 @@
       networking.networkmanager.wifi.backend = "iwd";
 
       services.tailscale.enable = true;
-
-      custom.sshMesh = {
-        enable = true;
-        host = "NightSprings-NixOS";
-      };
 
       # The resolver Mullvad's module asks for (by mkDefault), and the one
       # tailscaled then sets MagicDNS through, on tailscale0 only, instead of

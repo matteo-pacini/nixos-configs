@@ -162,7 +162,8 @@ naming both lists if not. A new host therefore needs its mesh entry (or
 
 The order of `features` is module order, so it is part of the drvPath. Each
 host lists `overlays` (after `aurora` on NightSprings-NixOS; InstallerISO
-starts with `installer` and has no overlays), `custom`, its own module
+starts with `installer` and has no overlays), `custom`, `ssh-mesh` (not on
+InstallerISO), its own module
 `<Host>`, its `<Host>-wiring` module (its overlay from `overlays/<host>.nix`,
 `home-manager.users` and its own `age.secrets`),
 then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
@@ -205,6 +206,7 @@ the host's files rather than in a shared feature because the desk's
 | `modules/custom.nix` | the `custom` bundle of each class: every `custom.*` option module, in a fixed order |
 | `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
 | `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
+| `modules/ssh-mesh.nix` | `ssh-mesh` for nixos, darwin and homeManager: the SSH mesh (`lib/ssh-mesh.nix`, `docs/ssh-mesh-handbook.md`) as the host `custom.host.name`. The system halves add the homeManager half to `home-manager.users.<custom.host.user>` only |
 | `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module and the homeManager `custom` bundle in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
 | `modules/darwin/mac-app-util.nix`, `modules/darwin/homebrew.nix` | the two Mac-only features; `homebrew` sets `nix-homebrew.user` to `custom.host.user` |
 | `modules/outputs.nix` | `flake.checks`, `flake.apps`, `flake.formatter` |
@@ -237,6 +239,12 @@ which the gate decides on.
    A cross-class feature registers each class it has in the same file
    (`flake.modules.nixos.<name>`, `flake.modules.darwin.<name>`,
    `flake.modules.homeManager.<name>`).
+   A Home Manager half that only the host's main user should get is added
+   by the system half, as `modules/ssh-mesh.nix` does:
+   `home-manager.users.${config.custom.host.user}.imports = modulesFor
+   "homeManager" [ "<name>" ];` (`modulesFor` by closure, §2). It then sits
+   in that user's modules, not in `sharedModules`, so its `home.packages`
+   merge in a different place than a bundle's.
 2. Add `"<name>"` to the `features` of each host that should have it, at the
    position its module order needs; or, for a Home Manager feature every user
    gets, to the homeManager `custom` bundle (`modules/custom.nix`).

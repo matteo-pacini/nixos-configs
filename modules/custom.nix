@@ -12,7 +12,6 @@
     "kernel"
     "apcupsd-multi"
     "nix-index"
-    "ssh-mesh"
     "auto-deploy"
     "desk"
   ];
@@ -22,7 +21,6 @@
     "system-defaults"
     "fonts"
     "nix-index"
-    "ssh-mesh"
     "auto-deploy"
     "xcode"
   ];
