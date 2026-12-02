@@ -14,6 +14,7 @@
       "nix-core"
       "locale"
       "kernel"
+      "apcupsd-multi"
     ];
   };
 

@@ -6,7 +6,6 @@
 {
   flake.modules.nixos.custom.imports = modulesFor "nixos" [
     "fonts"
-    "apcupsd-multi"
     "nix-index"
     "auto-deploy"
     "desk"

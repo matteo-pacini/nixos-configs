@@ -173,7 +173,7 @@ drvPath, so keep it unless the gate allows otherwise.
 
 Last come the OS-level features that have no `enable` option and are not in
 the `custom` bundle, in this order: `nix-core` (every host), `locale`,
-`bluetooth`, `kernel`. A list option
+`bluetooth`, `kernel`, `apcupsd-multi` (Nexus). A list option
 merges the definitions of deeper modules first, and within one depth those
 of later modules first, so the end of `features` is the depth-1 position
 whose definitions merge where the bundle's members (depth 2) merge, right
