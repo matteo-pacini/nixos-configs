@@ -4,7 +4,6 @@
     system = "x86_64-linux";
     features = [
       "overlays"
-      "custom"
       "ssh-mesh"
       "Nexus"
       "Nexus-wiring"

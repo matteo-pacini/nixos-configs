@@ -6,7 +6,6 @@
     user = "matteo.pacini";
     features = [
       "overlays"
-      "custom"
       "ssh-mesh"
       "WorkLaptop"
       "WorkLaptop-wiring"

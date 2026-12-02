@@ -13,7 +13,6 @@
     features = [
       "aurora"
       "overlays"
-      "custom"
       "desk"
       "ssh-mesh"
       "NightSprings-NixOS"

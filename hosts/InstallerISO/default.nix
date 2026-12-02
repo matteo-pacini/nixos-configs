@@ -18,7 +18,6 @@
     inMesh = false;
     features = [
       "installer"
-      "custom"
       "InstallerISO"
       "nix-core"
     ];

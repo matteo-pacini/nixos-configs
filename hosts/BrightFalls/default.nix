@@ -9,7 +9,6 @@
     system = "x86_64-linux";
     features = [
       "overlays"
-      "custom"
       "desk"
       "ssh-mesh"
       "BrightFalls"

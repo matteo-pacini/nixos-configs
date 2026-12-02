@@ -165,8 +165,8 @@ naming both lists if not. A new host therefore needs its mesh entry (or
 
 The order of `features` is module order, so it is part of the drvPath. Each
 host lists `overlays` (after `aurora` on NightSprings-NixOS; InstallerISO
-starts with `installer` and has no overlays), `custom`, `desk` (BrightFalls
-and NightSprings-NixOS), `ssh-mesh` (not on InstallerISO), its own module
+starts with `installer` and has no overlays), `desk` (BrightFalls and
+NightSprings-NixOS), `ssh-mesh` (not on InstallerISO), its own module
 `<Host>`, its `<Host>-wiring` module (its overlay from `overlays/<host>.nix`,
 `home-manager.users` and its own `age.secrets`),
 then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
@@ -174,14 +174,13 @@ then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
 those last ones differs between hosts; it is whatever keeps each host's
 drvPath, so keep it unless the gate allows otherwise.
 
-Last come the OS-level features that have no `enable` option and are not in
-the `custom` bundle, in this order: `nix-core` (every host),
+Last come the OS-level features, in this order: `nix-core` (every host),
 `system-defaults` (the Macs), `locale`,
 `bluetooth`, `fonts` (every host but Nexus and InstallerISO), `kernel`, `apcupsd-multi` (Nexus), `nix-index`, `auto-deploy`
 (every host but InstallerISO), `xcode` (NightSprings). A list option
 merges the definitions of deeper modules first, and within one depth those
 of later modules first. So these features' definitions merge after those of
-every module at depth 2 (the bundle's members, the host's imports, nix-darwin's
+every module at depth 2 (the host's imports, nix-darwin's
 own modules, `aurora`'s imports) and before those of every other feature.
 
 ## 6. `custom.host`
@@ -216,7 +215,7 @@ the host's files rather than in a shared feature because the desk's
 | `hosts/<Host>/default.nix` | `hosts.<Host>`, `flake.modules.<class>.<Host>` (the host's own module, which imports the rest of `hosts/<Host>/`), `<Host>-wiring`, and host-only features (`BrightFalls-disko`, `aurora`, `installer`) |
 | `modules/nixos/*.nix`, `modules/darwin/*.nix` | one feature each, `flake.modules.nixos.<file>` / `flake.modules.darwin.<file>` |
 | `modules/home-manager/*.nix` and its directories | `flake.modules.homeManager.<name>`; `bundles.nix` registers the per-user bundles (§11) |
-| `modules/custom.nix` | the `custom` bundle of each class: the homeManager one holds the `custom.*` option modules every Home Manager user imports, in a fixed order; the nixos and darwin ones are empty |
+| `modules/custom.nix` | the homeManager `custom` bundle: the `custom.*` option modules that keep an `enable` option (`ssh`), in every Home Manager user's `sharedModules` |
 | `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
 | `modules/nix-core.nix` | `nix-core` for nixos and darwin: Nix settings, garbage collection, the attic cache and the remote builders (`custom.nix-core.*`) |
 | `modules/fonts.nix` | `fonts` for nixos and darwin: Fira Code and `custom.fonts.extraPackages` |
@@ -232,12 +231,12 @@ the host's files rather than in a shared feature because the desk's
 `flake.*` is freeform: any top-level module can add an output. Check names
 are CI attribute paths (`.github/workflows/pr-build.yml`); keep them.
 
-The `custom.*` option modules left in the homeManager bundle have `enable`
-options, and a user enables what they use: listing `custom` imports them all,
-gated. A feature can leave the bundle and become a name hosts list on their
-own (dropping its `enable` option), as every nixos and darwin one has, or,
-for a Home Manager feature, a name users list (§11); the bundle's order is
-then no longer that feature's order, which the gate decides on (§5).
+NixOS and nix-darwin features have no `enable` option: a host that lists
+one has it. The `custom.*` option modules left in the homeManager `custom`
+bundle have `enable` options; every user imports them and enables what they
+use. Such a module can leave the bundle and become a name users list (§11),
+dropping its `enable` option; the bundle's order is then no longer that
+feature's order, which the gate decides on (§5).
 
 ## 8. How to add a feature
 
@@ -287,14 +286,14 @@ herdr. herdr guards its writes into
    {
      hosts.<Host> = {
        system = "x86_64-linux";
-       features = [ "overlays" "custom" "<Host>" "<Host>-wiring" "agenix" "home-manager" ];
+       features = [ "overlays" "<Host>" "<Host>-wiring" "agenix" "home-manager" "nix-core" ];
      };
 
      flake.modules.nixos.<Host> =
        { config, pkgs, ... }:
        {
          imports = [ ./hardware.nix ];
-         # host settings, custom.X.enable = true; …
+         # host settings, the custom.X options of its features …
        };
 
      flake.modules.nixos.<Host>-wiring = {

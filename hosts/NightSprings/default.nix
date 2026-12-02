@@ -4,7 +4,6 @@
     system = "aarch64-darwin";
     features = [
       "overlays"
-      "custom"
       "ssh-mesh"
       "NightSprings"
       "NightSprings-wiring"
