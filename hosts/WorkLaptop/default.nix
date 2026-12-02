@@ -97,6 +97,7 @@
         "nvf"
         "mpv"
         "starship"
+        "ghostty"
       ]
       ++ [ (import ./users/matteo.pacini) ]
     );

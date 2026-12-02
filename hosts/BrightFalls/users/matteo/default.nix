@@ -51,7 +51,6 @@
       maicord
     ];
 
-  custom.ghostty.enable = true;
   programs.ghostty.settings.background-opacity = lib.mkForce 0.85;
   custom.claude-code.enable = true;
   custom.claude-code.chrome.enable = true;

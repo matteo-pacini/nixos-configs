@@ -1,20 +1,8 @@
 {
   flake.modules.homeManager.ghostty =
+    { pkgs, ... }:
     {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
-    let
-      cfg = config.custom.ghostty;
-    in
-    {
-      options.custom.ghostty = {
-        enable = lib.mkEnableOption "Ghostty terminal configuration";
-      };
-
-      config = lib.mkIf cfg.enable {
+      config = {
         programs.ghostty = {
           enable = true;
           package = if pkgs.stdenv.hostPlatform.isDarwin then pkgs.ghostty-bin else pkgs.ghostty;

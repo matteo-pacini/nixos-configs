@@ -28,7 +28,6 @@
   flake.modules.homeManager.custom.imports = modulesFor "homeManager" [
     "git"
     "ssh"
-    "ghostty"
     "claude-code"
     "codex"
     "opencode"
