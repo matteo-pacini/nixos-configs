@@ -76,93 +76,91 @@ let
   ];
 in
 {
-  config = lib.mkIf cfg.enable (
-    lib.mkMerge [
-      {
-        home.packages = [ pkgs.herdr-core ] ++ lib.optional cfg.desktop pkgs.herdr-desktop;
+  config = lib.mkMerge [
+    {
+      home.packages = [ pkgs.herdr-core ] ++ lib.optional cfg.desktop pkgs.herdr-desktop;
 
-        # Offered in the desktop app's theme picker. Only the theme file is managed:
-        # the picked theme lives in herdr-app's own writable layout state.
-        xdg.configFile."herdr-app/themes/dracula.json" = lib.mkIf cfg.desktop {
-          source = ./themes/dracula.json;
+      # Offered in the desktop app's theme picker. Only the theme file is managed:
+      # the picked theme lives in herdr-app's own writable layout state.
+      xdg.configFile."herdr-app/themes/dracula.json" = lib.mkIf cfg.desktop {
+        source = ./themes/dracula.json;
+      };
+
+      systemd.user.services.herdr-claude-resume = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+        Unit.Description = "Resume Claude sessions in recovered herdr-core terminals";
+        Service = {
+          ExecStart = lib.getExe claudeResume;
+          Restart = "always";
+          RestartSec = 5;
         };
+        Install.WantedBy = [ "default.target" ];
+      };
 
-        systemd.user.services.herdr-claude-resume = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-          Unit.Description = "Resume Claude sessions in recovered herdr-core terminals";
-          Service = {
-            ExecStart = lib.getExe claudeResume;
-            Restart = "always";
-            RestartSec = 5;
-          };
-          Install.WantedBy = [ "default.target" ];
+      launchd.agents.herdr-claude-resume = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+        enable = true;
+        config = {
+          ProgramArguments = [ (lib.getExe claudeResume) ];
+          RunAtLoad = true;
+          KeepAlive = true;
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/herdr-claude-resume.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/herdr-claude-resume.log";
         };
+      };
+    }
 
-        launchd.agents.herdr-claude-resume = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-          enable = true;
-          config = {
-            ProgramArguments = [ (lib.getExe claudeResume) ];
-            RunAtLoad = true;
-            KeepAlive = true;
-            StandardOutPath = "${config.home.homeDirectory}/Library/Logs/herdr-claude-resume.log";
-            StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/herdr-claude-resume.log";
-          };
+    # Only for users that list the claude-code feature: its options exist nowhere
+    # else, and a definition of a missing option fails even under a false mkIf.
+    (lib.optionalAttrs (options.custom ? claude-code) {
+      # Declared here because the claude-code module rewrites settings.json on
+      # every activation, dropping hooks added any other way. Every herdr hook is
+      # in this one definition: extraSettings is `types.attrs`, which merges
+      # definitions shallowly, so a second `hooks` elsewhere would replace this one.
+      custom.claude-code.extraSettings = {
+        hooks = {
+          SessionStart = [
+            {
+              hooks = [
+                {
+                  type = "command";
+                  command = "${lib.getExe claudeSession} start";
+                }
+              ];
+            }
+          ]
+          ++ claudeTitleHook;
+          SessionEnd = [
+            {
+              hooks = [
+                {
+                  type = "command";
+                  command = "${lib.getExe claudeSession} end";
+                }
+              ];
+            }
+          ];
+          # agent.ask: set when a prompt shows, cleared by the
+          # rest. A denied prompt fires none of them.
+          PermissionRequest = agentAskHook;
+          PostToolUse = agentAskHook;
+          UserPromptSubmit = agentAskHook ++ claudeTitleHook;
+          Stop = agentAskHook;
         };
-      }
+        # Every Claude Code session loads the mods, which act only in a herdr-core
+        # terminal: keep-warm pings in one whose switch is on, subagents labels
+        # it with the session's running sub-agents. See their headers. Colon
+        # separated, and it takes `~`.
+        env.CLAUDE_CODE_PLUGIN_DIRS = lib.concatMapStringsSep ":" (
+          m: "~/.claude/herdr-mods/${m}"
+        ) claudeMods;
+      };
 
-      # Only for users that list the claude-code feature: its options exist nowhere
-      # else, and a definition of a missing option fails even under a false mkIf.
-      (lib.optionalAttrs (options.custom ? claude-code) {
-        # Declared here because the claude-code module rewrites settings.json on
-        # every activation, dropping hooks added any other way. Every herdr hook is
-        # in this one definition: extraSettings is `types.attrs`, which merges
-        # definitions shallowly, so a second `hooks` elsewhere would replace this one.
-        custom.claude-code.extraSettings = {
-          hooks = {
-            SessionStart = [
-              {
-                hooks = [
-                  {
-                    type = "command";
-                    command = "${lib.getExe claudeSession} start";
-                  }
-                ];
-              }
-            ]
-            ++ claudeTitleHook;
-            SessionEnd = [
-              {
-                hooks = [
-                  {
-                    type = "command";
-                    command = "${lib.getExe claudeSession} end";
-                  }
-                ];
-              }
-            ];
-            # agent.ask: set when a prompt shows, cleared by the
-            # rest. A denied prompt fires none of them.
-            PermissionRequest = agentAskHook;
-            PostToolUse = agentAskHook;
-            UserPromptSubmit = agentAskHook ++ claudeTitleHook;
-            Stop = agentAskHook;
-          };
-          # Every Claude Code session loads the mods, which act only in a herdr-core
-          # terminal: keep-warm pings in one whose switch is on, subagents labels
-          # it with the session's running sub-agents. See their headers. Colon
-          # separated, and it takes `~`.
-          env.CLAUDE_CODE_PLUGIN_DIRS = lib.concatMapStringsSep ":" (
-            m: "~/.claude/herdr-mods/${m}"
-          ) claudeMods;
-        };
-
-        home.activation.herdrClaudeMods = lib.hm.dag.entryAfter [ "writeBoundary" ] (
-          "run mkdir -p \"$HOME/.claude/herdr-mods\"\n"
-          + lib.concatMapStrings (m: ''
-            run rm -rf "$HOME/.claude/herdr-mods/${m}"
-            run cp -R --no-preserve=mode ${./claude-mods + "/${m}"} "$HOME/.claude/herdr-mods/${m}"
-          '') claudeMods
-        );
-      })
-    ]
-  );
+      home.activation.herdrClaudeMods = lib.hm.dag.entryAfter [ "writeBoundary" ] (
+        "run mkdir -p \"$HOME/.claude/herdr-mods\"\n"
+        + lib.concatMapStrings (m: ''
+          run rm -rf "$HOME/.claude/herdr-mods/${m}"
+          run cp -R --no-preserve=mode ${./claude-mods + "/${m}"} "$HOME/.claude/herdr-mods/${m}"
+        '') claudeMods
+      );
+    })
+  ];
 }

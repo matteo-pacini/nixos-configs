@@ -20,7 +20,6 @@
     loopwm
   ];
 
-  custom.herdr.enable = true;
   custom.herdr.desktop = true;
   custom.herdr.workbench.enable = true;
 

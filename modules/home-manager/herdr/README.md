@@ -2,13 +2,15 @@
 
 Home Manager module for [Herdr](https://github.com/herdrdev): `herdr-core`
 (`hc`, the server that runs terminals and agents) and the `herdr-app` desktop
-app with the `workbench` layout and its mods. Options are under
+app with the `workbench` layout and its mods. It is the `herdr` feature, which
+a user has by listing it (in the `matteo-dev` bundle, so also
+`matteo-desktop`; `docs/dendritic-handbook.md` §11). Options are under
 `custom.herdr`; see `default.nix` and `workbench.nix` for each one's
 description.
 
 | Path | What |
 |------|------|
-| `default.nix` | Imports the rest; `enable`, `desktop` |
+| `default.nix` | Imports the rest; `desktop` |
 | `core.nix` | herdr-core, the app, its theme, Claude sessions resumed after a reboot, the Claude Code mods (keep cache warm, sub-agents), and the hook that hands a rename to Claude Code. Holds every Claude Code hook (see below) |
 | `agent-labels.nix` | The terminal labels the mods draw, set from inside each agent (Claude statusLine, Codex hooks, opencode plugin) |
 | `workbench.nix` | `workbench.*` options, the mod build and install, `lib/hosts.js`, the layout file and the first switch to it |
@@ -26,7 +28,7 @@ Mods can't see inside an agent, so each agent writes what the mods draw onto its
 own terminal as `hc label` key/values. Mods read them from `terminals()`. An
 empty value removes a label.
 
-Every machine with `custom.herdr.enable` sets them, headless ones included:
+Every user with herdr sets them, headless machines included:
 an agent on a headless host is drawn by the app on another machine, which can
 show only the labels the agent's machine writes. The `workbench.*` options
 decide what this machine's app draws, not which labels its agents set.
@@ -313,8 +315,8 @@ All Claude Code hooks are in one definition in `core.nix`:
 `custom.claude-code.extraSettings` is `types.attrs`, which merges shallowly,
 so a `hooks` set anywhere else would replace them.
 
-herdr is imported for every Home Manager user, but the agents are features
-a user lists. The Claude hooks, statusLine and mods are set only for a user
+herdr and the agents are separate features a user lists, so a herdr user
+may lack an agent. The Claude hooks, statusLine and mods are set only for a user
 that lists `claude-code` (`options.custom ? claude-code`), the Codex hooks for
 one that lists `codex` (`programs.codex.enable`, which only that feature
 sets), and the opencode plugin for one that lists `opencode`

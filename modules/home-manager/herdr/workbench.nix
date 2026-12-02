@@ -101,94 +101,92 @@ in
     '';
   };
 
-  config = lib.mkIf cfg.enable (
-    lib.mkMerge [
-      {
-        assertions =
-          lib.optional cfg.workbench.enable {
-            assertion = cfg.desktop;
-            message = "custom.herdr.workbench needs custom.herdr.desktop.";
+  config = lib.mkMerge [
+    {
+      assertions =
+        lib.optional cfg.workbench.enable {
+          assertion = cfg.desktop;
+          message = "custom.herdr.workbench needs custom.herdr.desktop.";
+        }
+        ++ lib.optional cfg.workbench.nixpkgsPrs.enable (needsWorkbench "nixpkgsPrs")
+        ++ lib.optionals cfg.workbench.enable [
+          {
+            assertion = mesh.hosts ? ${config.custom.host.name};
+            message = "custom.herdr.workbench draws the SSH mesh's hosts; ${config.custom.host.name} is not a host in lib/ssh-mesh.nix.";
           }
-          ++ lib.optional cfg.workbench.nixpkgsPrs.enable (needsWorkbench "nixpkgsPrs")
-          ++ lib.optionals cfg.workbench.enable [
-            {
-              assertion = mesh.hosts ? ${config.custom.host.name};
-              message = "custom.herdr.workbench draws the SSH mesh's hosts; ${config.custom.host.name} is not a host in lib/ssh-mesh.nix.";
-            }
-            {
-              assertion = lib.all (name: hostKinds ? ${name}) (lib.attrNames mesh.hosts);
-              message = "lib/host-kinds.nix has no entry for ${
-                lib.concatStringsSep ", " (lib.filter (n: !(hostKinds ? ${n})) (lib.attrNames mesh.hosts))
-              } (hosts in lib/ssh-mesh.nix).";
-            }
-          ];
-      }
+          {
+            assertion = lib.all (name: hostKinds ? ${name}) (lib.attrNames mesh.hosts);
+            message = "lib/host-kinds.nix has no entry for ${
+              lib.concatStringsSep ", " (lib.filter (n: !(hostKinds ? ${n})) (lib.attrNames mesh.hosts))
+            } (hosts in lib/ssh-mesh.nix).";
+          }
+        ];
+    }
 
-      (lib.mkIf cfg.workbench.enable {
-        # pane-menu's "Copy herdr context" runs wl-copy from the app's PATH.
-        home.packages = lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.wl-clipboard;
+    (lib.mkIf cfg.workbench.enable {
+      # pane-menu's "Copy herdr context" runs wl-copy from the app's PATH.
+      home.packages = lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.wl-clipboard;
 
-        # Copied, not linked: the app writes its typings (gpui-kit.d.ts,
-        # jsconfig.json) into each mod folder, and a copy can be edited live, the
-        # app reloading it on save. Each folder is replaced whole, hand edits and
-        # stale files included. A mod that is turned off is left where it is.
-        home.activation.herdrWorkbenchMods = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-          for mod in ${lib.escapeShellArgs enabledMods}; do
-            run rm -rf "${modsHome}/$mod"
-            run mkdir -p "${modsHome}"
-            run cp -r --no-preserve=mode "${mods}/$mod" "${modsHome}/$mod"
-          done
-          # Their earlier names, and the mods space-tree replaced.
-          for old in claude-pane agent-tree agent-pane deploy fleet agent-list space-cards; do
-            run rm -rf "${modsHome}/$old"
-          done
-        '';
+      # Copied, not linked: the app writes its typings (gpui-kit.d.ts,
+      # jsconfig.json) into each mod folder, and a copy can be edited live, the
+      # app reloading it on save. Each folder is replaced whole, hand edits and
+      # stale files included. A mod that is turned off is left where it is.
+      home.activation.herdrWorkbenchMods = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        for mod in ${lib.escapeShellArgs enabledMods}; do
+          run rm -rf "${modsHome}/$mod"
+          run mkdir -p "${modsHome}"
+          run cp -r --no-preserve=mode "${mods}/$mod" "${modsHome}/$mod"
+        done
+        # Their earlier names, and the mods space-tree replaced.
+        for old in claude-pane agent-tree agent-pane deploy fleet agent-list space-cards; do
+          run rm -rf "${modsHome}/$old"
+        done
+      '';
 
-        # A snapshot of herdr-app's shipped `main` layout, adjusted by layout.nix;
-        # shipped layouts live in the binary, so re-snapshot it when upstream
-        # changes `main`. Copied, not linked, so mods can be tried in it live; each
-        # activation replaces it, first saving a copy that differs from the one
-        # activation last wrote (a hand edit) to the state folder.
-        home.activation.herdrWorkbenchLayoutFile = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-          file="${config.xdg.configHome}/herdr-app/layouts/workbench.json"
-          last="${config.xdg.stateHome}/herdr-app/workbench.json"
-          if [ -f "$file" ] && [ ! -L "$file" ] && ! cmp -s "$file" "$last"; then
-            run install -Dm644 "$file" "${config.xdg.stateHome}/herdr-app/workbench.$(date +%Y%m%d-%H%M%S).json"
-          fi
-          run rm -f "$file"
-          run install -Dm644 ${workbenchLayout} "$file"
-          run install -Dm644 ${workbenchLayout} "$last"
-        '';
+      # A snapshot of herdr-app's shipped `main` layout, adjusted by layout.nix;
+      # shipped layouts live in the binary, so re-snapshot it when upstream
+      # changes `main`. Copied, not linked, so mods can be tried in it live; each
+      # activation replaces it, first saving a copy that differs from the one
+      # activation last wrote (a hand edit) to the state folder.
+      home.activation.herdrWorkbenchLayoutFile = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        file="${config.xdg.configHome}/herdr-app/layouts/workbench.json"
+        last="${config.xdg.stateHome}/herdr-app/workbench.json"
+        if [ -f "$file" ] && [ ! -L "$file" ] && ! cmp -s "$file" "$last"; then
+          run install -Dm644 "$file" "${config.xdg.stateHome}/herdr-app/workbench.$(date +%Y%m%d-%H%M%S).json"
+        fi
+        run rm -f "$file"
+        run install -Dm644 ${workbenchLayout} "$file"
+        run install -Dm644 ${workbenchLayout} "$last"
+      '';
 
-        # Shows the layout once per machine, so a later pick of another layout
-        # sticks. A running window switches at once. With none open (activation
-        # at boot), the app's shared.json, where it keeps the shown layout, is set
-        # so the next start opens on it.
-        home.activation.herdrWorkbenchLayout =
-          let
-            herdrApp = lib.getExe' pkgs.herdr-desktop "herdr-app";
-          in
-          lib.hm.dag.entryAfter [ "herdrWorkbenchLayoutFile" ] ''
-            marker="${config.xdg.stateHome}/herdr-app/workbench-shown"
-            shared="${config.xdg.configHome}/herdr-app/shared.json"
-            if [ ! -e "$marker" ]; then
-              shown=0
-              if ${herdrApp} status >/dev/null 2>&1; then
-                run ${herdrApp} do layout.switch --name workbench >/dev/null && shown=1
-              else
-                tmp=$(mktemp)
-                { cat "$shared" 2>/dev/null || echo '{}'; } |
-                  ${lib.getExe pkgs.jq} '.layout = "workbench"' >"$tmp" &&
-                  run install -Dm644 "$tmp" "$shared" && shown=1
-                rm -f "$tmp"
-              fi
-              if [ "$shown" = 1 ]; then
-                run mkdir -p "$(dirname "$marker")"
-                run touch "$marker"
-              fi
+      # Shows the layout once per machine, so a later pick of another layout
+      # sticks. A running window switches at once. With none open (activation
+      # at boot), the app's shared.json, where it keeps the shown layout, is set
+      # so the next start opens on it.
+      home.activation.herdrWorkbenchLayout =
+        let
+          herdrApp = lib.getExe' pkgs.herdr-desktop "herdr-app";
+        in
+        lib.hm.dag.entryAfter [ "herdrWorkbenchLayoutFile" ] ''
+          marker="${config.xdg.stateHome}/herdr-app/workbench-shown"
+          shared="${config.xdg.configHome}/herdr-app/shared.json"
+          if [ ! -e "$marker" ]; then
+            shown=0
+            if ${herdrApp} status >/dev/null 2>&1; then
+              run ${herdrApp} do layout.switch --name workbench >/dev/null && shown=1
+            else
+              tmp=$(mktemp)
+              { cat "$shared" 2>/dev/null || echo '{}'; } |
+                ${lib.getExe pkgs.jq} '.layout = "workbench"' >"$tmp" &&
+                run install -Dm644 "$tmp" "$shared" && shown=1
+              rm -f "$tmp"
             fi
-          '';
-      })
-    ]
-  );
+            if [ "$shown" = 1 ]; then
+              run mkdir -p "$(dirname "$marker")"
+              run touch "$marker"
+            fi
+          fi
+        '';
+    })
+  ];
 }

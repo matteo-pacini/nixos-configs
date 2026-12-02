@@ -31,7 +31,6 @@
   ];
   programs.ghostty.settings.background-opacity = lib.mkForce 0.85;
   custom.claude-code.chrome.enable = true;
-  custom.herdr.enable = true;
   custom.herdr.desktop = true;
   custom.herdr.workbench.enable = true;
   custom.herdr.workbench.nixpkgsPrs.enable = true;

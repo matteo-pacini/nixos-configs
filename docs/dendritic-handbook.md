@@ -268,10 +268,12 @@ which the gate decides on (§5).
    of each user that should have it (§11).
 3. Run the gate (§10) and the host's eval or build.
 
-A feature that writes into another feature's options (herdr writes
-`custom.claude-code.extraSettings`; desk writes `custom.fonts.extraPackages`
-and, for its user, `custom.herdr.workbench.claudeLimitsFile.enable`) only
-evaluates where the target is also imported.
+A feature that writes into another feature's options unguarded only
+evaluates where the target is also imported: desk writes
+`custom.fonts.extraPackages` and, for its user,
+`custom.herdr.workbench.claudeLimitsFile.enable`, so every desk host lists
+`custom` and every desk user lists herdr. herdr guards its writes into
+`custom.claude-code`, since a herdr user need not list claude-code (§11).
 
 ## 9. How to add a host
 
@@ -417,7 +419,7 @@ like a feature:
 | Bundle | Users | Holds |
 |---|---|---|
 | `matteo-cli` | matteo on CauldronLake | zsh, starship, release-check |
-| `matteo-dev` | matteo on Nexus | `matteo-cli`'s, dracula, git, atuin, shell-tools, nvf, claude-code, codex, opencode; dracula's eza, fzf and bat themes, git commit signing |
+| `matteo-dev` | matteo on Nexus | `matteo-cli`'s, dracula, git, atuin, shell-tools, nvf, claude-code, codex, opencode, herdr; dracula's eza, fzf and bat themes, git commit signing |
 | `matteo-desktop` | matteo on BrightFalls, NightSprings, NightSprings-NixOS; matteo.pacini on WorkLaptop | `matteo-dev`'s, firefox, nushell, mpv, ghostty, hex; nvimdiff as git's diff and merge tool, zsh's suggestion aliases, jellyfin-mpv-shim |
 | `matteo-darwin` | the two Mac users, beside `matteo-desktop` | settings only: the Darwin aliases of zsh and nushell, dracula's Xcode theme |
 
@@ -450,8 +452,8 @@ shape depends on `options` recurses infinitely):
   (codex) can only be tested this way: herdr tests
   `config.programs.codex.enable`.
 
-A module imported for every user that writes into a feature's options must
-guard the write the same way, e.g.
+A module that writes into the options of a feature its user may not list
+must guard the write the same way, e.g.
 `config = lib.optionalAttrs (options ? dracula) { dracula.bat.enable = true; };`.
 A false `mkIf` is not enough: a definition of an option that does not exist
 fails whatever its condition (herdr's writes into `custom.claude-code`,

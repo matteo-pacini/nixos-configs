@@ -8,8 +8,6 @@
   home.username = "matteo";
   home.homeDirectory = "/home/matteo";
 
-  custom.herdr.enable = true;
-
   home.packages = with pkgs; [
     gh
     rotate-github-key

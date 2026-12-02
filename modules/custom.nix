@@ -14,6 +14,5 @@
 
   flake.modules.homeManager.custom.imports = modulesFor "homeManager" [
     "ssh"
-    "herdr"
   ];
 }

@@ -26,6 +26,7 @@ let
     "phone-scrcpy"
     "hex"
     "release-check"
+    "herdr"
   ];
   features =
     names:
@@ -48,6 +49,7 @@ let
     "claude-code"
     "codex"
     "opencode"
+    "herdr"
   ];
   desktop = dev ++ [
     "firefox"

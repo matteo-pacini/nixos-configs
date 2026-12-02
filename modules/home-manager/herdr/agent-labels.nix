@@ -78,57 +78,55 @@ in
     Needs the workbench
   '';
 
-  config = lib.mkIf cfg.enable (
-    lib.mkMerge [
-      {
-        assertions = lib.optional cfg.workbench.claudeLimitsFile.enable {
-          assertion = cfg.workbench.enable;
-          message = "custom.herdr.workbench.claudeLimitsFile needs custom.herdr.workbench.";
-        };
+  config = lib.mkMerge [
+    {
+      assertions = lib.optional cfg.workbench.claudeLimitsFile.enable {
+        assertion = cfg.workbench.enable;
+        message = "custom.herdr.workbench.claudeLimitsFile needs custom.herdr.workbench.";
+      };
 
-        home.packages = [ agentAsk ];
-      }
+      home.packages = [ agentAsk ];
+    }
 
-      # custom.claude-code exists only for users that list claude-code; a
-      # definition of a missing option fails even under a false mkIf.
-      (lib.optionalAttrs (options.custom ? claude-code) {
-        custom.claude-code.extraSettings.statusLine = {
-          type = "command";
-          command = lib.getExe (
-            if cfg.workbench.claudeLimitsFile.enable then claudeLimits else claudeStatusLine
-          );
-          padding = 0;
-          refreshInterval = 10;
-        };
-      })
+    # custom.claude-code exists only for users that list claude-code; a
+    # definition of a missing option fails even under a false mkIf.
+    (lib.optionalAttrs (options.custom ? claude-code) {
+      custom.claude-code.extraSettings.statusLine = {
+        type = "command";
+        command = lib.getExe (
+          if cfg.workbench.claudeLimitsFile.enable then claudeLimits else claudeStatusLine
+        );
+        padding = 0;
+        refreshInterval = 10;
+      };
+    })
 
-      # Only the codex feature sets programs.codex.enable, so this is true exactly
-      # for the users that list it.
-      (lib.mkIf config.programs.codex.enable {
-        home.packages = [ codexLabels ];
+    # Only the codex feature sets programs.codex.enable, so this is true exactly
+    # for the users that list it.
+    (lib.mkIf config.programs.codex.enable {
+      home.packages = [ codexLabels ];
 
-        # hooks.json is Codex's own runtime file (it records trust beside it in
-        # config.toml), so the hooks are merged in rather than the file owned.
-        home.activation.herdrCodexHooks = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-          hooks="$HOME/.codex/hooks.json"
-          run mkdir -p "$HOME/.codex"
-          [ -f "$hooks" ] || echo '{"hooks":{}}' > "$hooks"
-          tmp=$(mktemp)
-          ${lib.getExe pkgs.jq} -f ${./scripts/codex-hooks.jq} --arg labels ${codexHookLabels} --arg ask ${codexHookAsk} "$hooks" > "$tmp" && run mv "$tmp" "$hooks"
-          rm -f "$tmp"
-          # Trusts these hooks as /hooks would, so a change to them doesn't stop
-          # every Codex pane on "Hooks need review".
-          run ${
-            (pkgs.python3.withPackages (ps: [ ps.tomlkit ])).interpreter
-          } ${./scripts/codex-trust-hooks.py} "$hooks" "$HOME/.codex/config.toml" ${codexHookLabels} ${codexHookAsk}
-        '';
-      })
+      # hooks.json is Codex's own runtime file (it records trust beside it in
+      # config.toml), so the hooks are merged in rather than the file owned.
+      home.activation.herdrCodexHooks = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        hooks="$HOME/.codex/hooks.json"
+        run mkdir -p "$HOME/.codex"
+        [ -f "$hooks" ] || echo '{"hooks":{}}' > "$hooks"
+        tmp=$(mktemp)
+        ${lib.getExe pkgs.jq} -f ${./scripts/codex-hooks.jq} --arg labels ${codexHookLabels} --arg ask ${codexHookAsk} "$hooks" > "$tmp" && run mv "$tmp" "$hooks"
+        rm -f "$tmp"
+        # Trusts these hooks as /hooks would, so a change to them doesn't stop
+        # every Codex pane on "Hooks need review".
+        run ${
+          (pkgs.python3.withPackages (ps: [ ps.tomlkit ])).interpreter
+        } ${./scripts/codex-trust-hooks.py} "$hooks" "$HOME/.codex/config.toml" ${codexHookLabels} ${codexHookAsk}
+      '';
+    })
 
-      (lib.mkIf (options.custom ? opencode) {
-        # Loaded from the plugins folder on start; sets the same labels from
-        # opencode's session events.
-        xdg.configFile."opencode/plugins/herdr-labels.js".source = ./scripts/opencode-labels.js;
-      })
-    ]
-  );
+    (lib.mkIf (options.custom ? opencode) {
+      # Loaded from the plugins folder on start; sets the same labels from
+      # opencode's session events.
+      xdg.configFile."opencode/plugins/herdr-labels.js".source = ./scripts/opencode-labels.js;
+    })
+  ];
 }
