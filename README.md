@@ -219,7 +219,7 @@ The image lands in `result/iso/`. Config: `hosts/InstallerISO/default.nix`.
 
 ## Modules
 
-Every `.nix` file under `hosts/` and `modules/` is a top-level module that registers lower-level NixOS, nix-darwin and Home Manager modules by name (`flake.modules.<class>.<name>`) and, for a host, an entry in the host inventory (`hosts.<Host>`) listing the modules its configuration is built from. The flake does not export the module sets; see [`docs/dendritic-handbook.md`](docs/dendritic-handbook.md). Most modules are personal config; the ones below are written with options so they can be reused.
+Every `.nix` file under `hosts/` and `modules/` is a top-level module that registers lower-level NixOS, nix-darwin and Home Manager modules by name (`flake.modules.<class>.<name>`) and, for a host, an entry in the host inventory (`hosts.<Host>`) listing the modules its configuration is built from. The module sets are the flake output `modules`, for listing, not `nixosModules`, `darwinModules` or `homeManagerModules`; see [`docs/dendritic-handbook.md`](docs/dendritic-handbook.md). Most modules are personal config; the ones below are written with options so they can be reused.
 
 ### Other configurable modules
 
