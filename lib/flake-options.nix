@@ -175,7 +175,10 @@ in
       type = types.submodule {
         freeformType = types.lazyAttrsOf (types.lazyAttrsOf types.raw);
         options.modules = mkOption {
-          type = types.attrsOf (types.attrsOf moduleDefs);
+          # Lazy: a name defined from other names (a bundle, lib.mkMerge
+          # (modulesFor …)) would otherwise need every name merged first, itself
+          # included.
+          type = types.lazyAttrsOf (types.lazyAttrsOf moduleDefs);
           default = { };
         };
       };
