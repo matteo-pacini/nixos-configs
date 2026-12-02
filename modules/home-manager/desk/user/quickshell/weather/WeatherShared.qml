@@ -115,8 +115,11 @@ Singleton {
         id: proc
 
         command: ["desk-weather", "--config", root.configPath]
-        // Never on a host without the weather panel (Host.qml).
-        running: Host.panels.weather === true
+        // Never on a host without the weather panel (Host.qml). Reads the
+        // command, not Host.weatherConfig: both change when host.json loads,
+        // and a Process started before its command binding updated runs with
+        // the old, empty path ("config missing") and is never restarted.
+        running: Host.panels.weather === true && command[2] !== ""
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => root.handle(line)
