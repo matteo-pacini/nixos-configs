@@ -203,12 +203,12 @@ t("blockStat: sectors to bytes, io_ticks", () => {
 t("volumes: header skipped, a repeated target once", () => {
     const df = `Mounted on        1B-blocks         Used
 /              210000000000  77000000000
-/mnt/games    2990000000000 470000000000
+/games        2990000000000 470000000000
 /              210000000000  77000000000
 `;
     assert.deepEqual(D.volumes(df), [
         { target: "/", size: 210e9, used: 77e9 },
-        { target: "/mnt/games", size: 2.99e12, used: 4.7e11 }
+        { target: "/games", size: 2.99e12, used: 4.7e11 }
     ]);
     assert.deepEqual(D.volumes("Mounted on 1B-blocks Used\n"), []);
 });

@@ -54,7 +54,7 @@
       "mounts": [
         "/",
         "/home",
-        "/mnt/games"
+        "/games"
       ]
     },
     "temperatures": [

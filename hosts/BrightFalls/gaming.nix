@@ -23,7 +23,7 @@ in
   hardware.steam-hardware.enable = true;
 
   # Steam library volume: fresh mkfs.ext4 on reinstall leaves it root-owned
-  systemd.tmpfiles.rules = [ "d /mnt/games 0755 matteo users -" ];
+  systemd.tmpfiles.rules = [ "d /games 0755 matteo users -" ];
 
   programs.steam = {
     enable = true;
