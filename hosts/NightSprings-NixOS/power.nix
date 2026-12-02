@@ -132,7 +132,8 @@ in
   # wants it too, so a switch that adds it starts it on AC. The block inhibitor
   # makes logind ignore the lid and refuse sleep; root can still override it.
   # idle is left out: hypridle reads a logind idle block as "inhibit every
-  # listener".
+  # listener". comin polls only while it runs (custom.autoDeploy.pollWhile in
+  # default.nix).
   systemd.services.power-ac = {
     description = "On AC, the Mac is a desktop";
     wantedBy = [ "multi-user.target" ];

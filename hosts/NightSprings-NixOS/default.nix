@@ -76,12 +76,12 @@
   services.mullvad-vpn.enable = true;
   services.mullvad-vpn.gui.enable = true;
 
-  # Polls nothing: comin fetches, builds and holds a commit only after
-  # `comin fetch` here, and the desk's fleet panel releases it.
+  # Polls only on AC; on battery comin fetches only after `comin fetch` here.
+  # A fetched commit is built and held until the desk's fleet panel releases it.
   custom.autoDeploy = {
     enable = true;
     confirm = true;
-    poll = false;
+    pollWhile = "power-ac.service";
   };
 
   # Aurora keeps sshd off at boot unless this is set.
