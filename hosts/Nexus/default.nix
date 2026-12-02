@@ -13,6 +13,7 @@
       "openrouter"
       "nix-core"
       "locale"
+      "kernel"
     ];
   };
 
@@ -39,7 +40,6 @@
         ./fans
       ];
 
-      custom.kernel.enable = true;
       custom.nix-index.enable = true;
 
       custom.autoDeploy = {

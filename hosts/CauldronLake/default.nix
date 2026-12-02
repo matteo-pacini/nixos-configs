@@ -13,6 +13,7 @@
       "nix-core"
       "locale"
       "bluetooth"
+      "kernel"
     ];
   };
 
@@ -35,7 +36,6 @@
         ./iphone.nix
       ];
 
-      custom.kernel.enable = true;
       custom.fonts.enable = true;
       custom.nix-index.enable = true;
 

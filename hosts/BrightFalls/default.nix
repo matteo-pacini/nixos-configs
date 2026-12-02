@@ -21,6 +21,7 @@
       "nix-core"
       "locale"
       "bluetooth"
+      "kernel"
     ];
   };
 
@@ -44,8 +45,6 @@
         ./printer.nix
         ./virtualization.nix
       ];
-
-      custom.kernel.enable = true;
 
       custom.nix-core = {
         # Offload per command: nom build --builders @/etc/nix/machines -j0 ...

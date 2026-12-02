@@ -226,7 +226,6 @@ Every `.nix` file under `hosts/` and `modules/` is a top-level module that regis
 Scoped to this flake but written with options should you want to crib them:
 
 - **`custom.nix-core`** *(NixOS, Darwin)* — Trusted users, experimental features, extra platforms.
-- **`custom.kernel`** *(NixOS)* — Linux 7.1.
 - **`custom.locale`** *(NixOS)* — Locale, timezone, console keymap and font.
 - **`custom.fonts`** *(NixOS / Darwin)* — A simple bundle.
 - **`custom.system-defaults`** *(Darwin)* — Dock, Finder, Touch ID for `sudo`, dark mode.
