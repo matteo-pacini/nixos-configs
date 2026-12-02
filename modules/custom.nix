@@ -28,7 +28,6 @@
   flake.modules.homeManager.custom.imports = modulesFor "homeManager" [
     "git"
     "ssh"
-    "atuin"
     "zsh"
     "nushell"
     "shell-tools"

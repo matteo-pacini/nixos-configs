@@ -12,7 +12,6 @@
   };
 
   custom.atuin = {
-    enable = true;
     syncAddress = "http://nexus.home.internal:8888";
   };
 }

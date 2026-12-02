@@ -81,6 +81,7 @@
       modulesFor "homeManager" [
         "firefox"
         "dracula"
+        "atuin"
       ]
       ++ [ (import ./users/matteo) ]
     );

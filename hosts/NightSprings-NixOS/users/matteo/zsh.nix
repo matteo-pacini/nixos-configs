@@ -11,7 +11,6 @@
   };
 
   custom.atuin = {
-    enable = true;
     syncAddress = "http://nexus-ts.walrus-draconis.ts.net:8888";
   };
 }
