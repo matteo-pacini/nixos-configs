@@ -85,6 +85,30 @@
         inputs.nur.overlays.default
         (import ./overlays/shared.nix { inherit inputs; })
       ];
+      # custom.host (lib/host.nix) on the system, forwarded to every Home
+      # Manager user. Listed last in each configuration.
+      hostIdentity = host: [
+        ./lib/host.nix
+        { custom.host = host; }
+        (
+          {
+            config,
+            options,
+            lib,
+            ...
+          }:
+          {
+            # Under `config`: a module whose top-level shape depends on
+            # `options` recurses infinitely.
+            config = lib.optionalAttrs (options ? home-manager) {
+              home-manager.sharedModules = [
+                ./lib/host.nix
+                { custom.host = config.custom.host; }
+              ];
+            };
+          }
+        )
+      ];
     in
     {
       nixosModules.default = {
@@ -198,7 +222,13 @@
               owner = "matteo";
             };
           }
-        ];
+        ]
+        ++ hostIdentity {
+          name = "BrightFalls";
+          class = "nixos";
+          system = "x86_64-linux";
+          user = "matteo";
+        };
       };
       nixosConfigurations."Nexus" = inputs.nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
@@ -284,7 +314,13 @@
               owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
             };
           }
-        ];
+        ]
+        ++ hostIdentity {
+          name = "Nexus";
+          class = "nixos";
+          system = "x86_64-linux";
+          user = "matteo";
+        };
       };
       nixosConfigurations."CauldronLake" = inputs.nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
@@ -315,7 +351,13 @@
               self.homeManagerModules.default
             ];
           }
-        ];
+        ]
+        ++ hostIdentity {
+          name = "CauldronLake";
+          class = "nixos";
+          system = "x86_64-linux";
+          user = "matteo";
+        };
       };
       # Built on Aurora's own nixpkgs, not this flake's: Aurora's binary cache
       # holds the kernel, Mesa and the other packages its overlay replaces.
@@ -380,7 +422,13 @@
               owner = "matteo";
             };
           }
-        ];
+        ]
+        ++ hostIdentity {
+          name = "NightSprings-NixOS";
+          class = "nixos";
+          system = "aarch64-linux";
+          user = "matteo";
+        };
       };
       #################
       # Installer ISO #
@@ -396,7 +444,13 @@
           "${inputs.nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
           self.nixosModules.default
           ./hosts/InstallerISO
-        ];
+        ]
+        ++ hostIdentity {
+          name = "InstallerISO";
+          class = "nixos";
+          system = "x86_64-linux";
+          user = "nixos";
+        };
       };
       darwinConfigurations."NightSprings" = inputs.nix-darwin.lib.darwinSystem {
         system = "aarch64-darwin";
@@ -449,7 +503,13 @@
               owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it
             };
           }
-        ];
+        ]
+        ++ hostIdentity {
+          name = "NightSprings";
+          class = "darwin";
+          system = "aarch64-darwin";
+          user = "matteo";
+        };
       };
       darwinConfigurations."WorkLaptop" = inputs.nix-darwin.lib.darwinSystem {
         system = "aarch64-darwin";
@@ -502,7 +562,13 @@
               mutableTaps = false;
             };
           }
-        ];
+        ]
+        ++ hostIdentity {
+          name = "WorkLaptop";
+          class = "darwin";
+          system = "aarch64-darwin";
+          user = "matteo.pacini";
+        };
       };
       homeManagerModules = {
         sleepmode = import ./modules/home-manager/darwin/sleepmode.nix;
