@@ -17,6 +17,7 @@
       "homebrew"
       "nix-core"
       "system-defaults"
+      "fonts"
       "nix-index"
       "auto-deploy"
     ];
@@ -55,8 +56,6 @@
         min-free = 3221225472; # 3 GiB
         max-free = 10737418240; # 10 GiB
       };
-
-      custom.fonts.enable = true;
 
       custom.autoDeploy = {
         confirm = true;

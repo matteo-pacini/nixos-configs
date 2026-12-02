@@ -201,7 +201,11 @@
           };
     in
     {
-      imports = modulesFor "nixos" [ "desk-audio" ];
+      # fonts: the desk adds to custom.fonts.extraPackages.
+      imports = modulesFor "nixos" [
+        "desk-audio"
+        "fonts"
+      ];
 
       options.custom.desk =
         let

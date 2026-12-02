@@ -177,7 +177,7 @@ drvPath, so keep it unless the gate allows otherwise.
 Last come the OS-level features that have no `enable` option and are not in
 the `custom` bundle, in this order: `nix-core` (every host),
 `system-defaults` (the Macs), `locale`,
-`bluetooth`, `kernel`, `apcupsd-multi` (Nexus), `nix-index`, `auto-deploy`
+`bluetooth`, `fonts` (every host but Nexus and InstallerISO), `kernel`, `apcupsd-multi` (Nexus), `nix-index`, `auto-deploy`
 (every host but InstallerISO), `xcode` (NightSprings). A list option
 merges the definitions of deeper modules first, and within one depth those
 of later modules first. So these features' definitions merge after those of
@@ -216,9 +216,10 @@ the host's files rather than in a shared feature because the desk's
 | `hosts/<Host>/default.nix` | `hosts.<Host>`, `flake.modules.<class>.<Host>` (the host's own module, which imports the rest of `hosts/<Host>/`), `<Host>-wiring`, and host-only features (`BrightFalls-disko`, `aurora`, `installer`) |
 | `modules/nixos/*.nix`, `modules/darwin/*.nix` | one feature each, `flake.modules.nixos.<file>` / `flake.modules.darwin.<file>` |
 | `modules/home-manager/*.nix` and its directories | `flake.modules.homeManager.<name>`; `bundles.nix` registers the per-user bundles (§11) |
-| `modules/custom.nix` | the `custom` bundle of each class: every `custom.*` option module, in a fixed order |
+| `modules/custom.nix` | the `custom` bundle of each class: the homeManager one holds the `custom.*` option modules every Home Manager user imports, in a fixed order; the nixos and darwin ones are empty |
 | `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
 | `modules/nix-core.nix` | `nix-core` for nixos and darwin: Nix settings, garbage collection, the attic cache and the remote builders (`custom.nix-core.*`) |
+| `modules/fonts.nix` | `fonts` for nixos and darwin: Fira Code and `custom.fonts.extraPackages` |
 | `modules/nix-index.nix` | `nix-index` for nixos and darwin: nix-index with the prebuilt database, and `custom.nix-index.comma` |
 | `modules/auto-deploy.nix` | `auto-deploy` for nixos and darwin: comin pull deployments of the `deploy` branch (`custom.autoDeploy.*`, docs/auto-deploy-handbook.md) |
 | `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
@@ -231,12 +232,12 @@ the host's files rather than in a shared feature because the desk's
 `flake.*` is freeform: any top-level module can add an output. Check names
 are CI attribute paths (`.github/workflows/pr-build.yml`); keep them.
 
-The `custom.*` option modules have `enable` options, and every host enables
-what it uses in its own module: listing `custom` imports them all, gated. A feature can
-leave the bundle and become a name hosts list on their own (dropping its
-`enable` option), as `nix-core` has, or, for a Home Manager feature, a name
-users list (§11); the bundle's order is then no longer that feature's order,
-which the gate decides on (§5).
+The `custom.*` option modules left in the homeManager bundle have `enable`
+options, and a user enables what they use: listing `custom` imports them all,
+gated. A feature can leave the bundle and become a name hosts list on their
+own (dropping its `enable` option), as every nixos and darwin one has, or,
+for a Home Manager feature, a name users list (§11); the bundle's order is
+then no longer that feature's order, which the gate decides on (§5).
 
 ## 8. How to add a feature
 
@@ -269,10 +270,12 @@ which the gate decides on (§5).
 3. Run the gate (§10) and the host's eval or build.
 
 A feature that writes into another feature's options unguarded only
-evaluates where the target is also imported: desk writes
-`custom.fonts.extraPackages` and, for its user,
-`custom.herdr.workbench.claudeLimitsFile.enable`, so every desk host lists
-`custom` and every desk user lists herdr. herdr guards its writes into
+evaluates where the target is also imported. desk writes
+`custom.fonts.extraPackages`, so it imports `fonts` itself
+(`imports = modulesFor "nixos" [ … "fonts" ]`; a host that also lists fonts
+gets it once, §4); it also writes, for its user,
+`custom.herdr.workbench.claudeLimitsFile.enable`, so every desk user lists
+herdr. herdr guards its writes into
 `custom.claude-code`, since a herdr user need not list claude-code (§11).
 
 ## 9. How to add a host

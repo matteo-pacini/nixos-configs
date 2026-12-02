@@ -21,6 +21,7 @@
       "nix-core"
       "locale"
       "bluetooth"
+      "fonts"
       "kernel"
       "nix-index"
       "auto-deploy"
@@ -94,8 +95,6 @@
         enable = true;
         extensions = [ "fcoeoabgfenejglbffodgkkbkcdhcgfn" ];
       };
-
-      custom.fonts.enable = true;
 
       custom.autoDeploy = {
         confirm = true;

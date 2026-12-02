@@ -15,6 +15,7 @@
       "openrouter"
       "nix-core"
       "system-defaults"
+      "fonts"
       "nix-index"
       "auto-deploy"
       "xcode"
@@ -45,8 +46,6 @@
           netrcFile = config.age.secrets."nightsprings/attic-netrc".path;
         };
       };
-
-      custom.fonts.enable = true;
 
       custom.autoDeploy = {
         confirm = true;

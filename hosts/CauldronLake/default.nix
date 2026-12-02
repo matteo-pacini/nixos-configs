@@ -13,6 +13,7 @@
       "nix-core"
       "locale"
       "bluetooth"
+      "fonts"
       "kernel"
       "nix-index"
       "auto-deploy"
@@ -37,8 +38,6 @@
         ./printer.nix
         ./iphone.nix
       ];
-
-      custom.fonts.enable = true;
 
       custom.nix-core = {
         trustedUsers = [

@@ -24,6 +24,7 @@
       "nix-core"
       "locale"
       "bluetooth"
+      "fonts"
       "nix-index"
       "auto-deploy"
     ];
@@ -56,8 +57,6 @@
       # WAIT-FOR manual: none (checked 2026-11-30)
       systemd.services.plymouth-start.enable = lib.mkIf (!config.boot.plymouth.enable) false;
       boot.initrd.systemd.services.plymouth-start.enable = lib.mkIf (!config.boot.plymouth.enable) false;
-
-      custom.fonts.enable = true;
 
       custom.nix-core = {
         nexusBuilder = {
