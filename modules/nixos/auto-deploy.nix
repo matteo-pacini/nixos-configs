@@ -99,7 +99,16 @@ in
         };
         systemd.timers.comin-poll = {
           description = "Have comin fetch its remotes while ${cfg.pollWhile} is active";
-          wantedBy = [ cfg.pollWhile ];
+          # timers.target too: a switch only re-starts active targets, so a
+          # switch that adds this timer while the unit already runs would
+          # otherwise leave it stopped until the unit next starts. Requisite
+          # keeps that pull from starting the timer while the unit is inactive.
+          wantedBy = [
+            cfg.pollWhile
+            "timers.target"
+          ];
+          requisite = [ cfg.pollWhile ];
+          after = [ cfg.pollWhile ];
           partOf = [ cfg.pollWhile ];
           timerConfig = {
             OnActiveSec = "0";
