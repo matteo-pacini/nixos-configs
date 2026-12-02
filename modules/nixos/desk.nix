@@ -204,6 +204,7 @@
       # fonts: the desk adds to custom.fonts.extraPackages.
       imports = modulesFor "nixos" [
         "desk-audio"
+        "desk-greeter"
         "fonts"
       ];
 
@@ -235,7 +236,7 @@
           audio.input = device "input";
         };
 
-      # The Hyprland block comes before the greetd one: the order of
+      # The Hyprland block comes before the dconf one: the order of
       # custom.fonts.extraPackages (fira-sans, then adwaita-fonts) is part of
       # the font derivations, so swapping the blocks rebuilds them.
       config = lib.mkMerge [
@@ -300,25 +301,6 @@
           security.pam.services.desk-lock.enableGnomeKeyring = true;
         }
         {
-          # Hyprland on VT 1. The first login of each boot needs no password (the
-          # whole system is encrypted). After a logout, tuigreet asks for the password.
-          services.greetd = {
-            enable = true;
-            useTextGreeter = true;
-            settings =
-              let
-                # The Exec line of hyprland-uwsm.desktop.
-                session = "${lib.getExe config.programs.uwsm.package} start -e -D Hyprland hyprland.desktop";
-              in
-              {
-                initial_session = {
-                  inherit user;
-                  command = session;
-                };
-                default_session.command = "${lib.getExe pkgs.tuigreet} --time --remember --cmd '${session}'";
-              };
-          };
-
           programs.dconf.enable = true;
 
           # The secret service and the SSH agent (SSH_AUTH_SOCK is

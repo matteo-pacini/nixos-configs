@@ -26,12 +26,24 @@
         poll = lib.mkOption {
           type = lib.types.bool;
           default = true;
-          description = "Whether comin polls the remote every 60 seconds. When false it fetches, and so evaluates and builds, only on `comin fetch`.";
+          description = "Whether comin polls the remote every 60 seconds (see `pollWhile` to narrow it). When false it fetches, and so evaluates and builds, only on `comin fetch`.";
+        };
+        pollWhile = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "power-ac.service";
+          description = "A systemd unit. When set, comin's own poller is off and `comin-poll.timer` runs `comin fetch` every 60 seconds, first right after it starts, only while this unit is active. `comin fetch` by hand works either way. A fetch, evaluation or build already running when the unit stops is left to finish.";
         };
       };
 
       config = lib.mkMerge [
         {
+          assertions = [
+            {
+              assertion = cfg.pollWhile == null || cfg.poll;
+              message = "custom.autoDeploy.pollWhile narrows polling; it contradicts poll = false.";
+            }
+          ];
           services.comin = {
             enable = true;
             # Prometheus metrics; nothing scrapes them yet, so keep them off the LAN.
@@ -48,7 +60,7 @@
                 }
                 # comin starts no poll job for a remote whose period is 0
                 # (internal/scheduler/scheduler.go in comin v0.14).
-                // lib.optionalAttrs (!cfg.poll) { poller.period = 0; }
+                // lib.optionalAttrs (!cfg.poll || cfg.pollWhile != null) { poller.period = 0; }
               )
             ];
             deployConfirmer.mode = if cfg.confirm then "manual" else "without";
@@ -70,6 +82,29 @@
             wantedBy = [ "timers.target" ];
             timerConfig = {
               OnBootSec = "2min";
+              OnUnitActiveSec = "1min";
+            };
+          };
+        })
+        # comin's poller cannot be paused at runtime (it is set up once at
+        # startup, and `comin suspend` stops builds and deploys, not fetches), so
+        # a timer that follows the unit does the polling instead.
+        (lib.mkIf (cfg.pollWhile != null) {
+          systemd.services.comin-poll = {
+            description = "Have comin fetch its remotes";
+            # A tick before comin's socket is up fails; the next one retries.
+            after = [ "comin.service" ];
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = "${config.services.comin.package}/bin/comin fetch";
+            };
+          };
+          systemd.timers.comin-poll = {
+            description = "Have comin fetch its remotes while ${cfg.pollWhile} is active";
+            wantedBy = [ cfg.pollWhile ];
+            partOf = [ cfg.pollWhile ];
+            timerConfig = {
+              OnActiveSec = "0";
               OnUnitActiveSec = "1min";
             };
           };

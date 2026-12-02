@@ -37,7 +37,8 @@ there is to understand:
 - a directory holding `default.nix`: one top-level module, that file.
   Everything else in the directory belongs to it and is not walked; it
   imports what it needs by path (`hosts/<Host>/` and its `users/`, the herdr,
-  mpv, desk and claude-code directories, `modules/nixos/desk-audio/`);
+  mpv, desk and claude-code directories, `modules/nixos/desk-audio/` and
+  `modules/nixos/desk-greeter/`);
 - any other directory: walked the same way (`modules/nixos/`,
   `modules/home-manager/darwin/`, …);
 - a name starting with `_`: skipped, with everything under it.
@@ -109,8 +110,9 @@ exactly where a module written there by hand would. To keep that:
   becomes its own definition, at the same depth (see `modules/agenix.nix`,
   `modules/home-manager.nix`);
 - a feature that needs other names imports them with
-  `imports = modulesFor "<class>" [ … ]` (`desk-audio` and `fonts` in
-  `modules/nixos/desk.nix`), which puts them one level below the feature;
+  `imports = modulesFor "<class>" [ … ]` (`desk-audio`, `desk-greeter` and
+  `fonts` in `modules/nixos/desk.nix`), which puts them one level below the
+  feature;
   a bundle, whose members must keep the depth a direct listing gives them,
   uses `lib.mkMerge (modulesFor "<class>" [ … ])` instead (§11).
 
@@ -224,7 +226,7 @@ the host's files rather than in a shared feature because the desk's
 | `modules/auto-deploy.nix` | `auto-deploy` for nixos and darwin: comin pull deployments of the `deploy` branch (`custom.autoDeploy.*`, docs/auto-deploy-handbook.md) |
 | `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
 | `modules/ssh-mesh.nix` | `ssh-mesh` for nixos, darwin and homeManager: the SSH mesh (`lib/ssh-mesh.nix`, `docs/ssh-mesh-handbook.md`) as the host `custom.host.name`. The system halves add the homeManager half to `home-manager.users.<custom.host.user>` only |
-| `modules/nixos/desk.nix`, `modules/home-manager/desk/` | `desk` for nixos and homeManager: the Hyprland session and its Quickshell shell (`modules/home-manager/desk/README.md`), with `desk-audio` and the CalDAV and weather secrets. The nixos half adds the homeManager half to `home-manager.users.<custom.host.user>` only, and writes its `locked.json` files there |
+| `modules/nixos/desk.nix`, `modules/home-manager/desk/` | `desk` for nixos and homeManager: the Hyprland session and its Quickshell shell (`modules/home-manager/desk/README.md`), with `desk-audio`, `desk-greeter` (greetd and the login screen) and the CalDAV and weather secrets. The nixos half adds the homeManager half to `home-manager.users.<custom.host.user>` only, and writes its `locked.json` files there |
 | `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
 | `modules/darwin/mac-app-util.nix`, `modules/darwin/homebrew.nix` | the two Mac-only features; `homebrew` sets `nix-homebrew.user` to `custom.host.user` |
 | `modules/outputs.nix` | `flake.checks`, `flake.apps`, `flake.formatter` |

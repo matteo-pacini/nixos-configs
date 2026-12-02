@@ -101,6 +101,8 @@ PROBE = "; ".join([
     "echo @@efi",
     "ls /sys/firmware/efi/efivars 2>/dev/null | grep -E '^Loader(EntryDefault|EntryOneShot)-'",
     "echo @@mode", "comin-deploy mode 2>/dev/null",
+    # custom.autoDeploy.pollWhile's timer; not-found elsewhere, nothing on Darwin.
+    "echo @@poll", "systemctl show -p LoadState -p ActiveState comin-poll.timer 2>/dev/null",
     "echo @@status", "comin status --json 2>/dev/null",
     "echo", "echo @@end",
 ])
@@ -220,6 +222,7 @@ def parse_probe(text):
             status = None
     profile = s.get("profile", "")
     mode = s.get("mode", "")
+    poll = dict(x.split("=", 1) for x in s.get("poll", "").split("\n") if "=" in x)
     return {
         "complete": "end" in s,
         "booted": store_path(s.get("booted")),
@@ -229,6 +232,8 @@ def parse_probe(text):
         "profile_time": int(profile) if profile.isdigit() else None,
         "efi_override": [x for x in s.get("efi", "").split("\n") if x],
         "mode": mode if mode in ("manual", "boot", "switch") else None,
+        # comin's polling is gated on a unit (pollWhile) that is down now.
+        "poll_gated_off": poll.get("LoadState") == "loaded" and poll.get("ActiveState") == "inactive",
         "status": status,
     }
 
@@ -497,7 +502,8 @@ def host_row(host, probe, github, now, following=False):
                             lambda t: t)
         if want and comin_main != want:
             behind, behind_why = True, "not-fetched"
-            lines.append(line("comin", f"has not fetched {short(want)} yet · last fetch {ago(last_fetch, now) or 'unknown'}"))
+            what = "not polling on battery" if f["poll_gated_off"] else f"has not fetched {short(want)} yet"
+            lines.append(line("comin", f"{what} · last fetch {ago(last_fetch, now) or 'unknown'}"))
         elif want:
             g = newest([x for x in c["gens"] if x.get("selected_commit_id") == want and not is_testing(x)], gen_time)
             if g is None or g.get("build_status") != "built" or not g.get("out_path"):

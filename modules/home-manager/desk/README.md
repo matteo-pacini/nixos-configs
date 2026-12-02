@@ -30,6 +30,7 @@ work) is in [AGENTS.md](AGENTS.md).
   [Tray menu](#tray-menu)
 - [Wallpaper](#wallpaper)
 - [Lock screen](#lock-screen)
+- [Login screen](#login-screen)
 - [single-monitor](#single-monitor)
 - [Calendar events](#calendar-events) (the sync behind the calendar)
 - [Office: desk-mqtt](#office-desk-mqtt) (the helper behind the office panel)
@@ -50,8 +51,9 @@ greetd starts the session on VT 1 with `uwsm start -e -D Hyprland
 hyprland.desktop`, the command of `hyprland-uwsm.desktop` (`modules/nixos/desk.nix`).
 The first login of each boot is automatic, with no password. After a
 logout, or if the
-session ends, tuigreet asks for the password on VT 1 and starts the same
-session. The plain `hyprland.desktop` stays installed for `uwsm start`,
+session ends, the login screen asks for the password on VT 1 and starts the
+same session ([Login screen](#login-screen); tuigreet if the login screen
+cannot run). The plain `hyprland.desktop` stays installed for `uwsm start`,
 with `NoDisplay` so no session chooser offers it
 (`modules/nixos/desk.nix`). `~/.config/uwsm/env-hyprland` is a read-only Nix-managed
 file that sets `AQ_DRM_DEVICES` from `custom.desk.drmDevices` when a host
@@ -594,8 +596,8 @@ it cannot:
   other commands act on, the checkout's path or the lock. Writable inside
   are only what the nest writes: the private homes (`home/`, where the shell
   and its fakes keep their files), `shots/` (screenshots are taken inside)
-  and the logs `qs.out`, `hyprland.out`, `fakes.log`, `lock.out` and
-  `nested.env` (the nested display's name). desk-nest never writes into
+  and the logs `qs.out`, `hyprland.out`, `fakes.log`, `lock.out`,
+  `greeter.out`, `greetd.log`, `greeter.status` and `nested.env` (the nested display's name). desk-nest never writes into
   the homes while a nest runs: `up` empties them and seeds them again
   before the nest starts, and a `place` fixture is placed from inside.
 - **Nothing real behind the shell's commands.** Inside, `PATH` is the
@@ -664,6 +666,8 @@ absolute path), never under the checkout, and the checkout gains no file.
   `desk-nest watch`: the same on every save in the checkout, `.js` files
   included, until Ctrl+C.
 - `desk-nest lock`: the lock screen in the nest, with the stand-in check.
+- `desk-nest greeter`: the login screen in the nest, on a stand-in greetd;
+  `desk-nest greeter-ipc …` drives it ([Login screen](#login-screen)).
 - `desk-nest status`, `desk-nest check` (the host check alone),
   `desk-nest down` (ends the nest, then the host check).
 - `desk-nest --name <name> …`: a second nest beside the first. One nest per
@@ -743,7 +747,7 @@ caused them.
 
 Never stop `hyprland-session.target`: it stops `graphical-session.target`
 and the session with it. If the session ends anyway, log in again at
-tuigreet on tty1; the nest's state is all in its state directory.
+the login screen on tty1; the nest's state is all in its state directory.
 
 ## Quickshell
 
@@ -926,7 +930,7 @@ focused monitor with the binds in groups over three columns and a filter.
 
 `SessionMenu.qml` (Super+Escape or the power key, `qs ipc call session
 toggle`): a modal on the focused monitor with Lock (the lock screen), Log out
-(`uwsm stop`, back to tuigreet), Reboot and Shut down. Up/Down and Enter, or the row's letter; Reboot and
+(`uwsm stop`, back to the login screen), Reboot and Shut down. Up/Down and Enter, or the row's letter; Reboot and
 Shut down act on a second press (a held key is one press). There is no suspend: the eGPU does not come
 back from it.
 
@@ -2056,6 +2060,51 @@ console:
 Any logged-in text console bypasses the lock: Hyprland switches VTs even while
 locked. Log out of consoles when done.
 
+## Login screen
+
+greetd's greeter after a logout (the first login of a boot is automatic):
+`modules/nixos/desk-greeter/` and `greeter.qml`, with its decisions in
+`greeter/greeter.js`. It is the lock screen's face (`lock/LockFace.qml`, with
+its optional properties for the name, the "logging in…" label and the two
+bottom lines) on every monitor, the field on the one at the layout's origin
+(the ASUS on both hosts, the built-in panel when it is alone), the remembered
+user's name over it, F12 for a power menu (Reboot, Shut down, each on a
+second press; the session menu's box, `common/MenuBox.qml`).
+
+- **Its compositor.** `desk-greeter`, greetd's `default_session`, runs a
+  Hyprland of its own as the greeter user, with the session's
+  `monitors.lua`, `input.lua`, `internal.lua`, `kvm.lua` and `lock.lua`
+  beside its own `hyprland.lua`, and the desk user's generated `host.lua`
+  read from their Home Manager configuration at evaluation, less `lidLock`
+  (`host-lua.nix`: closing the lid there never starts the lock screen): the
+  same scales, positions,
+  layout, built-in panel off while the lid is closed or an external is on,
+  monitors behind the KVM switch off while it is away (the hub read from
+  sysfs at the start, then every 2 s through `desk-kvm`). Everything it
+  reads is in the store; nothing in the desk user's home. Its one bind is
+  Ctrl+Alt+BackSpace, which ends it.
+- **greetd.** `Quickshell.Services.Greetd`: a session for the user, the
+  hidden prompt answered with what was typed, any visible prompt refused
+  (held off, any key starts again). A wrong password costs PAM's delay and
+  starts a new greetd session; greetd answers the old one's cancel with a
+  success Quickshell logs as unexpected, which is harmless.
+- **The fallback to tuigreet.** greetd ends itself if its greeter exits
+  without a session, so `desk-greeter` exits only once the login screen has
+  written `launched` (after greetd took the session) or on greetd's signal.
+  Otherwise it starts tuigreet on VT 1 with today's arguments: Quickshell
+  not answering `qs ipc call greeter ready` within 20 s (a QML that fails to
+  load leaves Quickshell running with nothing on screen), Quickshell
+  exiting or crashing, Hyprland failing or ending (Ctrl+Alt+BackSpace, the
+  way out of a login screen that hangs), no runtime directory. The text
+  consoles on tty2 and up are untouched. Logs: `journalctl -t desk-greeter
+  -t desk-greeter-hyprland -t desk-greeter-qs`.
+- **In the nest.** `desk-nest greeter` runs `greeter.qml` against
+  `nest/greetd/fake-greetd.py` (only the word `nest-unlock` logs in, a
+  wrong word takes 2 s), with `DESK_GREETER_TEST=1`: `desk-nest greeter-ipc
+  call greeter type <text>`, `press enter|escape|backspace|f12|up|down|r|s`
+  and `state` drive and read it. The nest has one monitor and is not the
+  greeter's compositor: the layout and `hyprland.lua` are not covered there.
+
 ## single-monitor
 
 `single-monitor <command>`, for example as a Steam launch option
@@ -2907,7 +2956,24 @@ config on GitHub's runners, cause not known.
   missing one is silent), and that it is accepted without `host.lua`
   (`tests/hypr/run.sh verify`). A misspelt key name in a bind
   fails it (`Unknown key`); a mouse button code out of range does not.
+  With each `host.lua` it also lays out the login screen's Hyprland config
+  as `desk-greeter` installs it (`tests/greeter/hypr.sh`): accepted, every
+  file it requires and `host.lua` loaded (an error planted in each fails
+  it), and no bind but Ctrl+Alt+BackSpace and the lid switch's, no command
+  but `desk-greeter-shell`.
   About 1 s once Hyprland is in the store. Not in CI (see above).
+- `nix build .#checks.x86_64-linux.greeter`: the login screen's library
+  (`quickshell/greeter/greeter.js`) under node (`tests/greeter/test-greeter.js`):
+  the field's monitor; greetd's events in the orders Quickshell delivers
+  them (right and wrong passwords, Enter before the prompt, a cancel's stray
+  success not taken as a ready session, visible prompts refused); the notes.
+- `nix build .#checks.x86_64-linux.desk-greeter`: `desk-greeter` and
+  `desk-greeter-shell` against fake Hyprland, `hyprctl`, `qs`,
+  `systemd-cat`, `desk-kvm` and `tuigreet` (`tests/greeter/run.sh`): tuigreet
+  starts when the screen never answers `ready`, has no monitor, crashes
+  after ready, or Hyprland fails or ends, or there is no runtime directory;
+  not after `launched`, nor on greetd's SIGTERM; the KVM hub's state file at
+  the start and `desk-kvm back`/`away` as it comes and goes. About 50 s.
 - `nix build .#checks.x86_64-linux.desk-kvm`: runs `tests/desk-kvm/run.sh`
   against a fake `hyprctl`, `sleep` and sysfs: `away` with the hub gone,
   there, or another device or product at its port; `back` in order (3 s,

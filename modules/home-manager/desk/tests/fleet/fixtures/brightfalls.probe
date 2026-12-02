@@ -11,6 +11,9 @@
 @@efi
 @@mode
 manual
+@@poll
+LoadState=not-found
+ActiveState=inactive
 @@status
 {
  "is_suspended": false,

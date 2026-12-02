@@ -442,7 +442,8 @@ for i in range(len(a) - 2):
         print(a[i + 2])' "$FAKE/bwrap.args" "$state")
 check "seal: the state read-only, then writable only what the nest writes, not the records the host trusts" \
   "$(printf '%s\n' "$XDG_RUNTIME_DIR/host-wayland" "(the state, read-only)" "$state/home" "$state/shots" \
-    "$state/qs.out" "$state/hyprland.out" "$state/fakes.log" "$state/nested.env" "$state/lock.out" "$XDG_RUNTIME_DIR/desk")" \
+    "$state/qs.out" "$state/hyprland.out" "$state/fakes.log" "$state/nested.env" "$state/lock.out" \
+    "$state/greeter.out" "$state/greetd.log" "$state/greeter.status" "$XDG_RUNTIME_DIR/desk")" \
   "$rw"
 # bwrap applies --clearenv and --setenv in order.
 order=$(python3 -I -c '

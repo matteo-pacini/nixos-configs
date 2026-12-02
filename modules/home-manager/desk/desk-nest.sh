@@ -22,6 +22,10 @@ usage: desk-nest [--name <name>] [--tree <checkout>] <command>
   reload                 copy the checkout's shell in and reload it
   watch                  reload on every save in the checkout (until Ctrl+C)
   lock                   the lock screen in the nest; only the word nest-unlock opens it
+  greeter                the login screen in the nest, on a stand-in greetd that takes
+                         only the word nest-unlock
+  greeter-ipc <args...>  qs ipc against the nested login screen (its test functions:
+                         type, press, state)
   status                 whether it runs, and where its files are
   check                  compare the host session with the snapshot taken at up
   down                   end the nest and check the host
@@ -73,7 +77,7 @@ state=$state_root/$name
 # The files the nest's processes write in the state directory, which is
 # otherwise read-only inside, so that the records the host trusts (the
 # snapshot, the pids, the checkout, the lock) cannot be changed or replaced.
-inside_files=(qs.out hyprland.out fakes.log nested.env lock.out)
+inside_files=(qs.out hyprland.out fakes.log nested.env lock.out greeter.out greetd.log greeter.status)
 uid=$(id -u)
 host_rt=${XDG_RUNTIME_DIR:-/run/user/$uid}
 hypr_pkg=${hyprland%/bin/*}
@@ -897,6 +901,25 @@ lock)
   # shellcheck disable=SC2016
   inside sh -c '"$1" -n -p "$2" >"$3" 2>&1 &' sh "$qs" "$state/tree/lock-nest.qml" "$state/lock.out"
   echo "started the lock screen in the nest (whether it came up: $state/lock.out); only the word nest-unlock opens it. Never type a password."
+  ;;
+greeter)
+  saved_checkout
+  # The stand-in greetd (nest/greetd/fake-greetd.py) on a socket in the
+  # nest's runtime directory, then greeter.qml with the IPC functions that
+  # type and press keys.
+  # shellcheck disable=SC2016
+  inside sh -c '
+    python3 -I "$1" "$XDG_RUNTIME_DIR/greetd.sock" "$2" >>"$2" 2>&1 &
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$XDG_RUNTIME_DIR/greetd.sock" ] && break; sleep 0.2; done
+    GREETD_SOCK=$XDG_RUNTIME_DIR/greetd.sock DESK_GREETER_TEST=1 DESK_GREETER_USER=nest \
+      DESK_GREETER_SESSION="nest-session --start" DESK_GREETER_STATUS="$3" \
+      "$4" -n -p "$5" >"$6" 2>&1 &' sh "$nest/greetd/fake-greetd.py" "$state/greetd.log" \
+    "$state/greeter.status" "$qs" "$state/tree/greeter.qml" "$state/greeter.out"
+  echo "started the login screen in the nest (whether it came up: $state/greeter.out; greetd's side: $state/greetd.log); only the word nest-unlock logs in. Never type a password."
+  ;;
+greeter-ipc)
+  saved_checkout
+  inside "$qs" ipc -p "$state/tree/greeter.qml" "$@"
   ;;
 status) status ;;
 check)

@@ -17,6 +17,12 @@ let
   ns = homes."NightSprings-NixOS";
   nsHostLua = pkgs.writeText "host.lua" ns.xdg.dataFile."desk/hypr/host.lua".text;
   nsHostJson = pkgs.writeText "host.json" ns.xdg.dataFile."desk/host.json".text;
+  # A host.lua as the login screen gets it (modules/nixos/desk-greeter).
+  greeterHostLua =
+    hostLua:
+    pkgs.writeText "greeter-host.lua" (
+      import ../../../nixos/desk-greeter/host-lua.nix { inherit (pkgs) lib; } (builtins.readFile hostLua)
+    );
   calendarExport = import ../calendar-export.nix { inherit pkgs; };
   # The work directory is only known at build time; substituted below.
   khalConfig = calendarExport.khalConfig {
@@ -193,6 +199,22 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # The login screen's library (quickshell/greeter/greeter.js): the field's
+  # monitor, and greetd's events in the orders Quickshell delivers them.
+  greeter = pkgs.runCommand "greeter-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node ${./greeter/test-greeter.js} ${../user/quickshell/greeter}
+    touch $out
+  '';
+
+  # desk-greeter and desk-greeter-shell (modules/nixos/desk-greeter) against
+  # fakes: when the text greeter starts, greetd's signal, the KVM switch.
+  # Takes about 50 s: two cases wait out the 20 s for the screen's `ready`.
+  desk-greeter = pkgs.runCommand "desk-greeter-tests" { } ''
+    bash ${./greeter/run.sh} ${../../../nixos/desk-greeter/desk-greeter.sh} \
+      ${../../../nixos/desk-greeter/desk-greeter-shell.sh}
+    touch $out
+  '';
+
   # The shared notification sender (quickshell/common/notify.js): names that
   # gdbus would read as GVariant syntax reach the server unchanged.
   common-panel = pkgs.runCommand "common-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
@@ -317,12 +339,19 @@ pkgs.lib.fix (self: {
       '';
 
   # The Hyprland config with BrightFalls' and NightSprings-NixOS' generated
-  # host.lua, laid out as installed, through Hyprland --verify-config.
+  # host.lua, laid out as installed, through Hyprland --verify-config; and
+  # the login screen's (modules/nixos/desk-greeter) with each, laid out as
+  # desk-greeter installs it.
   hypr-config = pkgs.runCommand "hypr-config-tests" { } ''
     for hostLua in ${bfHostLua} ${nsHostLua}; do
       echo "with $hostLua"
       bash ${./hypr/run.sh} verify ${pkgs.lib.getExe' pkgs.hyprland "Hyprland"} \
         ${../user} ${../defaults} "$hostLua"
+    done
+    for hostLua in ${greeterHostLua bfHostLua} ${greeterHostLua nsHostLua}; do
+      echo "login screen with $hostLua"
+      bash ${./greeter/hypr.sh} ${pkgs.lib.getExe' pkgs.hyprland "Hyprland"} \
+        ${../../../nixos/desk-greeter/hyprland.lua} ${../user} "$hostLua"
     done
     touch $out
   '';
