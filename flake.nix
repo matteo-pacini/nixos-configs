@@ -15,6 +15,9 @@
     agenix.inputs.nixpkgs.follows = "nixpkgs";
     disko.url = "github:nix-community/disko";
     disko.inputs.nixpkgs.follows = "nixpkgs";
+    impermanence.url = "github:nix-community/impermanence";
+    impermanence.inputs.nixpkgs.follows = "nixpkgs";
+    impermanence.inputs.home-manager.follows = "home-manager";
     nur.url = "github:nix-community/NUR";
     nur.inputs.nixpkgs.follows = "nixpkgs";
     homebrew-core = {
@@ -88,7 +91,10 @@
       nixosConfigurations."BrightFalls" = mkHost {
         name = "BrightFalls";
         system = "x86_64-linux";
-        extraModules = [ inputs.disko.nixosModules.disko ];
+        extraModules = [
+          inputs.disko.nixosModules.disko
+          inputs.impermanence.nixosModules.impermanence
+        ];
       };
       nixosConfigurations."Nexus" = mkHost {
         name = "Nexus";
