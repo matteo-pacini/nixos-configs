@@ -1,14 +1,7 @@
 {
   flake.modules.homeManager.sleepmode =
-    {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
+    { pkgs, ... }:
     let
-      cfg = config.custom.sleepmode;
-
       # disablesleep is a system-wide pmset setting, hence sudo. The value is
       # inverted with respect to the argument: "on" means the Mac may sleep.
       sleepmode = pkgs.writeShellApplication {
@@ -63,11 +56,7 @@
       };
     in
     {
-      options.custom.sleepmode = {
-        enable = lib.mkEnableOption "sleepmode helper for pmset disablesleep";
-      };
-
-      config = lib.mkIf cfg.enable {
+      config = {
         home.packages = [
           sleepmode
           sleepmode-completion
