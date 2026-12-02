@@ -92,7 +92,7 @@ Single 4 TB NVMe partitioned with [disko](https://github.com/nix-community/disko
 | `/` | 200 GB LV | ext4 | NixOS system |
 | `/home` | 600 GB LV | ext4 | configs & code |
 | `swap` | 36 GB LV | swap | hibernation |
-| `/mnt/games` | ~2.8 TB LV | ext4 | Steam library |
+| `/games` | ~2.8 TB LV | ext4 | Steam library |
 
 One passphrase at boot unlocks everything; the initrd also runs SSH on port 2222 for remote unlock.
 

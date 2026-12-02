@@ -79,7 +79,7 @@ in
         mounts = [
           "/"
           "/home"
-          "/mnt/games"
+          "/games"
         ];
       };
     };

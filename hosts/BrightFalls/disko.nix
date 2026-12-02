@@ -160,7 +160,7 @@
                 "-m"
                 "0"
               ];
-              mountpoint = "/mnt/games";
+              mountpoint = "/games";
               mountOptions = [
                 "defaults"
                 "noatime"
