@@ -16,7 +16,7 @@
 
 ## Overview
 
-Seven build configurations (six hosts plus an installer ISO) across five physical machines. The x86_64 Linux hosts run NixOS on `linuxPackages_7_1`; NightSprings-NixOS runs [Aurora NixOS](https://github.com/aurora-silicon/nixos-aurora) on Apple silicon. Darwin hosts use nix-darwin with Homebrew taps pinned through `nix-homebrew`. Home Manager is shared across both. Secrets are managed with [agenix](https://github.com/ryantm/agenix) across all hosts.
+Seven build configurations (six hosts plus an installer ISO) across five physical machines. The x86_64 Linux hosts run NixOS on `linuxPackages_7_3`; NightSprings-NixOS runs [Aurora NixOS](https://github.com/aurora-silicon/nixos-aurora) on Apple silicon. Darwin hosts use nix-darwin with Homebrew taps pinned through `nix-homebrew`. Home Manager is shared across both. Secrets are managed with [agenix](https://github.com/ryantm/agenix) across all hosts.
 
 | Host | Platform | Role | User |
 |------|----------|------|------|
@@ -72,7 +72,7 @@ nix fmt
 <summary><strong>Software</strong></summary>
 
 - Hyprland (UWSM) with a Quickshell desktop shell, greetd login
-- Linux 7.1
+- Linux 7.3
 - Per-host **znver4** overlay tuning the system for Zen 4
 - **Full-disk encryption** (LUKS2 + LVM, remote unlock over SSH)
 - KVM/QEMU virtualization, **LACT** for GPU control
@@ -118,7 +118,7 @@ sudo nixos-install --flake github:matteo-pacini/nixos-configs#BrightFalls
 
 ### CauldronLake — Razer Blade
 
-Travel gaming laptop running NixOS. Intel CPU + NVIDIA GPU (Optimus, PRIME render offload), GNOME on Linux 7.1, Steam with Proton.
+Travel gaming laptop running NixOS. Intel CPU + NVIDIA GPU (Optimus, PRIME render offload), GNOME on Linux 7.3, Steam with Proton.
 
 ### Nexus — Home Server
 
@@ -166,7 +166,7 @@ See the [Diskpool Handbook](docs/nexus/diskpool-handbook.md) for the full storag
 <summary><strong>Software</strong></summary>
 
 - Headless (no desktop)
-- Linux 7.1, legacy BIOS boot
+- Linux 7.3, legacy BIOS boot
 - smartd monitoring + dual-UPS [`apcupsd-multi`](modules/nixos/apcupsd-multi.nix)
 - Secrets managed with [agenix](https://github.com/ryantm/agenix)
 
