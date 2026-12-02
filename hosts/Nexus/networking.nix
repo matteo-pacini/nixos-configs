@@ -1,6 +1,6 @@
 { config, lib, ... }:
 {
-  networking.hostName = "Nexus";
+  networking.hostName = config.custom.host.name;
 
   networking = {
     useDHCP = false;

@@ -94,7 +94,7 @@ tail -f /var/log/comin.log        # Darwin
      confirm = true; # hold each commit for comin-deploy / the herdr panel
    };
    ```
-   Darwin hosts also need `services.comin.hostname = "<Host>";`, because `networking.hostName` is unset there and comin uses it to pick `darwinConfigurations.<Host>`.
+   On Darwin the module sets `services.comin.hostname` to `custom.host.name`, because `networking.hostName` is unset there and comin uses it to pick `darwinConfigurations.<Host>`.
 2. The first activation has to be manual (`nixos-rebuild` / `darwin-rebuild switch`); comin takes over from then on.
 
 ## Files

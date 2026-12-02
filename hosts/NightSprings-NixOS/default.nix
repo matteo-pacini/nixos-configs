@@ -73,7 +73,7 @@
 
       custom.locale.enable = true;
 
-      networking.hostName = "NightSprings-NixOS";
+      networking.hostName = config.custom.host.name;
 
       networking.firewall = {
         enable = true;

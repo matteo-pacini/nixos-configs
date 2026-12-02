@@ -1,5 +1,6 @@
-_: {
-  networking.hostName = "BrightFalls";
+{ config, ... }:
+{
+  networking.hostName = config.custom.host.name;
 
   networking.firewall = {
     enable = true;

@@ -29,6 +29,9 @@
           {
             services.comin = {
               enable = true;
+              # networking.hostName is unset on the Macs; comin picks
+              # darwinConfigurations.<hostname>.
+              hostname = config.custom.host.name;
               # nix-darwin no longer builds `activate-user`, which comin still runs
               # unconditionally, so every Darwin deployment fails before `activate`.
               # WAIT-FOR merged: https://github.com/nlewo/comin/pull/239

@@ -188,6 +188,13 @@ So every system and every Home Manager user can read
 Nothing may define it elsewhere. Use it instead of writing a host name or the
 main user's name by hand.
 
+A host's name comes from it: each NixOS host sets `networking.hostName =
+config.custom.host.name` in its own files (`hosts/<Host>/networking.nix`, or
+the host module on NightSprings-NixOS), and on the Macs the `auto-deploy`
+module sets `services.comin.hostname` to it. `networking.hostName` stays in
+the host's files rather than in a shared feature because the desk's
+`locked.json` names the file that sets it (§3).
+
 ## 7. Where things live
 
 | Path | Registers |

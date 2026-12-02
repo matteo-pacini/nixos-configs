@@ -5,7 +5,7 @@
   ...
 }:
 {
-  networking.hostName = "CauldronLake";
+  networking.hostName = config.custom.host.name;
 
   networking.firewall = {
     enable = true;
