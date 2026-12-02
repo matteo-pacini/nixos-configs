@@ -5,7 +5,6 @@
 { modulesFor, ... }:
 {
   flake.modules.nixos.custom.imports = modulesFor "nixos" [
-    "locale"
     "bluetooth"
     "fonts"
     "kernel"

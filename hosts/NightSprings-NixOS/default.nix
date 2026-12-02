@@ -22,6 +22,7 @@
       "openrouter"
       "desk-secrets"
       "nix-core"
+      "locale"
     ];
   };
 
@@ -76,8 +77,6 @@
       # packages come from Aurora's.
       nix.registry.nixpkgs.flake = lib.mkForce inputs.aurora.inputs.nixpkgs;
       nix.settings.nix-path = lib.mkForce [ "nixpkgs=${inputs.aurora.inputs.nixpkgs}" ];
-
-      custom.locale.enable = true;
 
       networking.hostName = config.custom.host.name;
 

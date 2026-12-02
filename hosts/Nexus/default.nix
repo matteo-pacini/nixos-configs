@@ -12,6 +12,7 @@
       "agenix"
       "openrouter"
       "nix-core"
+      "locale"
     ];
   };
 
@@ -88,7 +89,6 @@
       console.packages = [ pkgs.terminus_font ];
 
       custom.locale = {
-        enable = true;
         consoleFont = "ter-v24n";
       };
 

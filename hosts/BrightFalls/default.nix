@@ -19,6 +19,7 @@
       "openrouter"
       "desk-secrets"
       "nix-core"
+      "locale"
     ];
   };
 
@@ -92,7 +93,6 @@
         extensions = [ "fcoeoabgfenejglbffodgkkbkcdhcgfn" ];
       };
 
-      custom.locale.enable = true;
       custom.bluetooth.enable = true;
       custom.fonts.enable = true;
       custom.nix-index.enable = true;

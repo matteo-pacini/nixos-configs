@@ -11,6 +11,7 @@
       "agenix"
       "home-manager"
       "nix-core"
+      "locale"
     ];
   };
 
@@ -46,7 +47,6 @@
       };
 
       custom.locale = {
-        enable = true;
         consoleKeyMap = "uk";
       };
 

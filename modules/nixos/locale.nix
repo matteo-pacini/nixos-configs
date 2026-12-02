@@ -10,7 +10,6 @@
     in
     {
       options.custom.locale = {
-        enable = lib.mkEnableOption "Shared locale and timezone configuration";
         timeZone = lib.mkOption {
           type = lib.types.str;
           default = "Europe/London";
@@ -33,7 +32,7 @@
         };
       };
 
-      config = lib.mkIf cfg.enable {
+      config = {
         time.timeZone = cfg.timeZone;
         i18n.defaultLocale = cfg.defaultLocale;
         console = {
