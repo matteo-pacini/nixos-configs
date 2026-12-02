@@ -5,8 +5,7 @@
   ...
 }:
 let
-  cfg = config.custom.mpv;
-  shimCfg = cfg.jellyfinShim;
+  shimCfg = config.custom.mpv.jellyfinShim;
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
   # Where the shim's conffile.py looks; it ignores XDG on macOS.
@@ -124,7 +123,7 @@ in
   # On Darwin the shim plays through an external mpv process (its mpv_ext
   # default there), found on the PATH its package wrapper suffixes with
   # nixpkgs' mpv, so conf.json needs no mpv_ext keys.
-  config = lib.mkIf (cfg.enable && shimCfg.enable) {
+  config = lib.mkIf shimCfg.enable {
     home.packages = [ pkgs.jellyfin-mpv-shim ];
 
     # The shim runs mpv with its own config dir, so ~/.config/mpv is never read.

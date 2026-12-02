@@ -2,12 +2,13 @@
 
 Home Manager module for mpv, derived from
 [SoM-MPV-Config](https://github.com/JySzE/SoM-MPV-Config) ("SoM"), a
-Windows-first mpv config pack. Options are under `custom.mpv`; see
-`default.nix` for each one's description.
+Windows-first mpv config pack. A Home Manager user that lists the `mpv`
+feature gets it; its options are under `custom.mpv.jellyfinShim`, see
+`jellyfin-shim.nix`.
 
 | Path | What |
 |------|------|
-| `default.nix` | Imports the rest; `enable`, the mpv package and its wrapper |
+| `default.nix` | Imports the rest; the mpv package and its wrapper |
 | `config.nix` | `mpv.conf` options |
 | `profiles.nix` | Auto-profiles (SD upscale, primaries fixes, HDR and Dolby Vision tone mapping) |
 | `bindings.nix` | `input.conf` bindings that differ from mpv's defaults |

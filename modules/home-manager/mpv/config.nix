@@ -1,11 +1,9 @@
 {
-  config,
   lib,
   pkgs,
   ...
 }:
 let
-  cfg = config.custom.mpv;
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
   videoOutput =
@@ -22,7 +20,7 @@ let
       };
 in
 {
-  config = lib.mkIf cfg.enable {
+  config = {
     programs.mpv.config = lib.mkMerge [
       {
         keep-open = "yes";

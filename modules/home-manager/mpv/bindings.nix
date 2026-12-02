@@ -1,13 +1,6 @@
+{ ... }:
 {
-  config,
-  lib,
-  ...
-}:
-let
-  cfg = config.custom.mpv;
-in
-{
-  config = lib.mkIf cfg.enable {
+  config = {
     programs.mpv.bindings = {
       F12 = "playlist-next";
       F11 = "playlist-prev";

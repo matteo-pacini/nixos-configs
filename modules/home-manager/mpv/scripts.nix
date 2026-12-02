@@ -1,14 +1,6 @@
+{ pkgs, ... }:
 {
-  config,
-  lib,
-  pkgs,
-  ...
-}:
-let
-  cfg = config.custom.mpv;
-in
-{
-  config = lib.mkIf cfg.enable {
+  config = {
     programs.mpv.scriptOpts = {
       thumbfast = {
         max_height = 200;

@@ -1,13 +1,6 @@
+{ ... }:
 {
-  config,
-  lib,
-  ...
-}:
-let
-  cfg = config.custom.mpv;
-in
-{
-  config = lib.mkIf cfg.enable {
+  config = {
     programs.mpv.profiles = {
       # SD anime/series upscale to 1440p (retargeted from SoM's 4K trigger)
       "sd-to-1440p" = {

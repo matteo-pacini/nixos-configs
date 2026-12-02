@@ -1,14 +1,10 @@
 {
   flake.modules.homeManager.mpv =
     {
-      config,
       lib,
       pkgs,
       ...
     }:
-    let
-      cfg = config.custom.mpv;
-    in
     {
       imports = [
         ./config.nix
@@ -18,11 +14,7 @@
         ./jellyfin-shim.nix
       ];
 
-      options.custom.mpv = {
-        enable = lib.mkEnableOption "mpv with SoM-MPV-Config derived setup";
-      };
-
-      config = lib.mkIf cfg.enable {
+      config = {
         programs.mpv = {
           enable = true;
           scripts = [

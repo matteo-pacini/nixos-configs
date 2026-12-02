@@ -95,6 +95,7 @@
         "nushell"
         "shell-tools"
         "nvf"
+        "mpv"
       ]
       ++ [ (import ./users/matteo.pacini) ]
     );
