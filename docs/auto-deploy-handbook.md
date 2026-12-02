@@ -103,5 +103,5 @@ tail -f /var/log/comin.log        # Darwin
 |---|---|
 | NixOS module (`custom.autoDeploy`) | `modules/nixos/auto-deploy.nix` |
 | Darwin module | `modules/darwin/auto-deploy.nix` |
-| `comin-deploy` (confirmed deployments, modes) | `modules/shared/comin-deploy.nix` |
+| `comin-deploy` (confirmed deployments, modes) | `modules/_shared/comin-deploy.nix` |
 | CI gate (`deploy` job) | `.github/workflows/build.yml` |

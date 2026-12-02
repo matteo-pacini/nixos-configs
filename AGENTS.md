@@ -1,6 +1,6 @@
 # Agent Instructions
 
-Multi-host NixOS/nix-darwin flake managing 7 build configurations (6 hosts + InstallerISO) across 5 physical hosts. Read `flake.nix` for host wiring and `README.md` for hardware details.
+Multi-host NixOS/nix-darwin flake managing 7 build configurations (6 hosts + InstallerISO) across 5 physical hosts. Read `docs/dendritic-handbook.md` for how hosts are wired (the host inventory in `hosts/<Host>/default.nix`, modules registered under `flake.modules`) and `README.md` for hardware details.
 
 ## Verification
 
@@ -33,6 +33,8 @@ nix run nix-darwin -- switch --flake .#<Host>
 
 ## Workflow Gotchas
 
+- **Every `.nix` file under `hosts/` and `modules/` is a top-level module**, read by `lib/walk.nix`: a file, or a directory's `default.nix` (the rest of that directory is the module's own). Names starting with `_` are skipped. A helper, test or data `.nix` file must live inside such a directory or carry the `_` prefix. See `docs/dendritic-handbook.md`.
+- **Refactors keep evaluations identical:** `scripts/eval-gate.sh <base-ref>` diffs the toplevel drvPaths of all 7 configurations and every check, app and formatter against `<base-ref>`; `--content` compares package and service names instead, for a change that only reorders lists.
 - **New `.nix` files must be `git add`ed before `nix build`.** The flake reads from the git store; untracked files are invisible.
 - **Don't use `nix flake check` as a blanket validation.** It tries to build every output and fails on cross-platform configs from your current host. Use the targeted `nix build` (local platform) + `nix eval` (foreign platform) commands above instead.
 - **`InstallerISO` fails pure eval by design.** It bakes the attic netrc token at build time and needs `--impure` + `ATTIC_NETRC_FILE=<decrypted netrc>`. Never add it to CI. See `hosts/InstallerISO/default.nix`.
@@ -61,12 +63,13 @@ nix run nix-darwin -- switch --flake .#<Host>
 
 ## Architecture
 
-- **Custom modules** use the `custom.X = { enable = true; }` convention: `mkEnableOption` + `mkIf` + `mkMerge`.
+- **Hosts** are inventory entries, `hosts.<Host> = { system; features; … }` in `hosts/<Host>/default.nix`. A configuration is the modules named in `features`, in that order, looked up in `flake.modules.<class>` (`lib/flake-options.nix`), plus the read-only `custom.host` option (`lib/host.nix`: name, class, system, user), set on the system and on every Home Manager user.
+- **Custom modules** use the `custom.X = { enable = true; }` convention: `mkEnableOption` + `mkIf` + `mkMerge`. Each file registers its module as `flake.modules.<class>.<name>`; the `custom` bundle (`modules/custom.nix`) imports them all, in a fixed order, on every host that lists it.
 - **Per-host CPU overlays** in `overlays/<host>.nix` (e.g. `znver4`, `apple-m4`). Shared overlays live in `overlays/shared.nix`.
-- **Darwin hosts** get extra modules NixOS hosts do not: `mac-app-util`, `custom.xcode` (Xcode from attic-cached `.xip` archives), and `nix-homebrew`.
-- **Shared Home Manager modules** are loaded on all hosts via `homeManagerModules.default` in `flake.nix`.
+- **Darwin hosts** get extra modules NixOS hosts do not: `mac-app-util`, `custom.xcode` (Xcode from attic-cached `.xip` archives), and `nix-homebrew` (`modules/darwin/{mac-app-util,homebrew}.nix`).
+- **Shared Home Manager modules** are loaded on all hosts through the `home-manager` feature (`modules/home-manager.nix`), which puts the homeManager `custom` bundle in `home-manager.sharedModules`; the Macs also get `sleepmode` and `desk-wallpaper`.
 - **Kernel:** `modules/nixos/kernel.nix` (`custom.kernel`) sets `linuxPackages_7_3` on the x86_64 hosts.
-- **NightSprings-NixOS** is the Aurora NixOS side of the dual-boot MacBook Pro M1 Max; `NightSprings` is the same Mac's macOS side, its own nix-darwin configuration (`hosts/NightSprings/`) and its own SSH mesh host (`lib/ssh-mesh.nix`) with its own host key. NightSprings-NixOS (`hosts/NightSprings-NixOS/`) runs Aurora NixOS on Apple silicon. It is built on Aurora's own nixpkgs pin (`inputs.aurora.inputs.nixpkgs.lib.nixosSystem`, no `follows`), with Aurora's kernel and boot chain, so `custom.kernel` stays off there. See `flake.nix`.
+- **NightSprings-NixOS** is the Aurora NixOS side of the dual-boot MacBook Pro M1 Max; `NightSprings` is the same Mac's macOS side, its own nix-darwin configuration (`hosts/NightSprings/`) and its own SSH mesh host (`lib/ssh-mesh.nix`) with its own host key. NightSprings-NixOS (`hosts/NightSprings-NixOS/`) runs Aurora NixOS on Apple silicon. It is built on Aurora's own nixpkgs pin (`inputs.aurora.inputs.nixpkgs.lib.nixosSystem`, no `follows`), with Aurora's kernel and boot chain, so `custom.kernel` stays off there. See `hosts/NightSprings-NixOS/default.nix` (inventory `builder`, the `aurora` feature).
 
 ## Secrets
 
@@ -104,8 +107,12 @@ The short version:
 
 | What | Where |
 |------|-------|
-| Flake inputs, outputs, host wiring | `flake.nix` |
-| Host system config | `hosts/<Host>/default.nix` |
+| Flake inputs | `flake.nix` |
+| Host inventory, host wiring (features, overlay, Home Manager users, secrets) | `hosts/<Host>/default.nix` |
+| How the flake is assembled (walker, `flake.modules`, `hosts`, `custom.host`, adding a feature or host) | `docs/dendritic-handbook.md`; code: `lib/walk.nix`, `lib/flake-options.nix`, `lib/host.nix` |
+| Checks, apps, formatter outputs | `modules/outputs.nix` |
+| Evaluation gate for refactors | `scripts/eval-gate.sh` |
+| Host system config | `hosts/<Host>/default.nix` (`flake.modules.<class>.<Host>`) and the files it imports |
 | User-level Home Manager config | `hosts/<Host>/users/<user>/default.nix` |
 | Shared NixOS modules | `modules/nixos/` |
 | Shared Darwin modules | `modules/darwin/` |

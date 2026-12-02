@@ -493,7 +493,7 @@ A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
 Home Manager puts the three links in place at every activation: at boot
 (comin) and on `nixos-rebuild switch`. A real file or directory where a link
 goes is moved aside to `<path>.backup` first (`backupFileExtension` in
-`flake.nix`); if `<path>.backup` already exists, activation stops before
+`hosts/<Host>/default.nix`); if `<path>.backup` already exists, activation stops before
 linking anything and names the path, and the fix is to move that `.backup`
 away and switch again. Nothing deletes a `.backup`.
 
@@ -2151,7 +2151,7 @@ CalDAV server ──pimsync, one way──▶ ~/.local/share/calendars/       (v
 Three agenix files, encrypted to the BrightFalls and NightSprings-NixOS host keys
 (`secrets/secrets.nix`) and decrypted at activation to
 `/run/agenix/shared/caldav-{url,user,password}`, owner `matteo`, mode
-0400 (`age.secrets` in `flake.nix`):
+0400 (`age.secrets` in `hosts/<Host>/default.nix`):
 
 | File | Holds |
 |------|-------|
@@ -2660,7 +2660,7 @@ config on GitHub's runners, cause not known.
   reloaded on the third call; refused throughout (20 calls, `not reloaded`,
   exit 0); no argument (usage, exit 2).
 - `nix build .#checks.x86_64-linux.desk-config-links`: evaluation only,
-  from each desk host's Home Manager configuration (passed in by `flake.nix`
+  from each desk host's Home Manager configuration (passed in by `modules/outputs.nix`
   as `homes`, by host name: BrightFalls and NightSprings-NixOS), each failure prefixed with
   its host: `~/.config/quickshell`, `hypr` and `desk` are each one link to
   `user/<dir>` (not `recursive`), with the reload flag in `onChange` on

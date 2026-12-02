@@ -219,7 +219,7 @@ The image lands in `result/iso/`. Config: `hosts/InstallerISO/default.nix`.
 
 ## Modules
 
-The flake exposes three module sets — `nixosModules.default`, `darwinModules.default`, and `homeManagerModules.default` — plus the standalone Darwin `homeManagerModules.sleepmode` and `homeManagerModules.deskWallpaper`. Most modules are personal config; the ones below are written with options so they can be reused.
+Every `.nix` file under `hosts/` and `modules/` is a top-level module that registers lower-level NixOS, nix-darwin and Home Manager modules by name (`flake.modules.<class>.<name>`) and, for a host, an entry in the host inventory (`hosts.<Host>`) listing the modules its configuration is built from. The flake does not export the module sets; see [`docs/dendritic-handbook.md`](docs/dendritic-handbook.md). Most modules are personal config; the ones below are written with options so they can be reused.
 
 ### Other configurable modules
 
@@ -239,7 +239,7 @@ Custom packages live in `packages/` and the overlays:
 
 - **`reshade-linux`** — Nushell ReShade installer for Wine/Proton games (replaces kevinlekiller/reshade-steam-proton). Pins ReShade and d3dcompiler_47 in Nix, clones shader repos at runtime and labels effects by category. Defined in `packages/reshade-linux/`, wired via `overlays/brightfalls.nix`.
 - **`claude-code`** — Vendored from nixpkgs master via `overlays/shared.nix` with a wrapper that puts Node.js on PATH and toggles auto-compact + prompt caching.
-- **`claude-wipe-memories`** — Installed with `custom.claude-code` (`modules/home-manager/claude-code.nix`), which turns Claude Code's auto memory off, so notes worth keeping go in the repo's `AGENTS.md` files instead. Removes the memory left behind: every `~/.claude/projects/*/memory` (or under `$CLAUDE_CONFIG_DIR`), nothing else; `-n` lists them with their file counts first. Test: `nix build .#checks.x86_64-linux.claude-wipe-memories`.
+- **`claude-wipe-memories`** — Installed with `custom.claude-code` (`modules/home-manager/claude-code/`), which turns Claude Code's auto memory off, so notes worth keeping go in the repo's `AGENTS.md` files instead. Removes the memory left behind: every `~/.claude/projects/*/memory` (or under `$CLAUDE_CONFIG_DIR`), nothing else; `-n` lists them with their file counts first. Test: `nix build .#checks.x86_64-linux.claude-wipe-memories`.
 
 ---
 

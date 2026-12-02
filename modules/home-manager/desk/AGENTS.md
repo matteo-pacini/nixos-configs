@@ -491,7 +491,7 @@ what a check catches if one is forgotten; nothing catches the rest.
   `nest/fakes/fakes.py` and link in `nest/fakes/bin/` with fixtures in
   `nest/fixtures/index`, README section, code map.
   A secret (`desk-mqtt`): `secrets/secrets.nix`, `age.secrets` in
-  `flake.nix`, a `custom.desk.secrets` name read only while its panel is
+  `hosts/BrightFalls/default.nix`, a `custom.desk.secrets` name read only while its panel is
   on, the `.age` in git. Caught: the
   build, the check; a helper with no fake (`nest-commands`); a missing
   `home.packages` entry only at run time.

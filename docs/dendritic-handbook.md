@@ -1,0 +1,331 @@
+# Dendritic handbook: how the flake is assembled
+
+Every configuration in this flake is built from named modules that files
+under `hosts/` and `modules/` register. There is no hand-written list of
+configurations in `flake.nix`, and no flake-parts: the flake evaluates its own
+small module system (`lib/flake-options.nix`) over every file the walker
+(`lib/walk.nix`) finds.
+
+```nix
+# flake.nix
+outputs =
+  inputs@{ self, nixpkgs, ... }:
+  let
+    walk = import ./lib/walk.nix;
+  in
+  (nixpkgs.lib.evalModules {
+    specialArgs = { inherit inputs self; };
+    modules = [ ./lib/flake-options.nix ] ++ walk ./hosts ++ walk ./modules;
+  }).config.flake;
+```
+
+Two levels of module are involved, and keeping them apart is most of what
+there is to understand:
+
+- **Top-level modules** are the files the walker finds. They are evaluated
+  once, by the `evalModules` above, and set `flake.modules.*`, `hosts.*` and
+  other `flake.*` outputs.
+- **Lower-level modules** are ordinary NixOS, nix-darwin and Home Manager
+  modules. A top-level module registers them as values of
+  `flake.modules.<class>.<name>`; a host's configuration is built from them.
+
+## 1. The walker: which files are top-level modules
+
+`lib/walk.nix` returns, in name order, for `hosts/` and for `modules/`:
+
+- a file whose name ends in `.nix`: one top-level module;
+- a directory holding `default.nix`: one top-level module, that file.
+  Everything else in the directory belongs to it and is not walked; it
+  imports what it needs by path (`hosts/<Host>/` and its `users/`, the herdr,
+  mpv, desk and claude-code directories, `modules/nixos/desk-audio/`);
+- any other directory: walked the same way (`modules/nixos/`,
+  `modules/home-manager/darwin/`, …);
+- a name starting with `_`: skipped, with everything under it.
+
+So a `.nix` file that is not a top-level module (a helper function, a
+`callPackage` file, a test, data) must either live inside a directory that
+has a `default.nix`, or carry the `_` prefix. Today's `_` entries:
+`modules/_shared/` (helper functions for nix-core and auto-deploy) and
+`modules/_nvf/` (a module for nvf's own module system, imported by
+`modules/home-manager/nvf.nix`). Files that are not `.nix` are never walked.
+
+`lib/`, `overlays/`, `packages/`, `secrets/` and the rest are not walked; they
+are plain files that modules import by path. `lib/ssh-mesh.nix` and
+`lib/host-kinds.nix` must stay plain data: `secrets/secrets.nix` imports
+`lib/ssh-mesh.nix` under the agenix CLI, outside any flake evaluation.
+
+New files must be `git add`ed before evaluating: the flake only sees files git
+knows about, and an untracked top-level module is silently missing.
+
+## 2. Top-level module arguments
+
+A top-level module is a function of (or attrset without) these arguments:
+
+| Argument | What |
+|---|---|
+| `inputs` | the flake inputs |
+| `self` | the flake itself |
+| `config` | the top-level configuration: `config.flake.modules`, `config.hosts`, `config.flake.nixosConfigurations`, … |
+| `lib` | nixpkgs' `lib` |
+| `modulesFor` | `class: names: [ module ]`, the modules registered under those names, spliced flat (§3) |
+
+Lower-level modules get, as `specialArgs`, `inputs` (and `flake = self` on
+nix-darwin, for `system.configurationRevision`); Home Manager users get
+`inputs` through `extraSpecialArgs`. They do not get the host entry: they
+read `config.custom.host` (§6).
+
+A lower-level module written inline inside a top-level file can use the
+top-level arguments by closure, e.g. `modulesFor` in `modules/nixos/desk.nix`,
+or `inputs` instead of the `inputs` specialArg. Its own function arguments
+(`config`, `lib`, `pkgs`, …) shadow the top-level ones of the same name.
+
+## 3. `flake.modules.<class>.<name>` and the depth rule
+
+`flake.modules` has three classes: `nixos`, `darwin` and `homeManager`. A
+name is a feature (`fonts`, `agenix`, `home-manager`), a host's own module
+(`BrightFalls`, `BrightFalls-wiring`) or a bundle (`custom`). One file can
+register several classes for one feature, and several files may register the
+same name; the definitions are merged. To list what is registered:
+
+```bash
+nix eval .#modules --apply 'm: builtins.mapAttrs (_: builtins.attrNames) m' --json
+```
+
+**The depth rule.** The module system collects modules breadth-first, so the
+order in which list options merge (`environment.systemPackages`,
+`home.packages`, `nixpkgs.overlays`, …) depends on how deep each module sits
+in the import tree, measured against nixpkgs', nix-darwin's and Home
+Manager's own modules. Moving a module one level deeper reorders those lists:
+the same packages, but a different toplevel drvPath.
+
+`flake.modules` therefore uses its own type, `moduleDefs`
+(`lib/flake-options.nix`), not `types.deferredModule`: the merged value of a
+name is `{ imports = [ def1 def2 … ]; }`, and `modulesFor` splices those
+definitions straight into a configuration's `modules` list, where they sit
+exactly where a module written there by hand would. To keep that:
+
+- register a module as a definition, never as `{ imports = [ module ]; }`
+  around it (that adds a level);
+- put several modules under one name with `lib.mkMerge [ a b ]`: each element
+  becomes its own definition, at the same depth (see `modules/agenix.nix`,
+  `modules/home-manager.nix`);
+- a bundle that should import other names at their usual depth uses
+  `imports = modulesFor "<class>" [ … ]` (`modules/custom.nix`, and
+  `desk-audio` inside `modules/nixos/desk.nix`).
+
+Each definition is given `_file` (the top-level file that wrote it), so error
+messages name the right file. A directory's `default.nix` is reported as the
+directory, the way Nix reports a module imported by directory path. Those
+names reach derivations: the desk's `locked.json` rows name the file that
+sets an option (`modules/nixos/desk.nix`, `setIn` and `definedIn`), so
+renaming or moving a file that defines a networking, PipeWire or Bluetooth
+option a desk host reports changes that host's drvPath. So does renaming a
+file that a derivation copies by path; moving it to another directory under
+the same name does not.
+
+## 4. Deduplication: keys
+
+Every definition gets a `key` (`flake.modules.<class>.<name>#<index>`) unless
+it already has one; a path's key is the path. The module system includes a
+key once per evaluation, so a name spliced twice into one configuration,
+listed twice in `features` or listed and also pulled in by a bundle, adds its
+modules once, at its first position. Without the keys a module that declares
+options fails ("already declared"), and one that only sets list options
+duplicates their entries.
+
+Keys are unique across names. Do not set your own `key` on a registered
+module unless you mean to dedupe it against something else.
+
+## 5. The host inventory: `hosts.<name>`
+
+One entry per configuration, in `hosts/<Host>/default.nix`. It builds
+`flake.nixosConfigurations.<name>` or `flake.darwinConfigurations.<name>`.
+
+| Field | Default | What |
+|---|---|---|
+| `name` | the attribute name | read-only |
+| `class` | `darwin` if `lib/host-kinds.nix` says `darwin = true`, else `nixos` | which `flake.modules` class and which output |
+| `system` | none | passed to the builder as `system` |
+| `user` | `lib/ssh-mesh.nix` `hosts.<name>.user` | the host's main user (`custom.host.user`). Set by hand where the mesh has none: WorkLaptop (`matteo.pacini`), InstallerISO (`nixos`) |
+| `inMesh` | `true` | whether `lib/ssh-mesh.nix` lists the host; InstallerISO sets `false` |
+| `features` | none | names in `flake.modules.<class>`, in module order |
+| `builder` | `nixpkgs.lib.nixosSystem` / `nix-darwin.lib.darwinSystem` | called with `{ system, specialArgs, modules }`. NightSprings-NixOS uses `inputs.aurora.inputs.nixpkgs.lib.nixosSystem` |
+
+The configuration's modules are `modulesFor class features`, then the three
+`custom.host` modules (§6). A name missing from `flake.modules.<class>` fails
+evaluation (`no flake.modules.<class>.<name>`); nothing is dropped silently.
+
+**The mesh check.** Evaluating any configuration first checks that the hosts
+with `inMesh = true` are exactly the hosts of `lib/ssh-mesh.nix`, and throws
+naming both lists if not. A new host therefore needs its mesh entry (or
+`inMesh = false`) in the same change.
+
+The order of `features` is module order, so it is part of the drvPath. Each
+host lists `overlays` (after `aurora` on NightSprings-NixOS; InstallerISO
+starts with `installer` and has no overlays), `custom`, its own module
+`<Host>`, its `<Host>-wiring` module (its overlay from `overlays/<host>.nix`,
+`home-manager.users`, its `age.secrets`, on the Macs `nix-homebrew.user`),
+then `agenix`, `home-manager` (or `home-manager-aurora`) and, per host,
+`BrightFalls-disko`, `mac-app-util` and `homebrew`. The relative order of
+those last ones differs between hosts; it is whatever keeps each host's
+drvPath, so keep it unless the gate allows otherwise.
+
+## 6. `custom.host`
+
+`lib/host.nix` declares `custom.host = { name; class; system; user; }`, a
+read-only option. The builder adds, after the features:
+
+1. `lib/host.nix` itself;
+2. `{ custom.host = <the inventory entry's fields>; }`;
+3. a module that, when the configuration has Home Manager
+   (`options ? home-manager`, tested under `config`, since a module whose
+   top-level shape depends on `options` recurses infinitely), adds
+   `lib/host.nix` and `{ custom.host = config.custom.host; }` to
+   `home-manager.sharedModules`.
+
+So every system and every Home Manager user can read
+`config.custom.host.name` (in Home Manager, `class` is the system's class).
+Nothing may define it elsewhere. Use it instead of writing a host name or the
+main user's name by hand.
+
+## 7. Where things live
+
+| Path | Registers |
+|---|---|
+| `hosts/<Host>/default.nix` | `hosts.<Host>`, `flake.modules.<class>.<Host>` (the host's own module, which imports the rest of `hosts/<Host>/`), `<Host>-wiring`, and host-only features (`BrightFalls-disko`, `aurora`, `installer`) |
+| `modules/nixos/*.nix`, `modules/darwin/*.nix` | one feature each, `flake.modules.nixos.<file>` / `flake.modules.darwin.<file>` |
+| `modules/home-manager/*.nix` and its directories | `flake.modules.homeManager.<name>` |
+| `modules/custom.nix` | the `custom` bundle of each class: every `custom.*` option module, in a fixed order |
+| `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
+| `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module and the homeManager `custom` bundle in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
+| `modules/darwin/mac-app-util.nix`, `modules/darwin/homebrew.nix` | the two Mac-only features |
+| `modules/outputs.nix` | `flake.checks`, `flake.apps`, `flake.formatter` |
+
+`flake.*` is freeform: any top-level module can add an output. Check names
+are CI attribute paths (`.github/workflows/pr-build.yml`); keep them.
+
+The `custom.*` option modules have `enable` options, and every host enables
+what it uses in its own module: listing `custom` imports them all, gated. A feature can
+leave the bundle and become a name hosts list on their own (dropping its
+`enable` option); the bundle's order is then no longer that feature's order,
+which the gate decides on.
+
+## 8. How to add a feature
+
+1. Create `modules/<class>/<name>.nix` (or a directory with `default.nix`, if
+   it needs private files), and `git add` it:
+
+   ```nix
+   { inputs, ... }:
+   {
+     flake.modules.nixos.<name> =
+       { config, lib, pkgs, ... }:
+       {
+         # an ordinary NixOS module
+       };
+   }
+   ```
+
+   A cross-class feature registers each class it has in the same file
+   (`flake.modules.nixos.<name>`, `flake.modules.darwin.<name>`,
+   `flake.modules.homeManager.<name>`).
+2. Add `"<name>"` to the `features` of each host that should have it, at the
+   position its module order needs; or, for a Home Manager feature every user
+   gets, to the homeManager `custom` bundle (`modules/custom.nix`).
+3. Run the gate (§10) and the host's eval or build.
+
+A feature that writes into another feature's options (herdr writes
+`custom.claude-code.extraSettings`; desk writes `custom.fonts.extraPackages`)
+only evaluates where the target is also imported.
+
+## 9. How to add a host
+
+1. `hosts/<Host>/default.nix` with the inventory entry, the host's own module
+   and its wiring:
+
+   ```nix
+   {
+     hosts.<Host> = {
+       system = "x86_64-linux";
+       features = [ "overlays" "custom" "<Host>" "<Host>-wiring" "agenix" "home-manager" ];
+     };
+
+     flake.modules.nixos.<Host> =
+       { config, pkgs, ... }:
+       {
+         imports = [ ./hardware.nix ];
+         # host settings, custom.X.enable = true; …
+       };
+
+     flake.modules.nixos.<Host>-wiring = {
+       nixpkgs.overlays = [ (import ../../overlays/<host>.nix) ];
+       home-manager.users.<user> = import ./users/<user>;
+       age.secrets."<host>/attic-netrc".file = ../../secrets/<host>/attic-netrc.age;
+     };
+   }
+   ```
+
+2. Its entry in `lib/ssh-mesh.nix` (or `inMesh = false`), and in
+   `lib/host-kinds.nix` (a Mac needs `darwin = true` there, or `class =
+   "darwin"` in the entry).
+3. Its secrets in `secrets/secrets.nix`.
+4. CI: the host matrices in `.github/workflows/`.
+
+## 10. The gate: `scripts/eval-gate.sh`
+
+```bash
+scripts/eval-gate.sh <base-ref>            # strict
+scripts/eval-gate.sh --content <base-ref>  # content
+scripts/eval-gate.sh --jobs 2 <base-ref>   # fewer parallel evaluations (default 4)
+```
+
+It evaluates the working tree (as a flake: tracked and staged files only; it
+warns about untracked `.nix` files) and `<base-ref>` (checked out in a
+temporary worktree, removed afterwards), and prints a unified diff, base on
+the left. It exits 0 only if nothing differs and nothing failed to evaluate.
+Base results are cached in `${XDG_CACHE_HOME:-~/.cache}/eval-gate/`, keyed by
+the base commit, the mode and the script's own hash. A strict run takes
+about a minute on BrightFalls with a warm store.
+
+**Strict** (default) compares derivation paths:
+
+- the toplevel of every `nixosConfigurations` and `darwinConfigurations`
+  entry. Darwin is evaluated with `system.configurationRevision` pinned
+  (through `extendModules`), since it embeds the git revision and changes on
+  every commit. InstallerISO is evaluated `--impure` with
+  `ATTIC_NETRC_FILE` pointing at a dummy netrc the script writes; the other
+  configurations are pure (impure evaluation of NightSprings-NixOS reads
+  `/boot/vendorfw`);
+- every check on every system (names enumerated, not listed);
+- every app's `program` and every formatter.
+
+Use strict for every refactor that should change nothing. A strict pass
+means the built systems are bit-identical.
+
+**Content** (`--content`) is for a change that must reorder a list (moving a
+module to another depth, splitting a bundle) and so cannot keep drvPaths. It
+compares, per configuration, one line per element:
+
+- sorted `environment.systemPackages` names;
+- sorted `home.packages` names per Home Manager user;
+- the attribute names of `systemd.services`, `launchd.agents`,
+  `launchd.daemons`, `programs.ssh.knownHosts`, and each user's
+  `systemd.user.services` and `launchd.agents`.
+
+Duplicates are kept, so a module included twice shows. Content mode does not
+compare checks, and it does not see the contents of generated files; for the
+files a change touches, compare them by hand, e.g.:
+
+```bash
+git worktree add --detach "$tmp/base" <base-ref>
+attr='nixosConfigurations.<Host>.config.environment.etc."<file>".text'
+nix eval --raw "$tmp/base#$attr" >old
+nix eval --raw ".#$attr" >new
+diff old new
+git worktree remove "$tmp/base"
+```
+
+and for Home Manager files `…config.home-manager.users.<user>.home.file."<path>".text`
+(or `.source` for a store path, then diff the files). CI's closure diff
+(`dix`, on pull requests) shows package changes too. A commit gated on
+content says so, and why, in its message.

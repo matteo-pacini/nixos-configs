@@ -304,7 +304,7 @@ backup window and so costs nothing extra.
 | `hosts/Nexus/hd-idle.nix` | Idle spindown daemon + `drive-status` helper |
 | `hosts/Nexus/disk-burnin.nix` | `disk-burnin` drive acceptance test (see [handbook](disk-failure-handbook.md#acceptance-test-a-replacement-drive)) |
 | `hosts/Nexus/services/smartd.nix` | SMART monitoring, standby-aware polling |
-| `flake.nix` | agenix secrets for disk encryption keys |
+| `hosts/Nexus/default.nix` | agenix secrets for disk encryption keys (`Nexus-wiring`) |
 
 ---
 

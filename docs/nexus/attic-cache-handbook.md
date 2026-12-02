@@ -100,9 +100,10 @@ with `--store` gets a 401 **by design** — that is not a fault.
    `"<host>/attic-netrc.age"` for it.
 3. Create the secret (netrc format, see below) encrypted to that key,
    under `secrets/<host>/attic-netrc.age`.
-4. Wire `age.secrets."<host>/attic-netrc"` in the host's `flake.nix`
-   block (Darwin hosts also need `inputs.agenix.darwinModules.default`
-   and `age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];`).
+4. Wire `age.secrets."<host>/attic-netrc"` in the host's `<Host>-wiring`
+   module (`hosts/<Host>/default.nix`), and list the `agenix` feature in
+   its `hosts.<Host>.features` (`modules/agenix.nix`: the agenix module and
+   `age.identityPaths`).
 5. Enable `custom.nix-core.atticCache` as above; rebuild.
 
 ### The installer ISO exception
@@ -199,7 +200,7 @@ sudo attic-push-closure main /run/current-system     # the usual case
 sudo attic-push-closure main ./result                # a build output
 ```
 
-Defined once in `modules/shared/attic-push-closure.nix`. It is
+Defined once in `modules/_shared/attic-push-closure.nix`. It is
 root-only (the token lives in the root-readable netrc), logs in inside
 a throwaway `XDG_CONFIG_HOME`, pushes, and removes it on exit — no
 attic client state is left behind.
