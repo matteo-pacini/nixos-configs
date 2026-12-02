@@ -30,7 +30,6 @@
     mesa-demos
   ];
   programs.ghostty.settings.background-opacity = lib.mkForce 0.85;
-  custom.claude-code.enable = true;
   custom.claude-code.chrome.enable = true;
   custom.herdr.enable = true;
   custom.herdr.desktop = true;

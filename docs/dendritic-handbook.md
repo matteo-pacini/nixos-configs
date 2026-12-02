@@ -411,10 +411,15 @@ shape depends on `options` recurses infinitely):
   `options.programs.firefox ? customization`, `options.custom ? <name>`;
 - a value it always sets: firefox sets `programs.firefox.enable = true` and
   nothing else does, so `dracula.firefox` tests
-  `config.programs.firefox.enable`.
+  `config.programs.firefox.enable`. A feature that declares no options
+  (codex) can only be tested this way: herdr tests
+  `config.programs.codex.enable`.
 
 A module imported for every user that writes into a feature's options must
 guard the write the same way, e.g.
 `config = lib.optionalAttrs (options ? dracula) { dracula.bat.enable = true; };`.
+A false `mkIf` is not enough: a definition of an option that does not exist
+fails whatever its condition (herdr's writes into `custom.claude-code`,
+`modules/home-manager/herdr/core.nix`).
 From the system, read the user's configuration:
 `config.home-manager.users.<user>.programs.firefox.enable`.

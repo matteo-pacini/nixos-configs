@@ -27,7 +27,6 @@
 
   flake.modules.homeManager.custom.imports = modulesFor "homeManager" [
     "ssh"
-    "claude-code"
     "herdr"
     "desk"
   ];

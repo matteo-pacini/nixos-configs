@@ -313,6 +313,13 @@ All Claude Code hooks are in one definition in `core.nix`:
 `custom.claude-code.extraSettings` is `types.attrs`, which merges shallowly,
 so a `hooks` set anywhere else would replace them.
 
+herdr is imported for every Home Manager user, but the agents are features
+a user lists. The Claude hooks, statusLine and mods are set only for a user
+that lists `claude-code` (`options.custom ? claude-code`), the Codex hooks for
+one that lists `codex` (`programs.codex.enable`, which only that feature
+sets), and the opencode plugin for one that lists `opencode`
+(`options.custom ? opencode`).
+
 ## Mods
 
 `workbench.nix` builds every folder in `mods/` into one derivation, following

@@ -8,7 +8,6 @@
   home.username = "matteo";
   home.homeDirectory = "/home/matteo";
 
-  custom.claude-code.enable = true;
   custom.herdr.enable = true;
 
   dracula.eza.enable = true;

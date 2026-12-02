@@ -27,8 +27,6 @@
     in
     {
       options.custom.claude-code = {
-        enable = lib.mkEnableOption "Claude Code with managed settings.json, ccstatusline, and CLAUDE.md";
-
         chrome.enable = lib.mkEnableOption ''
           Claude in Chrome browser control. Installs Chromium and opts the CLI in.
           The Chrome Web Store extension must still be installed by hand; Claude
@@ -48,7 +46,7 @@
       };
 
       config = lib.mkMerge [
-        (lib.mkIf cfg.enable {
+        {
           # nodejs is NOT installed user-wide — it's bundled onto claude's wrapped
           # PATH via overlays/shared.nix (needed by the npx-based statusLine).
           home.packages = [
@@ -80,9 +78,9 @@
             '';
 
           home.file.".claude/CLAUDE.md".source = ./CLAUDE.md;
-        })
+        }
 
-        (lib.mkIf (cfg.enable && cfg.chrome.enable) {
+        (lib.mkIf cfg.chrome.enable {
           # Only Chromium-family browsers are in Claude Code's browser registry;
           # Firefox has no code path there.
           home.packages = [ pkgs.chromium ];

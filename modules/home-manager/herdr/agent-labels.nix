@@ -87,7 +87,11 @@ in
         };
 
         home.packages = [ agentAsk ];
+      }
 
+      # custom.claude-code exists only for users that list claude-code; a
+      # definition of a missing option fails even under a false mkIf.
+      (lib.optionalAttrs (options.custom ? claude-code) {
         custom.claude-code.extraSettings.statusLine = {
           type = "command";
           command = lib.getExe (
@@ -96,7 +100,7 @@ in
           padding = 0;
           refreshInterval = 10;
         };
-      }
+      })
 
       # Only the codex feature sets programs.codex.enable, so this is true exactly
       # for the users that list it.

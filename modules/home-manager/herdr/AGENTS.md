@@ -177,6 +177,11 @@ Gotchas from doing this:
 - **Claude hooks live in one definition.** `custom.claude-code.extraSettings`
   is `types.attrs`, which merges shallowly: a second `hooks` set would replace
   the first. Every Claude hook is in `core.nix` (README).
+- **Agent features may be missing.** herdr is in every user; claude-code, codex
+  and opencode only in the users that list them. A write into
+  `custom.claude-code.*` goes inside `lib.optionalAttrs (options.custom ?
+  claude-code)`, under `config`: a definition of a missing option fails even
+  under a false `mkIf`. Tests for the others are in the README.
 - **Store machine names, not null, in data another machine reads.** "null =
   this computer" means something different on each machine.
 - **`space.new` from a mod: name the machine.** Left out, `machine` is the

@@ -107,6 +107,7 @@
         "shell-tools"
         "nvf"
         "starship"
+        "claude-code"
         "codex"
         "opencode"
         "release-check"

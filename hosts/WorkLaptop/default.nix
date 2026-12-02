@@ -99,6 +99,7 @@
         "mpv"
         "starship"
         "ghostty"
+        "claude-code"
         "codex"
         "opencode"
         "hex"

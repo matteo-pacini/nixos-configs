@@ -142,6 +142,7 @@
         "mpv"
         "starship"
         "ghostty"
+        "claude-code"
         "codex"
         "opencode"
         "phone-scrcpy"
