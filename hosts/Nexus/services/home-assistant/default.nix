@@ -427,7 +427,7 @@ in
       };
 
       homeassistant = {
-        name = "Frenches Farm Drive 49 HASS";
+        name = "FFD49 HASS";
         unit_system = "metric";
         currency = "GBP";
         time_zone = "Europe/London";
