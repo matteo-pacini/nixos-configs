@@ -190,13 +190,14 @@ user's and are strict:
 
 ## Testing strategy
 
-Five levels. Each proves something different; say which one a claim rests on.
+Six levels. Each proves something different; say which one a claim rests on.
 
 | Level | What it proves | What it cannot |
 |-------|----------------|----------------|
 | Pure logic under node, and as flake checks | The decisions in the `.js` libraries, against invented fixtures | Anything QML draws, any device |
 | Builds and config checks | The toplevel builds, generated files have the right content, `Hyprland --verify-config` accepts the Lua, `qmllint` accepts the QML (syntax, imports, ids, properties, singleton members) and every `qs ipc call` names a real target and function | That it works in the session: nothing at run time (binding loops, JS errors, layout), nor members read through an outer id inside a delegate |
 | Injected data and preview modes, live | The panel's states and wording (a fake export, a fake sysfs tree, a data override, a no-focus preview) | That real hardware or a real service produces that data |
+| desk-vm (headless VM, fixtures) | The session and the shell load and draw with a host's own `custom.desk` values (its monitors as virtio-gpu heads, its panels and binds); each panel's fixture states, drawn; a checkout's QML loaded with no deploy (`sync`) | GPU, sensors, audio devices, backlight, lid, KVM, Bluetooth, NetworkManager, the wallpaper (hyprpaper crashes on llvmpipe), the lock and login screens; for NightSprings-NixOS, Aurora's Hyprland and Mesa |
 | Real hardware with the user | The real path end to end | Cases the hardware cannot produce on demand |
 | After the deploy | That Nix put everything in place | |
 
@@ -253,6 +254,14 @@ switches in `office/OfficeShared.qml` and `fleet/FleetShared.qml`, which
 start their helper with `--read-only` (README, "Office panel" and "Fleet
 panel"). `qs ipc show` on the running shell lists only the real targets.
 
+**desk-vm.** `nix run .#desk-vm` (README, "desk-vm"): the desk of
+BrightFalls or NightSprings-NixOS (laptop or docked) in a headless VM,
+fixtures chosen at run time, commands over a FIFO (`desk-vm send shoot`,
+`ipc`, `fixture`, `sync`, `quit`). It takes no focus and nothing on the
+user's desktop, so it is the first place to look at a panel's states or a
+QML change before a deploy. Its screenshots are **simulated** in reports,
+never real hardware. Its rules are under "Safety rules".
+
 **Real hardware.** Announced, in as few rounds as possible, with the user
 doing anything that needs a password, a key or a device. Live tests use
 unique names (`desk-probe-*` audio streams, `Test: …` events from a fixture)
@@ -284,6 +293,17 @@ errors.
 
 Each was learned the hard way or is one mistake away.
 
+- **desk-vm: headless, one at a time, never a window.** Agents run it
+  headless only (`--shot` or a served run with `desk-vm send`), one VM at a
+  time on the machine (the launcher refuses a second), under its own
+  `nice -n 19`, and end it (`quit`; check `pgrep -f qemu-system` is empty
+  after). Building it goes to the remote builders (`--remote-build`); check
+  free space on `/` first. A run costs about two cores for half a minute
+  and 2 GB of RAM: ask through the coordinator before running one while
+  the user is busy at the machine (a game, a call). `--interactive` opens
+  a QEMU window that takes the user's keyboard and mouse: only when the
+  user asks for it themselves in the conversation, never on an agent's own
+  initiative.
 - **No nested Hyprland.** Running Hyprland inside
   the live session stops the session when it exits: it opens a seat session
   of its own, takes itself for the session's compositor and, on a clean
@@ -533,6 +553,8 @@ not.
 | `desk-kvm.sh` | `desk-kvm away\|back\|start`: the KVM switch's user units (`desk-kvm@`, `desk-kvm-start`) call `hypr/kvm.lua`'s `desk_kvm` over `hyprctl eval`, with the waits and the hub check; not on PATH (README, "KVM switch") |
 | `gen-emoji.py` | Generates `user/quickshell/launcher/emoji.txt` (not installed) |
 | `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-kvm/` (desk-kvm.sh against a fake `hyprctl`, `sleep` and sysfs), `desk-config-links.nix` (the config links and the reload hook, evaluated from each desk host's Home Manager configuration), `host-files/brightfalls/` (the frozen copies of BrightFalls' generated `host.lua`, `host.json` and hyprpaper config, the `host-files` check; `host-files/nightsprings-nixos/`, NightSprings-NixOS' `host.lua` and `host.json`), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `bar-workspaces/` (common/workspaces.js under node), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node; `test-mbp16.js`: mbp16.js, the `mbp16-machine` check; `test-profile.js`: profile.js, BrightFalls' recorded reads and NightSprings-NixOS' invented sysfs in `fixtures/`, the `system-profile` check), `display-layout/` (display-layout.sh against a fake hyprctl and BrightFalls' `host.lua`), `hypr/` (`run.sh verify`: the Lua with BrightFalls' and NightSprings-NixOS' `host.lua` through `Hyprland --verify-config`, the `hypr-config` check; `internal.lua`: `hypr/internal.lua` and `hypr/kvm.lua` against a model of Hyprland's monitor and workspace handling and lid switch binds, the `hypr-internal` check; `input.lua`: `hypr/input.lua` with each host.lua and none, the `hypr-input` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `greeter/` (`test-greeter.js`: greeter.js under node, the `greeter` check; `run.sh`: desk-greeter and desk-greeter-shell against fakes, the `desk-greeter` check; `hypr.sh`: the login screen's Hyprland config through `Hyprland --verify-config`, in the `hypr-config` check), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `power-panel/` (power.js under node, hand-written helper lines in `fixtures/`), `osd/` (osd/backlight.js under node, the `osd-brightness` check), `power-helper/` (desk-power against a private D-Bus daemon and a fake hyprctl), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `builtins.js` + `v4/`: calls to built-in methods Qt's JavaScript engine lacks, `allowlist`: accepted warnings with their causes) |
+| `../../../lib/desk-vm.nix` | `mkDeskVM` (a NixOS test: the desk modules with a host's `custom.desk` values, monitors as virtio-gpu heads, no NIC, stub secrets), the three VMs and the `desk-vm` launcher package (README, "desk-vm") |
+| `vm/` | desk-vm's guest and launcher side: `fakes.py` (every helper that would reach outside, as one program by name, plus `desk-vm-place`, `desk-vm-notify`, `desk-vm-fixtures`), `fixtures/` (`index`: the fixtures per panel; the network answers and notification samples), `driver.py` (the test script: boot, `--shot`, the command FIFO), `desk-vm.sh` (the launcher) |
 | `defaults/hypr/` | Read-only layer: `rescue.lua` (terminal, reload, exit, then the host's rescue binds from `host.lua`), `theme.lua`; the generated `host.lua` is installed beside them |
 | `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/users/matteo/gaming.nix`) |
 | `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, given to monitors by BrightFalls' `custom.desk.monitors` and matched by description (README, "Wallpaper") |

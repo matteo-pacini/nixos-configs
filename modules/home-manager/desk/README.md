@@ -41,6 +41,7 @@ work) is in [AGENTS.md](AGENTS.md).
   panel)
 - [Tailscale: status and mesh hosts](#tailscale-status-and-mesh-hosts) (the
   decisions behind the Tailscale panel)
+- [desk-vm](#desk-vm) (a desk host's desk in a headless VM, on fake data)
 - [Tests](#tests)
 
 ## The session
@@ -2485,6 +2486,99 @@ returned shapes are the comment at the top of the file.
   SSH alias is its `principal`; `sshd` is whether it has a `port`). With no
   file, every peer is another device and T is never offered.
 
+## desk-vm
+
+A desk host's desk (the Hyprland session and the Quickshell shell, with
+that host's monitors, panels and binds) in a headless x86_64 VM, on fake
+data. It shows that the session and the shell load and draw with a host's
+values, in the fixture states chosen; nothing it shows is real hardware.
+
+```bash
+nix run .#desk-vm -- --help
+nix run .#desk-vm -- --list [brightfalls|nightsprings-nixos]
+nix run .#desk-vm -- brightfalls --shot <dir> [<panel>=<fixture>...]
+nix run .#desk-vm -- nightsprings-nixos --layout docked [<panel>=<fixture>...]
+nix run .#desk-vm -- send <command...>
+```
+
+**VMs.** `brightfalls` (two heads, DP-1 and DP-2 at 2560x1440) and
+`nightsprings-nixos` in two layouts: `laptop` (the internal panel alone,
+3456x2160 at scale 2) and `docked` (the internal panel and both externals
+at 2560x1440; the internal panel is off, as on the host while an external
+is on, so its screenshot is black). NightSprings-NixOS is an aarch64 host;
+its VM is x86_64 with its desk values, so it runs this flake's Hyprland,
+not Aurora's.
+
+**How it is built** (`lib/desk-vm.nix`, `mkDeskVM`). A NixOS test whose
+one node imports only `modules/nixos/desk.nix`, `fonts.nix` and
+`modules/home-manager`, and is given the host's own `custom.desk` values,
+read from its evaluated `nixosConfigurations` entry: a change to a host's
+`desk.nix` reaches its VM. Dropped from those values: the DRM devices, the
+KVM hub and each monitor's description and refresh rate. Each monitor
+becomes a virtio-gpu head (`Virtual-1`, `Virtual-2`, ...), drawn by Mesa's
+llvmpipe. Nothing else of the host comes along: no hardware, services,
+agenix, secrets or host keys (each secret the desk names is a store file
+of invented content), and no NIC. The VMs are
+`legacyPackages.x86_64-linux.desk-vm.{brightfalls,nightsprings-nixos-laptop,nightsprings-nixos-docked}`;
+they are not in `checks` or CI (they need KVM). The `desk-vm-eval` check
+evaluates them (see [Tests](#tests)).
+
+**Fakes and fixtures** (`vm/`). Every helper the shell runs that would
+reach outside is replaced on the shell's PATH by `vm/fakes.py`, which
+replays the panel tests' fixtures (`tests/<panel>-panel/fixtures`) or its
+own (`vm/fixtures/`): `desk-weather`, `desk-mqtt` (office), `desk-fleet`,
+`desk-tokens`, `desk-power`, `desk-bt-agent`, `tailscale`, `nmcli` and
+`ip` (the default route), the speed tests (they fail: no network), and
+stubs for `comin-deploy`, `gh` and `ssh`. `vm/fixtures/index` lists the
+fixtures per panel, the first being the default; `--list` prints those of
+the panels each VM's host runs. A fixture is chosen at run time, with no
+rebuild: as `<panel>=<fixture>` on the command line (before boot), or
+with the `fixture` command while it runs. The choice is written to the
+run's shared directory; a running fake re-reads it twice a second.
+`calendar` and `limits` fixtures write the calendar export and the plan
+limit file in the guest; `notifications` fixtures send their
+notifications once. The docked VM starts with `power=05-limited` (on AC).
+
+**Running it.** Headless always: no display variables, QEMU with
+`-nographic -display none`, the whole VM under `nice -n 19`, 4 vCPUs and
+4 GiB. One VM at a time: the launcher refuses a second. Its state is in
+`/run/user/$UID/desk-vm.<id>` (the id defaults to the VM's name), removed
+at the end; QEMU, virtiofsd and the test driver run in one process group
+that the launcher ends on exit, Ctrl+C or SIGTERM. The VM is built when
+asked for, `--remote-build` sends that build to the remote builders.
+
+- `--shot <dir>`: boots (about 20 s to the shell, 35 s in all), waits
+  15 s, writes `<dir>/<vm>-<head>.png` for every head, prints the
+  monitors, failed units, the fakes' log and the shell's warnings, and
+  ends.
+- Without it, the VM runs until `quit`. Commands, by `desk-vm send
+  [--id <id>] <command...>` (which prints the answer and exits non-zero
+  on an error) or as lines written to `<run>/cmd`:
+  - `shoot [name]`: one PNG per head, `<out>/<name>-<head>.png` (`--out`,
+    default `~/.cache/desk-vm`);
+  - `ipc <args...>`: `qs ipc <args...>` in the guest, e.g. `ipc show`,
+    `ipc call weather toggle`;
+  - `fixture <panel> <name>`;
+  - `sync [checkout]`: copies the checkout's `user/quickshell` (default:
+    the checkout the launcher was started in) over the guest's
+    `~/.config/quickshell`, restarts the shell and prints its warnings and
+    errors, so a QML change is seen with no rebuild;
+  - `quit`.
+- `--interactive` opens a QEMU window on the user's desktop that takes the
+  keyboard and mouse. Only when the user asks for it themselves; agents
+  never pass it (desk `AGENTS.md`).
+
+**What it does not cover.** No wallpaper: hyprpaper (and every other
+hyprtoolkit client) segfaults on llvmpipe, so Hyprland's splash line shows
+at the bottom of each head. The network panel has no backend
+(`quickshell.network: no backend`: no NetworkManager in the guest; the
+`network` fixture feeds only `nmcli` and `ip`) and the Bluetooth panel no
+BlueZ. Nothing host-level outside the desk modules: no audio devices (the
+audio panel's "Set in Nix" rows are empty), sensors, GPU, backlight, lid,
+logind keys or KVM switch. The lock and login screens are not set up for
+it (no VM password). NightSprings-NixOS' VM runs this flake's Hyprland and
+Mesa, not Aurora's.
+
 ## Tests
 
 Flake checks, defined in `tests/default.nix`; one is built with `nix build
@@ -2497,6 +2591,10 @@ merging into `master`. `hypr-config` is run by hand before a change to the
 Hyprland config, not in CI: Hyprland's verify crashes (exit 139) on the full
 config on GitHub's runners, cause not known.
 
+- `nix build .#checks.x86_64-linux.desk-vm-eval`: evaluation only, every
+  [desk-vm](#desk-vm) VM: its drivers evaluate, its node has no QEMU
+  network option, VLAN or interface, and every secret it is given is a
+  store file. Builds nothing of the VMs.
 - `nix build .#checks.x86_64-linux.host-files`: BrightFalls' generated
   `host.lua` (as text), `host.json` (as JSON) and hyprpaper config (store
   paths written `@store@`) against `tests/host-files/brightfalls/`, and
