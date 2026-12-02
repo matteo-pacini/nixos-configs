@@ -217,8 +217,9 @@ are CI attribute paths (`.github/workflows/pr-build.yml`); keep them.
 The `custom.*` option modules have `enable` options, and every host enables
 what it uses in its own module: listing `custom` imports them all, gated. A feature can
 leave the bundle and become a name hosts list on their own (dropping its
-`enable` option); the bundle's order is then no longer that feature's order,
-which the gate decides on.
+`enable` option), or, for a Home Manager feature, a name users list (§11);
+the bundle's order is then no longer that feature's order, which the gate
+decides on.
 
 ## 8. How to add a feature
 
@@ -246,8 +247,8 @@ which the gate decides on.
    in that user's modules, not in `sharedModules`, so its `home.packages`
    merge in a different place than a bundle's.
 2. Add `"<name>"` to the `features` of each host that should have it, at the
-   position its module order needs; or, for a Home Manager feature every user
-   gets, to the homeManager `custom` bundle (`modules/custom.nix`).
+   position its module order needs; or, for a Home Manager feature, to the list
+   of each user that should have it (§11).
 3. Run the gate (§10) and the host's eval or build.
 
 A feature that writes into another feature's options (herdr writes
@@ -275,7 +276,7 @@ only evaluates where the target is also imported.
 
      flake.modules.nixos.<Host>-wiring = {
        nixpkgs.overlays = [ (import ../../overlays/<host>.nix) ];
-       home-manager.users.<user> = import ./users/<user>;
+       home-manager.users.<user> = import ./users/<user>;  # or a feature list, §11
        age.secrets."<host>/attic-netrc".file = ../../secrets/<host>/attic-netrc.age;
      };
    }
@@ -345,3 +346,72 @@ and for Home Manager files `…config.home-manager.users.<user>.home.file."<path
 (or `.source` for a store path, then diff the files). CI's closure diff
 (`dix`, on pull requests) shows package changes too. A commit gated on
 content says so, and why, in its message.
+
+## 11. Home Manager users: the features each one lists
+
+A Home Manager feature is enabled for a user by listing it for that user; a
+user who does not list it does not import it, so its options are not even
+declared there. Each user's list lives next to the user in the host's
+`<Host>-wiring` module (`hosts/<Host>/default.nix`, whose top-level function
+takes `lib` and `modulesFor`):
+
+```nix
+flake.modules.nixos.<Host>-wiring = {
+  home-manager.users.<user> = lib.mkMerge (
+    modulesFor "homeManager" [
+      "firefox"
+    ]
+    ++ [ (import ./users/<user>) ]
+  );
+};
+```
+
+A user who lists nothing keeps `home-manager.users.<user> = import
+./users/<user>;`. Every user has a list of their own, also where a host has
+several users (CauldronLake).
+
+**Why `lib.mkMerge`.** Each element becomes its own definition of
+`home-manager.users.<user>`, and Home Manager wraps every definition once, so
+the features sit at the same depth as the user's own module and as the
+members of the homeManager `custom` bundle (a `sharedModules` entry whose
+`imports` are its members). Writing `home-manager.users.<user>.imports =
+modulesFor … ++ [ ./users/<user> ]` puts the features and the user's module
+one level deeper, which reorders list merges (§3): it changed the toplevel of
+every host it was tried on. The user's module stays `(import ./users/<user>)`,
+a value, not a path, for the same reason.
+
+**Order.** A user's features merge after everything in `sharedModules` (the
+`custom` bundle, nvf's module, mac-app-util's, `sleepmode`, `desk-wallpaper`)
+and before the user's own module. List them in the order they have in the
+`custom` bundle (`modules/custom.nix`), so features keep their order relative
+to each other. A feature whose contributions to a list or a `lines` option
+(`home.packages`, `programs.zsh.initContent`, …) sat before a bundle member's
+or a Home Manager module's now merges after them: the drvPath changes and the
+change is gated on content, with the affected files diffed by hand (§10).
+
+**Bundles of features.** Features several users share can be registered
+under one name and listed like a feature:
+
+```nix
+flake.modules.homeManager.<bundle> = lib.mkMerge (modulesFor "homeManager" [ … ]);
+```
+
+`lib.mkMerge`, not `imports`, so the members splice in flat (§3) at the
+position a direct listing would give them. A feature reached twice, directly
+and through a bundle, is included once (§4).
+
+**Is feature X present.** From another Home Manager module, test something
+the feature declares or always sets, under `config` (a module whose top-level
+shape depends on `options` recurses infinitely):
+
+- an option it declares: `options ? dracula`,
+  `options.programs.firefox ? customization`, `options.custom ? <name>`;
+- a value it always sets: firefox sets `programs.firefox.enable = true` and
+  nothing else does, so `dracula.firefox` tests
+  `config.programs.firefox.enable`.
+
+A module imported for every user that writes into a feature's options must
+guard the write the same way, e.g.
+`config = lib.optionalAttrs (options ? dracula) { dracula.bat.enable = true; };`.
+From the system, read the user's configuration:
+`config.home-manager.users.<user>.programs.firefox.enable`.

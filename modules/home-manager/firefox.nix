@@ -18,8 +18,6 @@
     in
     {
       options.programs.firefox.customization = {
-        enable = mkEnableOption "Firefox customization";
-
         gnomeTheme = {
           enable = mkEnableOption "GNOME theme integration for Firefox";
         };
@@ -60,7 +58,7 @@
         };
       };
 
-      config = mkIf cfg.enable (mkMerge [
+      config = mkMerge [
         {
           programs.firefox = {
             enable = true;
@@ -239,6 +237,6 @@
             ])
           ];
         })
-      ]);
+      ];
     };
 }

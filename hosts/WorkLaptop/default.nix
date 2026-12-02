@@ -1,3 +1,4 @@
+{ lib, modulesFor, ... }:
 {
   hosts.WorkLaptop = {
     system = "aarch64-darwin";
@@ -85,7 +86,9 @@
   flake.modules.darwin.WorkLaptop-wiring = {
     nixpkgs.overlays = [ (import ../../overlays/worklaptop.nix) ];
     home-manager.backupFileExtension = "backup";
-    home-manager.users."matteo.pacini" = import ./users/matteo.pacini;
+    home-manager.users."matteo.pacini" = lib.mkMerge (
+      modulesFor "homeManager" [ "firefox" ] ++ [ (import ./users/matteo.pacini) ]
+    );
     age.secrets."worklaptop/attic-netrc".file = ../../secrets/worklaptop/attic-netrc.age;
   };
 }

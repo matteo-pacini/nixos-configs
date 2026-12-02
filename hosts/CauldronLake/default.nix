@@ -1,3 +1,4 @@
+{ lib, modulesFor, ... }:
 {
   hosts.CauldronLake = {
     system = "x86_64-linux";
@@ -61,7 +62,9 @@
   # The host's overlay and Home Manager users.
   flake.modules.nixos.CauldronLake-wiring = {
     nixpkgs.overlays = [ (import ../../overlays/cauldronlake.nix) ];
-    home-manager.users.debora = import ./users/debora;
+    home-manager.users.debora = lib.mkMerge (
+      modulesFor "homeManager" [ "firefox" ] ++ [ (import ./users/debora) ]
+    );
     home-manager.users.matteo = import ./users/matteo;
   };
 }

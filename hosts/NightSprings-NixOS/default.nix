@@ -1,6 +1,11 @@
 # Built on Aurora's own nixpkgs, not this flake's: Aurora's binary cache
 # holds the kernel, Mesa and the other packages its overlay replaces.
-{ inputs, lib, ... }:
+{
+  inputs,
+  lib,
+  modulesFor,
+  ...
+}:
 {
   hosts.NightSprings-NixOS = {
     system = "aarch64-linux";
@@ -166,7 +171,9 @@
   # The host's Home Manager user and secrets.
   flake.modules.nixos.NightSprings-NixOS-wiring = {
     home-manager.backupFileExtension = "backup";
-    home-manager.users.matteo = import ./users/matteo;
+    home-manager.users.matteo = lib.mkMerge (
+      modulesFor "homeManager" [ "firefox" ] ++ [ (import ./users/matteo) ]
+    );
     age.secrets."nightsprings-nixos/attic-netrc".file =
       ../../secrets/nightsprings-nixos/attic-netrc.age;
   };

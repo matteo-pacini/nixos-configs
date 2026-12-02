@@ -1,3 +1,4 @@
+{ lib, modulesFor, ... }:
 {
   hosts.NightSprings = {
     system = "aarch64-darwin";
@@ -76,7 +77,9 @@
   flake.modules.darwin.NightSprings-wiring = {
     nixpkgs.overlays = [ (import ../../overlays/nightsprings.nix) ];
     home-manager.backupFileExtension = "backup";
-    home-manager.users.matteo = import ./users/matteo;
+    home-manager.users.matteo = lib.mkMerge (
+      modulesFor "homeManager" [ "firefox" ] ++ [ (import ./users/matteo) ]
+    );
     age.secrets."nightsprings/attic-netrc".file = ../../secrets/nightsprings/attic-netrc.age;
   };
 }

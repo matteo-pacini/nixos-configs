@@ -1,8 +1,6 @@
 { ... }:
 {
   programs.firefox.customization = {
-    enable = true;
-
     gnomeTheme.enable = false;
 
     history.enable = true;
