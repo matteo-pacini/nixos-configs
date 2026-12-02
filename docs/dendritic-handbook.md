@@ -83,7 +83,7 @@ or `inputs` instead of the `inputs` specialArg. Its own function arguments
 
 `flake.modules` has three classes: `nixos`, `darwin` and `homeManager`. A
 name is a feature (`fonts`, `agenix`, `home-manager`), a host's own module
-(`BrightFalls`, `BrightFalls-wiring`) or a bundle (`custom`). One file can
+(`BrightFalls`, `BrightFalls-wiring`) or a bundle (`matteo-dev`). One file can
 register several classes for one feature, and several files may register the
 same name; the definitions are merged. To list what is registered:
 
@@ -110,8 +110,8 @@ exactly where a module written there by hand would. To keep that:
   becomes its own definition, at the same depth (see `modules/agenix.nix`,
   `modules/home-manager.nix`);
 - a bundle that should import other names at their usual depth uses
-  `imports = modulesFor "<class>" [ … ]` (`modules/custom.nix`, and
-  `desk-audio` inside `modules/nixos/desk.nix`).
+  `imports = modulesFor "<class>" [ … ]` (`desk-audio` inside
+  `modules/nixos/desk.nix`).
 
 The same name may also be registered by several files: `desk` is
 `modules/nixos/desk.nix` (nixos) and `modules/home-manager/desk/` (homeManager).
@@ -215,7 +215,6 @@ the host's files rather than in a shared feature because the desk's
 | `hosts/<Host>/default.nix` | `hosts.<Host>`, `flake.modules.<class>.<Host>` (the host's own module, which imports the rest of `hosts/<Host>/`), `<Host>-wiring`, and host-only features (`BrightFalls-disko`, `aurora`, `installer`) |
 | `modules/nixos/*.nix`, `modules/darwin/*.nix` | one feature each, `flake.modules.nixos.<file>` / `flake.modules.darwin.<file>` |
 | `modules/home-manager/*.nix` and its directories | `flake.modules.homeManager.<name>`; `bundles.nix` registers the per-user bundles (§11) |
-| `modules/custom.nix` | the homeManager `custom` bundle: the `custom.*` option modules that keep an `enable` option (`ssh`), in every Home Manager user's `sharedModules` |
 | `modules/overlays.nix`, `modules/agenix.nix` | `overlays` and `agenix` for nixos and darwin |
 | `modules/nix-core.nix` | `nix-core` for nixos and darwin: Nix settings, garbage collection, the attic cache and the remote builders (`custom.nix-core.*`) |
 | `modules/fonts.nix` | `fonts` for nixos and darwin: Fira Code and `custom.fonts.extraPackages` |
@@ -224,19 +223,15 @@ the host's files rather than in a shared feature because the desk's
 | `modules/openrouter.nix` | `openrouter` for nixos and darwin: the shared `openrouter.env` secret, owned by `custom.host.user` |
 | `modules/ssh-mesh.nix` | `ssh-mesh` for nixos, darwin and homeManager: the SSH mesh (`lib/ssh-mesh.nix`, `docs/ssh-mesh-handbook.md`) as the host `custom.host.name`. The system halves add the homeManager half to `home-manager.users.<custom.host.user>` only |
 | `modules/nixos/desk.nix`, `modules/home-manager/desk/` | `desk` for nixos and homeManager: the Hyprland session and its Quickshell shell (`modules/home-manager/desk/README.md`), with `desk-audio` and the CalDAV and weather secrets. The nixos half adds the homeManager half to `home-manager.users.<custom.host.user>` only, and writes its `locked.json` files there |
-| `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module and the homeManager `custom` bundle in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
+| `modules/home-manager.nix` | `home-manager`, `home-manager-aurora` (nixos) and `home-manager` (darwin): Home Manager inside the system, with `nvf`'s module in `sharedModules` (on the Macs also mac-app-util's, `sleepmode` and `desk-wallpaper`) |
 | `modules/darwin/mac-app-util.nix`, `modules/darwin/homebrew.nix` | the two Mac-only features; `homebrew` sets `nix-homebrew.user` to `custom.host.user` |
 | `modules/outputs.nix` | `flake.checks`, `flake.apps`, `flake.formatter` |
 
 `flake.*` is freeform: any top-level module can add an output. Check names
 are CI attribute paths (`.github/workflows/pr-build.yml`); keep them.
 
-NixOS and nix-darwin features have no `enable` option: a host that lists
-one has it. The `custom.*` option modules left in the homeManager `custom`
-bundle have `enable` options; every user imports them and enables what they
-use. Such a module can leave the bundle and become a name users list (§11),
-dropping its `enable` option; the bundle's order is then no longer that
-feature's order, which the gate decides on (§5).
+Features have no `enable` option: a host that lists one has it, and so
+does a Home Manager user that lists one (§11).
 
 ## 8. How to add a feature
 
@@ -395,17 +390,15 @@ several users (CauldronLake).
 
 **Why `lib.mkMerge`.** Each element becomes its own definition of
 `home-manager.users.<user>`, and Home Manager wraps every definition once, so
-the features sit at the same depth as the user's own module and as the
-members of the homeManager `custom` bundle (a `sharedModules` entry whose
-`imports` are its members). Writing `home-manager.users.<user>.imports =
+the features sit at the same depth as the user's own module. Writing
+`home-manager.users.<user>.imports =
 modulesFor … ++ [ ./users/<user> ]` puts the features and the user's module
 one level deeper, which reorders list merges (§3): it changed the toplevel of
 every host it was tried on. The user's module stays `(import ./users/<user>)`,
 a value, not a path, for the same reason.
 
-**Order.** A user's features merge after everything in `sharedModules` (the
-`custom` bundle, nvf's module, mac-app-util's, `sleepmode`, `desk-wallpaper`)
-and before the user's own module, so their contributions to a list or a
+**Order.** A user's features merge after everything in `sharedModules` (nvf's
+module, mac-app-util's, `sleepmode`, `desk-wallpaper`) and before the user's own module, so their contributions to a list or a
 `lines` option (`home.packages`, `programs.zsh.initContent`, …) follow those
 of Home Manager's own modules: dracula's `EZA_COLORS` export follows Home
 Manager's prompt and hook lines in `.zshrc`. Among themselves they keep the
@@ -420,7 +413,7 @@ like a feature:
 
 | Bundle | Users | Holds |
 |---|---|---|
-| `matteo-cli` | matteo on CauldronLake | zsh, starship, release-check |
+| `matteo-cli` | matteo on CauldronLake | ssh, zsh, starship, release-check |
 | `matteo-dev` | matteo on Nexus | `matteo-cli`'s, dracula, git, atuin, shell-tools, nvf, claude-code, codex, opencode, herdr; dracula's eza, fzf and bat themes, git commit signing |
 | `matteo-desktop` | matteo on BrightFalls, NightSprings, NightSprings-NixOS; matteo.pacini on WorkLaptop | `matteo-dev`'s, firefox, nushell, mpv, ghostty, hex; nvimdiff as git's diff and merge tool, zsh's suggestion aliases, jellyfin-mpv-shim |
 | `matteo-darwin` | the two Mac users, beside `matteo-desktop` | settings only: the Darwin aliases of zsh and nushell, dracula's Xcode theme |
@@ -435,7 +428,7 @@ A bundle is
 `flake.modules.homeManager.<bundle> = lib.mkMerge (modulesFor "homeManager" [ … ] ++ [ settings ]);`:
 `lib.mkMerge`, not `imports`, so the members splice in flat (§3) at the
 position a direct listing would give them. `bundles.nix` splices features in
-one fixed order (its `order` list, the old `custom` bundle's), so a user's
+one fixed order (its `order` list), so a user's
 features keep their relative order whichever bundle brings them; a new
 feature must be added there. A feature or a keyed settings module reached
 twice, directly and through a bundle, is included once (§4).

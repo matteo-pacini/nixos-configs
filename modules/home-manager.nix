@@ -1,5 +1,4 @@
-# Home Manager inside the system configuration (HM modules read osConfig),
-# with the homeManager `custom` bundle (modules/custom.nix) in every user.
+# Home Manager inside the system configuration (HM modules read osConfig).
 # Hosts set home-manager.users themselves.
 #
 # Upstream modules are separate definitions (mkMerge), not `imports` entries,
@@ -18,7 +17,7 @@ let
     home-manager.extraSpecialArgs = { inherit inputs; };
     home-manager.sharedModules = sharedModules;
   };
-  nixos = wiring ([ inputs.nvf.homeModules.default ] ++ modulesFor "homeManager" [ "custom" ]);
+  nixos = wiring [ inputs.nvf.homeModules.default ];
 in
 {
   flake.modules.nixos.home-manager = lib.mkMerge [
@@ -38,7 +37,6 @@ in
         inputs.nvf.homeModules.default
       ]
       ++ modulesFor "homeManager" [
-        "custom"
         "sleepmode"
         "desk-wallpaper"
       ]

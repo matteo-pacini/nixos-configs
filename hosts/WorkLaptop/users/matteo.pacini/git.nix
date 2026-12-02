@@ -35,7 +35,6 @@
   };
 
   custom.ssh = {
-    enable = true;
     extraConfig = ''
       AddKeysToAgent yes
       IdentitiesOnly yes

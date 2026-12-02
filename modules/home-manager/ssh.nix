@@ -10,7 +10,6 @@
     in
     {
       options.custom.ssh = {
-        enable = lib.mkEnableOption "SSH configuration";
         addKeysToAgent = lib.mkOption {
           type = lib.types.str;
           default = "no";
@@ -42,56 +41,54 @@
         };
       };
 
-      config = lib.mkIf cfg.enable (
-        lib.mkMerge [
-          {
-            programs.ssh = {
-              enable = true;
-              enableDefaultConfig = false;
-              settings."*" = {
-                ForwardAgent = false;
-                AddKeysToAgent = cfg.addKeysToAgent;
-                Compression = true;
-                ServerAliveInterval = 0;
-                ServerAliveCountMax = 3;
-                HashKnownHosts = false;
-                UserKnownHostsFile = "~/.ssh/known_hosts";
-                ControlMaster = "no";
-                ControlPath = "~/.ssh/master-%r@%n:%p";
-                ControlPersist = "no";
-                IdentitiesOnly = cfg.identitiesOnly;
-              };
+      config = lib.mkMerge [
+        {
+          programs.ssh = {
+            enable = true;
+            enableDefaultConfig = false;
+            settings."*" = {
+              ForwardAgent = false;
+              AddKeysToAgent = cfg.addKeysToAgent;
+              Compression = true;
+              ServerAliveInterval = 0;
+              ServerAliveCountMax = 3;
+              HashKnownHosts = false;
+              UserKnownHostsFile = "~/.ssh/known_hosts";
+              ControlMaster = "no";
+              ControlPath = "~/.ssh/master-%r@%n:%p";
+              ControlPersist = "no";
+              IdentitiesOnly = cfg.identitiesOnly;
             };
-          }
-          (lib.mkIf (cfg.extraConfig != "") {
-            programs.ssh.extraConfig = cfg.extraConfig;
-          })
-          (lib.mkIf cfg.brightfalls.initrd {
-            programs.ssh.settings."brightfalls-stage1" = {
-              HostName = "brightfalls.home.internal";
-              User = "root";
-              IdentityFile = "~/.ssh/brightfalls";
-              Port = "2222";
-            };
-            programs.ssh.settings."brightfalls-ts-stage1" = {
-              HostName = "brightfalls.home.internal";
-              User = "root";
-              IdentityFile = "~/.ssh/brightfalls";
-              Port = "2222";
-              ProxyJump = "nexus";
-            };
-          })
-          (lib.mkIf cfg.github.enable {
-            programs.ssh.settings."github.com" = {
-              HostName = "github.com";
-              User = "git";
-              IdentityFile = cfg.github.identityFile;
-            };
-          })
-          (lib.mkIf (cfg.extraSettings != { }) {
-            programs.ssh.settings = cfg.extraSettings;
-          })
-        ]
-      );
+          };
+        }
+        (lib.mkIf (cfg.extraConfig != "") {
+          programs.ssh.extraConfig = cfg.extraConfig;
+        })
+        (lib.mkIf cfg.brightfalls.initrd {
+          programs.ssh.settings."brightfalls-stage1" = {
+            HostName = "brightfalls.home.internal";
+            User = "root";
+            IdentityFile = "~/.ssh/brightfalls";
+            Port = "2222";
+          };
+          programs.ssh.settings."brightfalls-ts-stage1" = {
+            HostName = "brightfalls.home.internal";
+            User = "root";
+            IdentityFile = "~/.ssh/brightfalls";
+            Port = "2222";
+            ProxyJump = "nexus";
+          };
+        })
+        (lib.mkIf cfg.github.enable {
+          programs.ssh.settings."github.com" = {
+            HostName = "github.com";
+            User = "git";
+            IdentityFile = cfg.github.identityFile;
+          };
+        })
+        (lib.mkIf (cfg.extraSettings != { }) {
+          programs.ssh.settings = cfg.extraSettings;
+        })
+      ];
     };
 }

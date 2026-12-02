@@ -9,6 +9,7 @@ let
   # (home.packages, programs.zsh.initContent, …) merge as they would from a
   # user's own list.
   order = [
+    "ssh"
     "firefox"
     "dracula"
     "git"
@@ -36,6 +37,7 @@ let
     modulesFor "homeManager" (lib.filter (n: lib.elem n names) order);
 
   cli = [
+    "ssh"
     "zsh"
     "starship"
     "release-check"

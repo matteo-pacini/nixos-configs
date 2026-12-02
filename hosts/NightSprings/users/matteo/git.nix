@@ -7,7 +7,6 @@
   };
 
   custom.ssh = {
-    enable = true;
     addKeysToAgent = "yes";
     brightfalls.initrd = true;
     github.enable = true;
