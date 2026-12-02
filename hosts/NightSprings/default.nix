@@ -30,8 +30,6 @@
     enable = true;
     confirm = true;
   };
-  # networking.hostName is unset here; comin needs the darwinConfigurations name.
-  services.comin.hostname = "NightSprings";
 
   ids.gids.nixbld = 30000;
 

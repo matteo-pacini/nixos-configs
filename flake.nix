@@ -85,6 +85,20 @@
         inputs.nur.overlays.default
         (import ./overlays/shared.nix { inherit inputs; })
       ];
+      # custom.host (lib/host.nix) for a configuration and every one of its
+      # Home Manager users.
+      hostIdentity =
+        name: user: system:
+        let
+          identity = {
+            imports = [ ./lib/host.nix ];
+            custom.host = { inherit name user system; };
+          };
+        in
+        {
+          imports = [ identity ];
+          home-manager.sharedModules = [ identity ];
+        };
     in
     {
       nixosModules.default = {
@@ -150,6 +164,7 @@
           }
           self.nixosModules.default
           ./hosts/BrightFalls
+          (hostIdentity "BrightFalls" "matteo" "x86_64-linux")
           inputs.home-manager.nixosModules.home-manager
           {
             home-manager.backupFileExtension = "backup";
@@ -213,6 +228,7 @@
           }
           self.nixosModules.default
           ./hosts/Nexus
+          (hostIdentity "Nexus" "matteo" "x86_64-linux")
           inputs.home-manager.nixosModules.home-manager
           {
             home-manager.useGlobalPkgs = true;
@@ -297,6 +313,7 @@
           }
           self.nixosModules.default
           ./hosts/CauldronLake
+          (hostIdentity "CauldronLake" "matteo" "x86_64-linux")
           inputs.agenix.nixosModules.default
           {
             age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
@@ -339,6 +356,7 @@
           }
           self.nixosModules.default
           ./hosts/NightSprings-NixOS
+          (hostIdentity "NightSprings-NixOS" "matteo" "aarch64-linux")
           inputs.home-manager-aurora.nixosModules.home-manager
           {
             home-manager.backupFileExtension = "backup";
@@ -410,6 +428,7 @@
           }
           self.darwinModules.default
           ./hosts/NightSprings
+          (hostIdentity "NightSprings" "matteo" "aarch64-darwin")
           inputs.mac-app-util.darwinModules.default
           inputs.home-manager.darwinModules.home-manager
           {
@@ -463,6 +482,7 @@
           }
           self.darwinModules.default
           ./hosts/WorkLaptop
+          (hostIdentity "WorkLaptop" "matteo.pacini" "aarch64-darwin")
           inputs.agenix.darwinModules.default
           {
             age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
