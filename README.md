@@ -72,7 +72,7 @@ nix fmt
 <summary><strong>Software</strong></summary>
 
 - Hyprland (UWSM) with a Quickshell desktop shell, greetd login
-- Linux 7.1
+- Linux 7.3
 - Per-host **znver4** overlay tuning the system for Zen 4
 - **Full-disk encryption** (LUKS2 + LVM, remote unlock over SSH)
 - KVM/QEMU virtualization, **LACT** for GPU control
@@ -121,7 +121,7 @@ sudo nixos-install --flake github:matteo-pacini/nixos-configs#BrightFalls
 
 ### CauldronLake — Razer Blade
 
-Travel gaming laptop running NixOS. Intel CPU + NVIDIA GPU (Optimus, PRIME render offload), GNOME on Linux 7.1, Steam with Proton.
+Travel gaming laptop running NixOS. Intel CPU + NVIDIA GPU (Optimus, PRIME render offload), GNOME on Linux 7.3, Steam with Proton.
 
 ### Nexus — Home Server
 
@@ -168,7 +168,7 @@ See the [Diskpool Handbook](docs/nexus/diskpool-handbook.md) for the full storag
 <summary><strong>Software</strong></summary>
 
 - Headless (no desktop)
-- Linux 7.1, legacy BIOS boot
+- Linux 7.3, legacy BIOS boot
 - smartd monitoring + dual-UPS [`apcupsd-multi`](modules/nixos/apcupsd-multi.nix)
 - Secrets managed with [agenix](https://github.com/ryantm/agenix)
 
@@ -228,7 +228,7 @@ The image lands in `result/iso/`. Config: `hosts/InstallerISO/default.nix`.
 Scoped to this flake but written with options should you want to crib them:
 
 - **`custom.nix-core`** *(NixOS, Darwin)* — Trusted users, experimental features, extra platforms.
-- **`custom.kernel`** *(NixOS)* — Linux 7.1.
+- **`custom.kernel`** *(NixOS)* — Linux 7.3.
 - **`custom.locale`** *(NixOS)* — Locale, timezone, console keymap and font.
 - **`custom.bluetooth`**, **`custom.fonts`** *(NixOS / Darwin)* — Simple bundles.
 - **`custom.system-defaults`** *(Darwin)* — Dock, Finder, Touch ID for `sudo`, dark mode.
