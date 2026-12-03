@@ -62,7 +62,7 @@ nix run nix-darwin -- switch --flake .#<Host>
 ## Architecture
 
 - **Custom modules** use the `custom.X = { enable = true; }` convention: `mkEnableOption` + `mkIf` + `mkMerge`.
-- **Per-host CPU overlays** in `overlays/<host>.nix` (e.g. `znver4`, `apple-m4`). Shared overlays live in `overlays/shared.nix`.
+- **Per-host overlays** in `overlays/<host>.nix`, only for hosts that have one: CPU-tuned packages through `lib/optimise-for.nix` (e.g. `znver4`, `apple-m4`) and packages only that host uses. Shared overlays live in `overlays/shared.nix`.
 - **Darwin hosts** get extra modules NixOS hosts do not: `mac-app-util`, `custom.xcode` (Xcode from attic-cached `.xip` archives), and `nix-homebrew`.
 - **`mkHost`** (`lib/mk-host.nix`) builds every configuration but InstallerISO from `hosts/<Host>`: it sets `custom.host` (`lib/host.nix`), the overlays (`overlays/shared.nix` plus `overlays/<host>.nix`), the shared module sets (`modules/nixos`, `modules/darwin`, `modules/home-manager`, each a `default.nix` import list), agenix and Home Manager. A host's secrets are in `hosts/<Host>/secrets.nix`. Module order is part of each host's result (list options merge in import order); `mkHost` parameters keep each host's order.
 - **Kernel:** `modules/nixos/kernel.nix` (`custom.kernel`) sets `linuxPackages_7_3` on the x86_64 hosts.
@@ -113,7 +113,7 @@ The short version:
 | Shared Darwin modules | `modules/darwin/` |
 | Shared Home Manager modules | `modules/home-manager/` |
 | Xcode installs (`custom.xcode`, `xcode-fetch`) | `docs/xcode-handbook.md` |
-| Per-host CPU overlays | `overlays/<host>.nix` |
+| Per-host overlays, CPU flags helper | `overlays/<host>.nix`, `lib/optimise-for.nix` |
 | Custom packages | `packages/` |
 | Weekly update scripts (lock, Caddy hash, package updaters, report) | `.github/scripts/update/` |
 | Agenix secret definitions | `secrets/secrets.nix` |
