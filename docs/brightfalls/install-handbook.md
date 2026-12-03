@@ -18,7 +18,7 @@ Everything the install restores sits in one folder on Nexus:
 | Path under `nexus:/diskpool/matteo/brightfalls-2026-12/` | What |
 |---|---|
 | `Repositories/` | `~/Repositories` |
-| `bf-rootstate.tar.age` | root-only system state and the SSH keys, age-encrypted |
+| `bf-seed.tar.age` | the seed file: the new SSH keys and the root-only state carried over, age-encrypted |
 | `bf-luks-header.img` | the new LUKS header, taken after format |
 
 ## 1. Before the wipe (old system)
@@ -35,7 +35,7 @@ comin-deploy mode            # must print: manual
 nix eval --raw -f lib/ssh-mesh.nix hosts.BrightFalls.hostKey | ssh-keygen -lf -
 
 # The new host and initrd keys, staged root-only in /root/newkeys
-# (restored to /persist at install), must give the same host fingerprint:
+# (carried to /persist in the seed file, step 3), must give the same host fingerprint:
 sudo ssh-keygen -lf /root/newkeys/etc/ssh/ssh_host_ed25519_key.pub
 sudo ssh-keygen -lf /root/newkeys/etc/secrets/initrd/ssh_host_ed25519_key.pub   # note it: first remote unlock
 
@@ -72,35 +72,56 @@ rsync -aHn --checksum --itemize-changes ~/Repositories/ $D/Repositories/
 Nothing else in `/home` or on `/games` is kept: the new home starts
 empty, and the Steam games are re-downloaded.
 
-## 3. Root-state tarball
+## 3. Seed file
 
-The system state impermanence keeps, the old and the new SSH keys
-(`/root` holds `/root/newkeys`), and the old `/etc/shadow` and friends
-for a rollback to the old layout. One `age` passphrase; it is typed again
-on the ISO.
+What the new system starts with on `/persist`: the new host and initrd
+keys, the systemd-creds host key (libvirt's secrets key is sealed to it
+and the TPM; impermanence leaves a dangling link if it is missing), and
+the state of Tailscale, Mullvad, Bluetooth and LACT, so the node, the
+device, the pairings and the fan curve stay as they are. `persist/`
+extracts into `/mnt/persist`; `old/` holds the current host key, for the
+rollback only. Everything else starts fresh: machine-id, `/var/lib/nixos`,
+the users (declared), NetworkManager, libvirt, comin, the journal, `/root`.
+One `age` passphrase; it is typed again on the ISO.
+
+Make it right before the wipe: Tailscale renews its node key and Mullvad
+rotates its WireGuard key while they run, and an older seed carries the
+stale key. The rehearsal (step 4) uses it too; if the old system runs
+again after the rehearsal, make it again before booting the ISO for the
+wipe.
 
 ```bash
 sudo -v
-sudo tar --xattrs --acls --numeric-owner --exclude=/var/lib/systemd/coredump -cpf - \
-  /etc/machine-id /etc/ssh/ssh_host_* /etc/secrets/initrd \
-  /etc/NetworkManager/system-connections /etc/mullvad-vpn /etc/lact \
-  /etc/credstore /etc/credstore.encrypted \
-  /etc/shadow /etc/passwd /etc/group /etc/subuid /etc/subgid \
-  /var/lib/nixos /var/lib/systemd /var/lib/bluetooth /var/lib/tailscale /var/lib/NetworkManager \
-  /var/lib/cups /var/lib/libvirt /var/lib/fwupd /var/lib/comin /var/lib/comin-deploy \
-  /var/lib/colord /var/lib/upower /var/lib/private /var/lib/AccountsService /var/cache/mullvad-vpn \
-  /root /var/log/journal \
-| nix shell nixpkgs#age -c age -p -o ~/bf-rootstate.tar.age
-nix shell nixpkgs#age -c age -d ~/bf-rootstate.tar.age | tar -tvf - \
-  | grep -E 'root/newkeys/.*_key$|etc/ssh/ssh_host_ed25519_key$|var/lib/nixos/uid-map|etc/machine-id'
-scp ~/bf-rootstate.tar.age nexus:/diskpool/matteo/brightfalls-2026-12/
+R=$(sudo mktemp -d /root/seed.XXXXXX)      # root-only staging
+N=/root/newkeys
+sudo install -d -m 755 $R/persist/etc/ssh $R/persist/var/lib/systemd $R/old/etc/ssh
+sudo install -d -m 700 $R/persist/etc/secrets $R/persist/etc/secrets/initrd
+sudo cp -a $N/etc/ssh/ssh_host_{ed25519,rsa}_key{,.pub} $R/persist/etc/ssh/
+sudo cp -a $N/etc/secrets/initrd/ssh_host_ed25519_key{,.pub} $R/persist/etc/secrets/initrd/
+sudo cp -a /var/lib/systemd/credential.secret $R/persist/var/lib/systemd/
+sudo cp -a /etc/ssh/ssh_host_ed25519_key{,.pub} $R/old/etc/ssh/
+
+# Stopped so their state is not written mid-copy
+sudo systemctl stop tailscaled.service mullvad-daemon.service
+sudo cp -a /var/lib/tailscale /var/lib/bluetooth $R/persist/var/lib/
+sudo cp -a /etc/mullvad-vpn /etc/lact $R/persist/etc/
+sudo systemctl start tailscaled.service mullvad-daemon.service
+
+sudo tar --numeric-owner -C $R -cpf - persist old \
+| nix shell nixpkgs#age -c age -p -o ~/bf-seed.tar.age
+nix shell nixpkgs#age -c age -d ~/bf-seed.tar.age | tar -tvf -
+# All 0/0. persist/etc/ssh/ssh_host_{ed25519,rsa}_key (600) and .pub (644),
+# persist/etc/secrets/initrd/ssh_host_ed25519_key{,.pub},
+# persist/var/lib/systemd/credential.secret, persist/var/lib/tailscale/…,
+# persist/var/lib/bluetooth/…, persist/etc/mullvad-vpn/…, persist/etc/lact/…,
+# old/etc/ssh/ssh_host_ed25519_key{,.pub}
+scp ~/bf-seed.tar.age nexus:/diskpool/matteo/brightfalls-2026-12/
+sudo find $R -type f -exec shred -u {} +; sudo rm -rf $R
 ```
 
-tar reports paths that do not exist and archives the rest. Members are
-stored without the leading `/`.
-
-After the wipe the tarball holds the only copy of the new host key, so
-keep a second copy off Nexus too (another machine, or offline storage).
+After the wipe the seed file holds the only copy of the new host key, so
+keep a second copy off Nexus too; where is your choice (another machine,
+or offline storage).
 The ISO fetches everything from Nexus with matteo's password: Nexus
 allows it for matteo from 192.168.10.0/24
 (`hosts/Nexus/services/openssh.nix`).
@@ -122,9 +143,9 @@ fully (no hibernation image pending), unplug the eGPU, boot the ISO stick:
 
 ```bash
 nmcli -t dev status; getent hosts nexus.home.internal   # else use 192.168.10.14
-scp nexus:/diskpool/matteo/brightfalls-2026-12/bf-rootstate.tar.age /tmp/   # the ISO's /tmp is RAM
+scp nexus:/diskpool/matteo/brightfalls-2026-12/bf-seed.tar.age /tmp/   # the ISO's /tmp is RAM
 ssh nexus 'ls /diskpool/matteo/brightfalls-2026-12'   # matteo's Nexus password; needs a 192.168.10.x address
-nix shell nixpkgs#age -c age -d /tmp/bf-rootstate.tar.age | tar -tf - | head
+nix shell nixpkgs#age -c age -d /tmp/bf-seed.tar.age | tar -tf -
 git clone https://github.com/matteo-pacini/nixos-configs /tmp/cfg
 cd /tmp/cfg && git checkout <commit to install>
 nix build --dry-run .#nixosConfigurations.BrightFalls.config.system.build.toplevel 2>&1 \
@@ -149,7 +170,7 @@ key's (step 1).
 
 ## 6. Wipe and install (booted from the ISO stick)
 
-Continue from the rehearsal: network up, the tarball in `/tmp`, `/tmp/cfg`
+Continue from the rehearsal: network up, the seed file in `/tmp`, `/tmp/cfg`
 on the `deploy` commit.
 
 ```bash
@@ -183,39 +204,23 @@ sudo shred -u /tmp/luks.password
 If the luksDump values differ, fix `disko.nix` and run disko again;
 nothing is lost yet.
 
-Seed `/mnt/persist` from the tarball. Extract to a root-only staging
-directory, then copy only what impermanence binds: the loop's list is
-`environment.persistence."/persist".directories` minus the coredump
-directory. The new keys go where `services.openssh.hostKeys`,
-`age.identityPaths` and `boot.initrd.network.ssh.hostKeys` read them.
+Seed `/mnt/persist`: extract the seed file's `persist/` into it (`old/`
+is not extracted). As root with `-p --numeric-owner`, tar keeps the modes
+and the 0/0 owners. The keys land where `services.openssh.hostKeys`,
+`age.identityPaths` and `boot.initrd.network.ssh.hostKeys` read them, the
+rest where impermanence binds it.
 
 ```bash
-P=/mnt/persist; S=$P/.restore; K=$S/root/newkeys
-sudo install -d -m 700 $S
-nix shell nixpkgs#age -c age -d /tmp/bf-rootstate.tar.age \
-  | sudo tar -xpf - --xattrs --acls --numeric-owner -C $S
+P=/mnt/persist; I=$P/etc/secrets/initrd/ssh_host_ed25519_key
+nix shell nixpkgs#age -c age -d /tmp/bf-seed.tar.age \
+  | sudo tar -xpf - --numeric-owner -C $P --strip-components=1 persist
 
-sudo install -d -m 755 $P/etc/ssh; sudo install -d -m 700 $P/etc/secrets/initrd
-sudo cp -a $K/etc/ssh/ssh_host_* $P/etc/ssh/
-sudo cp -a $K/etc/secrets/initrd/ssh_host_ed25519_key{,.pub} $P/etc/secrets/initrd/
-sudo chown root:root $P/etc/ssh/* $P/etc/secrets/initrd/*
-sudo chmod 600 $P/etc/ssh/*_key $P/etc/secrets/initrd/ssh_host_ed25519_key
-sudo chmod 644 $P/etc/ssh/*.pub $P/etc/secrets/initrd/*.pub
-stat -c '%U:%G %a %n' $P/etc/ssh/* $P/etc/secrets/initrd/*     # root:root 600 / 644
+sudo chown root:root $P/etc/ssh/* $I $I.pub
+sudo chmod 600 $P/etc/ssh/*_key $I
+sudo chmod 644 $P/etc/ssh/*.pub $I.pub
+sudo stat -c '%U:%G %a %n' $P/etc/ssh/* $I $I.pub     # root:root 600 / 644
 ssh-keygen -lf $P/etc/ssh/ssh_host_ed25519_key.pub
 nix eval --raw -f /tmp/cfg/lib/ssh-mesh.nix hosts.BrightFalls.hostKey | ssh-keygen -lf -   # same
-
-for d in var/lib/nixos var/log etc/NetworkManager/system-connections var/lib/NetworkManager \
-         var/lib/tailscale var/lib/bluetooth etc/mullvad-vpn etc/lact var/lib/comin var/lib/comin-deploy \
-         var/lib/fwupd var/lib/libvirt var/lib/systemd/timers; do
-  [ -e "$S/$d" ] && sudo install -d "$P/$(dirname $d)" && sudo cp -a "$S/$d" "$P/$(dirname $d)/"
-done
-sudo cp -a $S/etc/machine-id $P/etc/machine-id
-# systemd-creds host key: libvirt's secrets key is sealed to it and the TPM.
-# impermanence leaves a dangling link if it is missing.
-sudo install -d $P/var/lib/systemd
-sudo cp -a $S/var/lib/systemd/credential.secret $P/var/lib/systemd/credential.secret
-echo manual | sudo tee $P/var/lib/comin-deploy/mode
 ```
 
 The fingerprint check is the guard that matters: if the restored host key
@@ -273,17 +278,20 @@ sudo cryptsetup close cryptroot; reboot
 - **Mesh**: `ssh nexus true`, and from Nexus `ssh brightfalls true` with
   no host-key warning (every mesh host needs the deploy that carries the
   new `hostKey`).
-- **Tailscale**: `tailscale status --self` shows the same node and IP as
-  before.
-- **Network and Bluetooth**: `nmcli con show` lists the old profiles;
-  `bluetoothctl devices Paired`.
+- **Tailscale**: `tailscale status --self` shows `brightfalls-ts` with the
+  IP it had before.
+- **Network**: no old profiles are carried; `nmcli con show` lists the
+  wired connection NetworkManager made on its own.
+- **Bluetooth**: `bluetoothctl devices Paired` lists the old pairings.
 - **Mullvad**: `mullvad account get` shows the same device.
-- **comin**: `comin status`; `comin-deploy mode` prints `manual`.
+- **LACT**: the GUI shows the old fan curve, and the fan follows it.
+- **comin**: `comin status`; `comin-deploy mode` prints `manual` (no mode
+  file means `manual`).
 - **Linger**: `loginctl show-user matteo -p Linger` prints `Linger=yes`.
 - **libvirt**: `systemctl status virt-secret-init-encryption libvirtd`; then
   `sudo virsh -c qemu:///system list --all` connects.
-- **machine-id**: `cat /etc/machine-id` is the old one;
-  `journalctl --list-boots | head` shows old boots.
+- **machine-id**: a new one; after a reboot, `journalctl --list-boots`
+  still lists the earlier boots under it.
 - **Hibernate**: one hibernate → resume with the session intact, and one
   hibernate → boot with `noresume` appended at systemd-boot (`e`).
 - **Compression**: `sudo nix shell nixpkgs#compsize -c compsize -x /nix`.
@@ -297,8 +305,8 @@ sudo cryptsetup close cryptroot; reboot
 - **LUKS header**: the backup is on Nexus; keep a copy offline too.
 - **Stale EFI entries**: `efibootmgr` — delete leftovers with
   `efibootmgr -b XXXX -B`.
-- **Clean up** once stable: `sudo rm -rf /persist/.restore`. Keep the tarball and the header backup offline: they hold
-  the old keys and the keyslots.
+- **Offline copies**: keep the seed file and the header backup offline:
+  they hold the host keys and the keyslots.
 
 ## Rollback
 
@@ -306,7 +314,7 @@ sudo cryptsetup close cryptroot; reboot
 |---|---|
 | Merged, not installed | Don't release the held generation. If it was released, boot the previous systemd-boot entry and run `comin-deploy mode manual` |
 | Rehearsal | Reboot |
-| After disko | The old data is gone. Reinstall the old layout from the last `deploy` commit before the merge (its closure is in attic): disko, untar the tarball into `/mnt` (the old layout keeps `/etc/shadow` there), `chown root:root` the restored host keys, `nixos-install --no-root-passwd`, restore Repositories. The old commit expects the **old** host key, which is the tarball's `etc/ssh` |
+| After disko | The old data is gone. Reinstall the old layout from the last `deploy` commit before the merge (its closure is in attic): its disko, then the seed file's `old/` into `/mnt` (`… \| sudo tar -xpf - --numeric-owner -C /mnt --strip-components=1 old`) gives `/mnt/etc/ssh/ssh_host_ed25519_key{,.pub}` (root:root 600 / 644): that commit's agenix reads `/etc/ssh` and its secrets are encrypted to this key. Its initrd reads its key from `/etc/secrets/initrd`, so make one: `sudo install -d -m 700 /mnt/etc/secrets/initrd`, `sudo ssh-keygen -t ed25519 -N '' -f /mnt/etc/secrets/initrd/ssh_host_ed25519_key`. `nixos-install --no-root-passwd`; that commit has mutable users, so set matteo's password with `sudo nixos-enter --root /mnt -c 'passwd matteo'` before rebooting. Restore Repositories |
 | During the install | `sudo disko --mode mount --flake /tmp/cfg#BrightFalls` mounts without formatting; fix and re-run from the seed step |
 | First boot broken | Boot the ISO stick, `disko --mode mount`, then `nixos-enter --root /mnt` or re-run `nixos-install` from a fixed commit |
 
