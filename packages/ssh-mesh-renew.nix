@@ -1,20 +1,23 @@
 {
-  writeShellApplication,
+  lib,
+  writers,
   coreutils,
-  gnugrep,
-  gnused,
   openssh,
 }:
 
-writeShellApplication {
-  name = "ssh-mesh-renew";
-  # coreutils pinned so `date -d` is GNU date on darwin too.
-  runtimeInputs = [
-    coreutils
-    gnugrep
-    gnused
-    openssh
+(writers.writeNuBin "ssh-mesh-renew" {
+  makeWrapperArgs = [
+    "--prefix"
+    "PATH"
+    ":"
+    (lib.makeBinPath [
+      coreutils
+      openssh
+    ])
   ];
-  text = builtins.readFile ./ssh-mesh-renew.sh;
-  meta.description = "Rotate this host's SSH mesh key and renew its user certificate";
-}
+} ./ssh-mesh-renew.nu).overrideAttrs
+  (old: {
+    meta = old.meta // {
+      description = "Rotate this host's SSH mesh key and renew its user certificate";
+    };
+  })

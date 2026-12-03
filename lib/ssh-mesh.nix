@@ -7,7 +7,10 @@
 # See docs/ssh-mesh-handbook.md.
 let
   # Public half of secrets/nexus/ssh-mesh-ca.age, the key the signer signs with.
-  caPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO0bMCHMoCHndl9yBsJarnn6xnTMZaeV0np3TrcmzDZY ssh-mesh-ca";
+  # ECDSA P-384, not ML-DSA: Apple's OpenSSH 10.5 (NightSprings' sshd, both
+  # Macs' clients) has no ML-DSA. Move to ML-DSA once macOS ships OpenSSH >= 10.6.
+  # WAIT-FOR manual: none (checked 2026-12-03)
+  caPublicKey = "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBLgXkeVkPwm4BNhNF6UnHH1yWtefYvjqNH640IKbfDGYVM0KfmihcoqY5CEYNuUG3f1BtIDPXX81nieTUo65zjek6wBkUAm/N/ZeYHEpk0BJpdIXt8GF5OkJlYaL+ppggw== ssh-mesh-ca";
 in
 {
   inherit caPublicKey;
@@ -15,7 +18,23 @@ in
   # CAs whose user certs destinations and the signer accept, and that the KRL
   # covers. Lists a retired CA only while a rotation is in progress, until
   # every host has renewed under caPublicKey (docs/ssh-mesh-handbook.md).
-  trustedCaKeys = [ caPublicKey ];
+  trustedCaKeys = [
+    caPublicKey
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO0bMCHMoCHndl9yBsJarnn6xnTMZaeV0np3TrcmzDZY ssh-mesh-ca"
+  ];
+
+  # Key types the signer certifies for mesh client keys (~/.ssh/mesh), each
+  # checked for its size. ssh-mesh-renew generates ecdsa-sha2-nistp384 keys and
+  # re-keys a host whose cert is for any other type. ssh-ed25519 stays only
+  # until every host has renewed onto P-384 (CA rotation phase B); phase C
+  # removes it (docs/ssh-mesh-handbook.md).
+  # Add ssh-mldsa44-ed25519 (and a size check for it in ssh-mesh-sign) once
+  # macOS ships OpenSSH >= 10.6.
+  # WAIT-FOR manual: none (checked 2026-12-03)
+  userKeyTypes = [
+    "ecdsa-sha2-nistp384"
+    "ssh-ed25519"
+  ];
 
   # The host running the signer (sshca user). Clients renew against it.
   signer = "Nexus";
