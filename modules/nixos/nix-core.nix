@@ -7,13 +7,13 @@
 let
   cfg = config.custom.nix-core;
 
-  nightspringsBuilder = import ../shared/nightsprings-builder.nix {
-    inherit (cfg.nightspringsBuilder) sshKey;
-  };
+  # Not users.users.<user>.home: users.users depends on nix.settings
+  # (nrBuildUsers), which these builders feed, so that recurses.
+  sshKey = "/home/${config.custom.host.user}/.ssh/mesh";
 
-  nightspringsNixosBuilder = import ../shared/nightsprings-nixos-builder.nix {
-    inherit (cfg.nightspringsNixosBuilder) sshKey;
-  };
+  nightspringsBuilder = import ../shared/nightsprings-builder.nix { inherit sshKey; };
+
+  nightspringsNixosBuilder = import ../shared/nightsprings-nixos-builder.nix { inherit sshKey; };
 
   # The builders used without --builders while distributedBuilds is off:
   # each builds only systems this host does not build natively. Nexus is
@@ -46,11 +46,7 @@ in
       description = "List of insecure packages to permit";
     };
     nexusBuilder = {
-      enable = lib.mkEnableOption "Nexus as a remote builder over the SSH mesh (/etc/nix/machines)";
-      sshKey = lib.mkOption {
-        type = lib.types.str;
-        description = "Absolute path to the user's SSH mesh key, e.g. /home/matteo/.ssh/mesh.";
-      };
+      enable = lib.mkEnableOption "Nexus as a remote builder over the SSH mesh (/etc/nix/machines), with the main user's ~/.ssh/mesh key";
       automatic = lib.mkOption {
         type = lib.types.bool;
         default = false;
@@ -61,30 +57,19 @@ in
         '';
       };
     };
-    nightspringsBuilder = {
-      enable = lib.mkEnableOption "NightSprings as an aarch64-darwin remote builder over the SSH mesh (/etc/nix/machines)";
-      sshKey = lib.mkOption {
-        type = lib.types.str;
-        description = ''
-          Absolute path to the user's SSH mesh key, e.g. /home/matteo/.ssh/mesh.
-          aarch64-darwin builds always go to NightSprings; the other
-          machines in /etc/nix/machines stay per command unless
-          nexusBuilder.automatic is set.
-        '';
-      };
-    };
-    nightspringsNixosBuilder = {
-      enable = lib.mkEnableOption "NightSprings-NixOS as a native aarch64-linux remote builder over the SSH mesh (/etc/nix/machines)";
-      sshKey = lib.mkOption {
-        type = lib.types.str;
-        description = ''
-          Absolute path to the user's SSH mesh key, e.g. /home/matteo/.ssh/mesh.
-          aarch64-linux builds always go to NightSprings-NixOS while it is
-          reachable; the other machines in /etc/nix/machines stay per
-          command unless nexusBuilder.automatic is set.
-        '';
-      };
-    };
+    nightspringsBuilder.enable = lib.mkEnableOption ''
+      NightSprings as an aarch64-darwin remote builder over the SSH mesh
+      (/etc/nix/machines), with the main user's ~/.ssh/mesh key.
+      aarch64-darwin builds always go to NightSprings; the other machines in
+      /etc/nix/machines stay per command unless nexusBuilder.automatic is set
+    '';
+    nightspringsNixosBuilder.enable = lib.mkEnableOption ''
+      NightSprings-NixOS as a native aarch64-linux remote builder over the SSH
+      mesh (/etc/nix/machines), with the main user's ~/.ssh/mesh key.
+      aarch64-linux builds always go to NightSprings-NixOS while it is
+      reachable; the other machines in /etc/nix/machines stay per command
+      unless nexusBuilder.automatic is set
+    '';
   };
 
   config = lib.mkIf cfg.enable (
@@ -115,7 +100,7 @@ in
       }
       (lib.mkIf cfg.nexusBuilder.enable {
         nix.buildMachines = [
-          (import ../shared/nexus-builder.nix { inherit (cfg.nexusBuilder) sshKey; })
+          (import ../shared/nexus-builder.nix { inherit sshKey; })
         ];
         nix.distributedBuilds = cfg.nexusBuilder.automatic;
         nix.settings.builders-use-substitutes = true;

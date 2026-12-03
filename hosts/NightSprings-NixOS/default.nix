@@ -34,10 +34,7 @@
 
   custom.nix-core = {
     enable = true;
-    nexusBuilder = {
-      enable = true;
-      sshKey = "/home/matteo/.ssh/mesh";
-    };
+    nexusBuilder.enable = true;
     trustedUsers = [
       "root"
       "matteo"
