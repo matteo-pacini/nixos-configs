@@ -85,6 +85,11 @@ in
             ControlPath = "~/.ssh/master-%r@%n:%p";
             ControlPersist = "no";
             IdentitiesOnly = cfg.identitiesOnly;
+          }
+          # Apple's /etc/ssh/crypto.conf puts ecdh-sha2-nistp256 first, and
+          # ~/.ssh/config is read before it. "^" prepends to the default list.
+          // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+            KexAlgorithms = "^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com";
           };
         };
       }
