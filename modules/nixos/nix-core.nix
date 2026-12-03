@@ -39,11 +39,6 @@ in
       default = [ ];
       description = "Extra platforms for cross-compilation support";
     };
-    permittedInsecurePackages = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      description = "List of insecure packages to permit";
-    };
     nexusBuilder = {
       enable = lib.mkEnableOption "Nexus as a remote builder over the SSH mesh (/etc/nix/machines), with the main user's ~/.ssh/mesh key";
       automatic = lib.mkOption {
@@ -121,9 +116,6 @@ in
       })
       (lib.mkIf (cfg.extraPlatforms != [ ]) {
         nix.settings.extra-platforms = cfg.extraPlatforms;
-      })
-      (lib.mkIf (cfg.permittedInsecurePackages != [ ]) {
-        nixpkgs.config.permittedInsecurePackages = cfg.permittedInsecurePackages;
       })
     ]
   );
