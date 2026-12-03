@@ -99,18 +99,11 @@ scp ~/bf-rootstate.tar.age nexus:/diskpool/matteo/brightfalls-2026-12/
 tar reports paths that do not exist and archives the rest. Members are
 stored without the leading `/`.
 
-USB stick B (not the ISO stick) carries the tarball and a bundle of this
-repo, so the install does not depend on Nexus or GitHub being reachable.
-From the ISO, Nexus is reached with matteo's password: Nexus allows it
-for matteo from 192.168.10.0/24 (`hosts/Nexus/services/openssh.nix`).
-
-```bash
-M=/run/media/matteo/<stickB>
-install -d -m 700 $M/bf
-cp ~/bf-rootstate.tar.age $M/bf/
-git bundle create $M/bf/nixos-configs.bundle --all
-sync
-```
+After the wipe the tarball holds the only copy of the new host key, so
+keep a second copy off Nexus too (another machine, or offline storage).
+The ISO fetches everything from Nexus with matteo's password: Nexus
+allows it for matteo from 192.168.10.0/24
+(`hosts/Nexus/services/openssh.nix`).
 
 ## 4. InstallerISO and rehearsal
 
@@ -120,19 +113,19 @@ token is baked in, so the build is impure and the ISO stays private):
 ```bash
 sudo ATTIC_NETRC_FILE=/run/agenix/brightfalls/attic-netrc \
   nix build --impure .#nixosConfigurations.InstallerISO.config.system.build.isoImage
-command ls -l /dev/disk/by-id/ | grep usb      # stick A; make sure it is not the NVMe
-sudo dd if=result/iso/nixos-*.iso of=/dev/disk/by-id/usb-<stickA> bs=4M status=progress conv=fsync oflag=direct
+command ls -l /dev/disk/by-id/ | grep usb      # the USB stick; make sure it is not the NVMe
+sudo dd if=result/iso/nixos-*.iso of=/dev/disk/by-id/usb-<stick> bs=4M status=progress conv=fsync oflag=direct
 ```
 
 Rehearse before the wipe; this writes nothing to the NVMe. Power off
-fully (no hibernation image pending), unplug the eGPU, boot stick A:
+fully (no hibernation image pending), unplug the eGPU, boot the ISO stick:
 
 ```bash
 nmcli -t dev status; getent hosts nexus.home.internal   # else use 192.168.10.14
-sudo mkdir -p /media/b && sudo mount /dev/disk/by-id/usb-<stickB>-part1 /media/b
+scp nexus:/diskpool/matteo/brightfalls-2026-12/bf-rootstate.tar.age /tmp/   # the ISO's /tmp is RAM
 ssh nexus 'ls /diskpool/matteo/brightfalls-2026-12'   # matteo's Nexus password; needs a 192.168.10.x address
-nix shell nixpkgs#age -c age -d /media/b/bf/bf-rootstate.tar.age | tar -tf - | head
-git clone https://github.com/matteo-pacini/nixos-configs /tmp/cfg   # or the bundle on stick B
+nix shell nixpkgs#age -c age -d /tmp/bf-rootstate.tar.age | tar -tf - | head
+git clone https://github.com/matteo-pacini/nixos-configs /tmp/cfg
 cd /tmp/cfg && git checkout <commit to install>
 nix build --dry-run .#nixosConfigurations.BrightFalls.config.system.build.toplevel 2>&1 \
   | grep -E 'will be (built|fetched)'                                   # only "fetched"
@@ -154,9 +147,9 @@ the herdr Deploy panel): it does not boot on the old disk. Install from
 that `deploy` commit. Its `hosts.BrightFalls.hostKey` must be the staged
 key's (step 1).
 
-## 6. Wipe and install (booted from stick A)
+## 6. Wipe and install (booted from the ISO stick)
 
-Continue from the rehearsal: network up, stick B at `/media/b`, `/tmp/cfg`
+Continue from the rehearsal: network up, the tarball in `/tmp`, `/tmp/cfg`
 on the `deploy` commit.
 
 ```bash
@@ -182,7 +175,8 @@ sudo swapon --show; sudo btrfs subvolume list /mnt/nix   # @nix @persist @home @
 
 # Header backup: holds the keyslots and opens with this passphrase
 # forever. Keep it offline; re-take it after any passphrase change.
-sudo cryptsetup luksHeaderBackup $L --header-backup-file /media/b/bf/bf-luks-header.img
+sudo cryptsetup luksHeaderBackup $L --header-backup-file /tmp/bf-luks-header.img
+scp /tmp/bf-luks-header.img nexus:/diskpool/matteo/brightfalls-2026-12/
 sudo shred -u /tmp/luks.password
 ```
 
@@ -198,7 +192,7 @@ directory. The new keys go where `services.openssh.hostKeys`,
 ```bash
 P=/mnt/persist; S=$P/.restore; K=$S/root/newkeys
 sudo install -d -m 700 $S
-nix shell nixpkgs#age -c age -d /media/b/bf/bf-rootstate.tar.age \
+nix shell nixpkgs#age -c age -d /tmp/bf-rootstate.tar.age \
   | sudo tar -xpf - --xattrs --acls --numeric-owner -C $S
 
 sudo install -d -m 755 $P/etc/ssh; sudo install -d -m 700 $P/etc/secrets/initrd
@@ -300,8 +294,7 @@ sudo cryptsetup close cryptroot; reboot
   Enrol it as in [Bootstrap a host](../ssh-mesh-handbook.md#bootstrap-a-host-first-certificate-or-after-expiry)
   (principal `brightfalls`), then check `ssh nexus true`.
 - **Repositories**: `rsync -aH --numeric-ids --info=progress2 nexus:/diskpool/matteo/brightfalls-2026-12/Repositories/ ~/Repositories/; echo "exit $?"`.
-- **LUKS header**: copy the backup off stick B to offline storage:
-  `scp /media/b/bf/bf-luks-header.img nexus:/diskpool/matteo/brightfalls-2026-12/`.
+- **LUKS header**: the backup is on Nexus; keep a copy offline too.
 - **Stale EFI entries**: `efibootmgr` — delete leftovers with
   `efibootmgr -b XXXX -B`.
 - **Clean up** once stable: `sudo rm -rf /persist/.restore`. Keep the tarball and the header backup offline: they hold
@@ -315,7 +308,7 @@ sudo cryptsetup close cryptroot; reboot
 | Rehearsal | Reboot |
 | After disko | The old data is gone. Reinstall the old layout from the last `deploy` commit before the merge (its closure is in attic): disko, untar the tarball into `/mnt` (the old layout keeps `/etc/shadow` there), `chown root:root` the restored host keys, `nixos-install --no-root-passwd`, restore Repositories. The old commit expects the **old** host key, which is the tarball's `etc/ssh` |
 | During the install | `sudo disko --mode mount --flake /tmp/cfg#BrightFalls` mounts without formatting; fix and re-run from the seed step |
-| First boot broken | Boot stick A, `disko --mode mount`, then `nixos-enter --root /mnt` or re-run `nixos-install` from a fixed commit |
+| First boot broken | Boot the ISO stick, `disko --mode mount`, then `nixos-enter --root /mnt` or re-run `nixos-install` from a fixed commit |
 
 ## Space
 
