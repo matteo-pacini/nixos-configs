@@ -6,7 +6,7 @@ Host-to-host SSH is authorized by an OpenSSH **user certificate authority**, not
 
 - Each host has one client key, `~/.ssh/mesh`, and a certificate, `~/.ssh/mesh-cert.pub`. ssh loads the certificate automatically next to the key.
 - The certificate's **key ID** is the source host (`worklaptop`). Its **principals** are the destinations that host may reach, plus `renew`.
-- Each destination's sshd trusts the mesh CA (`TrustedUserCAKeys`; during a CA rotation, both CAs). It accepts only its own principal for `matteo` (`/etc/ssh/authorized_principals.d/matteo`).
+- Each destination's sshd trusts the mesh CA (`TrustedUserCAKeys`), and also the retired CA only while a [CA rotation](#rotating-the-ca) is in progress. It accepts only its own principal for `matteo` (`/etc/ssh/authorized_principals.d/matteo`).
 - Certificates are valid for 30 days. `ssh-mesh-renew` runs daily: a systemd user timer on Linux, a launchd agent on macOS. It rotates the key once fewer than 23 days remain, so in practice the key changes about weekly.
 - Renewal logs in as `sshca@nexus` (ssh alias `mesh-ca`) with the current certificate. The `sshca` user is locked to `ForceCommand ssh-mesh-sign`. The signer reads the caller's key ID from the certificate it authenticated with (`ExposeAuthInfo`). It looks up that host's principals in the matrix and signs the new public key piped on stdin. Callers cannot choose their own principals, and any command they send is ignored.
 

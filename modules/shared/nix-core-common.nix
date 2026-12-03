@@ -1,8 +1,8 @@
 # The part of custom.nix-core the NixOS and nix-darwin modules share: the
-# trusted users, GC retention, the attic cache, flakes, the nixpkgs registry
-# entry and allowUnfree. modules/{nixos,darwin}/nix-core.nix declare
-# custom.nix-core.enable and add the platform's scheduling, builders and
-# nix-path.
+# trusted users, GC retention, the attic cache, substitution fallback, flakes,
+# the nixpkgs registry entry and allowUnfree. modules/{nixos,darwin}/nix-core.nix
+# declare custom.nix-core.enable and add the platform's scheduling, builders
+# and nix-path.
 {
   config,
   lib,
@@ -54,6 +54,8 @@ in
               "flakes"
             ];
             trusted-users = cfg.trustedUsers;
+            # When the attic cache refuses the token or is down, build from source instead of failing comin and rebuilds.
+            fallback = true;
           };
         };
         nixpkgs.config.allowUnfree = true;

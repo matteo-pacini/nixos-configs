@@ -15,10 +15,7 @@ in
   # CAs whose user certs destinations and the signer accept, and that the KRL
   # covers. Lists a retired CA only while a rotation is in progress, until
   # every host has renewed under caPublicKey (docs/ssh-mesh-handbook.md).
-  trustedCaKeys = [
-    caPublicKey
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUOaL0BoxEKXPezthYmsM/MvWQZ/oFYwKD5rirTHmsR ssh-mesh-ca"
-  ];
+  trustedCaKeys = [ caPublicKey ];
 
   # The host running the signer (sshca user). Clients renew against it.
   signer = "Nexus";
