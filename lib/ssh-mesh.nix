@@ -33,7 +33,7 @@
       lan = "brightfalls.home.internal";
       tailscale = "brightfalls-ts.walrus-draconis.ts.net";
       port = 1788;
-      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFhrAwaSAjKS/FLYRZRNkgpRn8gZECa+Sc0t32gENbv1";
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDbZ/iCoXLLa7Xbu2rmSWk/ZwqOdEL94ZU/Ntsq8eUnx";
     };
     CauldronLake = {
       principal = "cauldronlake";

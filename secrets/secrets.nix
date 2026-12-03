@@ -29,10 +29,9 @@ in
 
   "nexus/attic-env.age".publicKeys = [ nexus ];
   "nexus/attic-netrc.age".publicKeys = [ nexus ];
-  # Telegram bot; also used by the comin deploy hook on BrightFalls/NightSprings/CauldronLake.
+  # Telegram bot for Nexus' storage and backup alerts.
   "nexus/janitor.env.age".publicKeys = [
     nexus
-    brightfalls
     nightsprings
     nightspringsNixos
     cauldronlake
