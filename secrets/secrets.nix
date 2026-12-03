@@ -32,8 +32,8 @@ in
   "nexus/attic-netrc.age".publicKeys = [ nexus ];
   # Telegram bot credentials for Nexus's alerts (telegram-notify, smartd).
   "nexus/janitor.env.age".publicKeys = [ nexusPq ];
-  "nexus/restic-env.age".publicKeys = [ nexus ];
-  "nexus/restic-password.age".publicKeys = [ nexus ];
+  "nexus/restic-env.age".publicKeys = [ nexusPq ];
+  "nexus/restic-password.age".publicKeys = [ nexusPq ];
   "nexus/route53-env.age".publicKeys = [ nexusPq ];
   "nexus/fpnas-sync-key.age".publicKeys = [ nexusPq ];
   "nexus/zigbee2mqtt.env.age".publicKeys = [ nexusPq ];
