@@ -10,7 +10,8 @@
   services.victoriametrics = {
     enable = true;
 
-    # Loopback only. Home Assistant writes and Grafana reads over localhost;
+    # Loopback only. Home Assistant writes and fuel-price-cost reads over
+    # localhost, other hosts read through Caddy's read-only metrics vhost;
     # nothing external should reach the unauthenticated write endpoint.
     listenAddress = "127.0.0.1:8428";
 

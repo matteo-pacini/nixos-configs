@@ -1,4 +1,7 @@
 {
+  # Post-quantum identity for the nexusPq files; the ssh host key from mkHost still decrypts the rest.
+  age.identityPaths = [ "/etc/agenix/host-pq.key" ];
+
   age.secrets."nexus/disk0".file = ../../secrets/nexus/disk0.age;
   age.secrets."nexus/disk1".file = ../../secrets/nexus/disk1.age;
   age.secrets."nexus/disk2".file = ../../secrets/nexus/disk2.age;
@@ -21,19 +24,6 @@
     file = ../../secrets/nexus/fpnas-sync-key.age;
     owner = "fabrizio"; # fpnas-sync runs as fabrizio so pulled files get its ownership
     mode = "400";
-  };
-
-  age.secrets."nexus/grafana-admin-password" = {
-    file = ../../secrets/nexus/grafana-admin-password.age;
-    owner = "grafana";
-    group = "grafana";
-    mode = "770";
-  };
-  age.secrets."nexus/grafana-secret-key" = {
-    file = ../../secrets/nexus/grafana-secret-key.age;
-    owner = "grafana";
-    group = "grafana";
-    mode = "770";
   };
 
   age.secrets."nexus/zigbee2mqtt.env" = {

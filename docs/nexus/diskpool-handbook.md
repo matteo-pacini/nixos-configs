@@ -56,7 +56,8 @@ Each data disk (disk0–disk9) is encrypted with LUKS2:
 | Key Size | 512-bit |
 | Hash | SHA256 |
 | PBKDF | Argon2id |
-| Key Management | agenix (decrypted at boot) |
+| Key Management | agenix (decrypted at boot), encrypted to the post-quantum `nexusPq` recipient |
+| Keyslots | keyfile, plus a passphrase (in 1Password) as a manual fallback |
 
 The `/etc/crypttab` maps LUKS UUIDs to agenix key files:
 
@@ -310,11 +311,13 @@ backup window and so costs nothing extra.
 
 ## Changelog
 
-Disks added to or removed from the pool. Update this on every layout
-change (see also AGENTS.md "Nexus disk layout changes" rule).
+Disks added to or removed from the pool, and changes to their keys.
+Update this on every layout change (see also AGENTS.md "Nexus disk
+layout changes" rule).
 
 | Date | Change | Disk | Reason / Notes |
 |------|--------|------|----------------|
+| 2026-12-03 | Re-keyed | disk0–disk9 | Keyfiles replaced on all 10 data disks; the old ones were encrypted to the classical ssh host key and stay in public git history. New keyfiles encrypted to the post-quantum `nexusPq` recipient. Passphrase slot added on each disk; old keyfile slot removed after the reboot check. |
 | 2026-09-24 | Added | disk1 (WDC HUH721010AL4200, DC HC510 10 TB SAS **4Kn**, serial `JEH3ZN0M`, LUKS UUID `10b7a53d-00d7-44b8-a939-81e5e97cb39b`) | Slot restored, pool back to 10 data disks and all 12 front bays filled. New LUKS key — the original `.age` had been deleted. `luksFormat --sector-size 4096`. |
 | 2026-09-23 | Replaced | parity1 (was WD101EMAZ `VCGYDYTP` → now WDC WUS721010AL5204, DC HC330 10 TB SAS, serial `VCJXZ6RP`) | Old disk had 48 pending / 6 offline-uncorrectable sectors. Filesystem UUID `1a81ffca-…` reused so no config change was needed — which is exactly why the rebuild needed `sync -F`; see [Disk Failure Handbook](disk-failure-handbook.md#replacing-a-parity-disk). |
 | 2026-05-27 | Removed | disk1 (NETAPP X377_HLBRE10TA07, 10 TB SAS, LUKS UUID `10b7a53d-00d7-44b8-a939-81e5e97cb39b`) | Repeated SMART Background self-test failures (segment 3, no LBA). Drained to disk0/2/3/8 via direct rsync; see [Disk Failure Handbook](disk-failure-handbook.md). |

@@ -41,7 +41,10 @@ in
     environmentFile = config.age.secrets."nexus/route53-env".path;
 
     # Solve every cert via DNS-01 over Route53. Plugin reads the AWS
-    # credentials from the environment (SDK default chain).
+    # credentials from the environment (SDK default chain). The router
+    # user's IAM policy (router-route53-min) lets it UPSERT/DELETE TXT
+    # records only at the _acme-challenge.<vhost> names it lists: add a
+    # new vhost's name there, or its DNS-01 challenge fails.
     globalConfig = ''
       acme_dns route53
     '';
@@ -130,27 +133,6 @@ in
         '';
       };
 
-      "grafana.matteopacini.me" = {
-        logFormat = ''
-          output file /var/log/caddy/access.log
-          format json
-        '';
-        extraConfig = ''
-          ${securityHeaders}
-
-          # LAN-only: no public A record exists, and this gates by source IP
-          # (LAN + tailnet) so a forwarded :443 could not reach it either.
-          @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 127.0.0.1/8
-          respond @external 403
-          @ci remote_ip ${ciPool}
-          respond @ci 403
-
-          # Reverse proxy to Grafana (loopback; see services.grafana settings).
-          # WebSocket support (live panels) is automatic.
-          reverse_proxy 127.0.0.1:${toString config.services.grafana.settings.server.http_port}
-        '';
-      };
-
       "metrics.matteopacini.me" = {
         logFormat = ''
           output file /var/log/caddy/access.log
@@ -168,8 +150,8 @@ in
           # guards is not a gate.
           route {
             # LAN, tailnet, and the host itself. If a DNS record is ever
-            # added for this name it should CNAME to nexus-ts like grafana,
-            # and this source-IP gate stays the thing that actually enforces
+            # added for this name it should CNAME to nexus-ts, and this
+            # source-IP gate stays the thing that actually enforces
             # reachability.
             @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 127.0.0.1/8
             respond @external 403
