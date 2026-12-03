@@ -99,22 +99,24 @@ Single 4 TB NVMe partitioned with [disko](https://github.com/nix-community/disko
 
 One passphrase at boot unlocks everything; the initrd also runs SSH on port 2222 for remote unlock.
 
-**Fresh install** (boot the [InstallerISO](#installeriso--custom-install-media) — ships disko and the attic cache):
+**Fresh install** (boot the [InstallerISO](#installeriso--custom-install-media) — ships disko and the attic cache; the full runbook, with the backups and the seed of host keys and service state, is the [install handbook](docs/brightfalls/install-handbook.md)):
 
 ```bash
+# 0. Clone this repo to /tmp/cfg and check out the commit to install
+
 # 1. Stage the LUKS passphrase (install-time only)
 echo -n '<passphrase>' > /tmp/luks.password
 
 # 2. Partition, format, and mount (WIPES DISK)
-sudo disko --mode destroy,format,mount \
-  --flake github:matteo-pacini/nixos-configs#BrightFalls
+sudo disko --mode destroy,format,mount --flake /tmp/cfg#BrightFalls
 
-# 3. Pre-generate the initrd SSH host key
-sudo mkdir -p /mnt/etc/secrets/initrd
-sudo ssh-keygen -t ed25519 -N "" -f /mnt/etc/secrets/initrd/ssh_host_ed25519_key
+# 3. Restore the existing SSH host keys (the ones the agenix secrets are
+#    encrypted to) into /mnt/etc/ssh/, and the initrd SSH host key into
+#    /mnt/etc/secrets/initrd/, unchanged
 
-# 4. Install
-sudo nixos-install --flake github:matteo-pacini/nixos-configs#BrightFalls
+# 4. Install, then set matteo's password
+sudo nixos-install --no-root-passwd --flake /tmp/cfg#BrightFalls
+sudo nixos-enter --root /mnt -c 'passwd matteo'
 ```
 
 </details>
