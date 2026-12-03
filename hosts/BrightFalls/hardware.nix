@@ -83,7 +83,7 @@
   };
 
   # Initrd SSH for remote LUKS unlock (port 2222 to avoid known_hosts conflict with main SSH on 1788)
-  # Host key must be pre-generated: ssh-keygen -t ed25519 -N "" -f /etc/secrets/initrd/ssh_host_ed25519_key
+  # Host key must be pre-generated: ssh-keygen -t ed25519 -N "" -f /persist/etc/secrets/initrd/ssh_host_ed25519_key
   boot.initrd.network.ssh = {
     enable = true;
     port = 2222;
@@ -91,7 +91,7 @@
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILQiM93t9mXjpqdtY12ohNAELZNg1SOdE47bWNRb4HC0 matteo@MacBookPr"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINm/ozPgRTmYmOVgkdNOw2deEOzBjoA4gGWLjWzrEC+u Pixel"
     ];
-    hostKeys = [ "/etc/secrets/initrd/ssh_host_ed25519_key" ];
+    hostKeys = [ "/persist/etc/secrets/initrd/ssh_host_ed25519_key" ];
     extraConfig = "StrictModes no";
   };
 

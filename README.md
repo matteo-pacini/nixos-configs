@@ -83,16 +83,20 @@ nix fmt
 <details>
 <summary><strong>Disk Layout</strong></summary>
 
-Single 4 TB NVMe partitioned with [disko](https://github.com/nix-community/disko). Full-disk encryption: one LUKS2 container (AES-256-XTS, argon2id) holding an LVM volume group, so volumes resize with `lvresize` + `resize2fs` — no partition or LUKS surgery:
+Single 4 TB NVMe partitioned with [disko](https://github.com/nix-community/disko). Full-disk encryption: one LUKS2 container (AES-256-XTS, argon2id) holding an LVM volume group with swap and one btrfs pool, whose subvolumes share its free space. `/` is a tmpfs: system state that must survive a reboot is listed in `hosts/BrightFalls/impermanence.nix` and kept on `/persist`:
 
 | Mount | Size | FS | Notes |
 |-------|------|----|-------|
 | `/boot` | 2 GB | FAT32 | EFI System Partition |
 | — | rest | LUKS2 | `cryptroot` container, LVM VG `brightfalls` inside |
-| `/` | 200 GB LV | ext4 | NixOS system |
-| `/home` | 600 GB LV | ext4 | configs & code |
 | `swap` | 36 GB LV | swap | hibernation |
-| `/games` | ~2.8 TB LV | ext4 | Steam library |
+| — | rest LV `main` | btrfs | `zstd:1` compression, subvolumes below |
+| `/nix` | `@nix` | btrfs | Nix store |
+| `/persist` | `@persist` | btrfs | system state kept across boots |
+| `/home` | `@home` | btrfs | configs & code |
+| `/games` | `@games` | btrfs | Steam library |
+| `/tmp` | `@tmp` | btrfs | |
+| `/` | 4 GB | tmpfs | emptied at every boot |
 
 One passphrase at boot unlocks everything; the initrd also runs SSH on port 2222 for remote unlock.
 
@@ -107,10 +111,13 @@ sudo disko --mode destroy,format,mount \
   --flake github:matteo-pacini/nixos-configs#BrightFalls
 
 # 3. Pre-generate the initrd SSH host key
-sudo mkdir -p /mnt/etc/secrets/initrd
-sudo ssh-keygen -t ed25519 -N "" -f /mnt/etc/secrets/initrd/ssh_host_ed25519_key
+sudo mkdir -p /mnt/persist/etc/secrets/initrd
+sudo ssh-keygen -t ed25519 -N "" -f /mnt/persist/etc/secrets/initrd/ssh_host_ed25519_key
 
-# 4. Install
+# 4. Restore the SSH host keys the agenix secrets are encrypted to into
+#    /mnt/persist/etc/ssh/ (matteo's password is one of those secrets)
+
+# 5. Install
 sudo nixos-install --flake github:matteo-pacini/nixos-configs#BrightFalls
 ```
 

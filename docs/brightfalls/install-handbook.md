@@ -1,9 +1,12 @@
 # BrightFalls Install Handbook
 
 Fresh install of BrightFalls: single 4 TB NVMe, one LUKS2 container
-(AES-256-XTS, argon2id 4 GB) holding LVM VG `brightfalls` — root / home /
-swap / games, all ext4. One passphrase unlocks everything; the initrd runs
-SSH on port 2222 for remote unlock. Layout: `hosts/BrightFalls/disko.nix`.
+(AES-256-XTS, argon2id 4 GB) holding LVM VG `brightfalls` — a swap LV and
+one btrfs LV with the subvolumes `/nix`, `/persist`, `/home`, `/games` and
+`/tmp`. `/` is a tmpfs; system state that survives a reboot is listed in
+`hosts/BrightFalls/impermanence.nix` and kept on `/persist`. One passphrase
+unlocks everything; the initrd runs SSH on port 2222 for remote unlock.
+Layout: `hosts/BrightFalls/disko.nix`.
 
 Install from the [InstallerISO](../../README.md#installeriso--custom-install-media)
 — it ships disko, the private attic cache (token baked in), and the
@@ -36,8 +39,12 @@ sudo disko --mode destroy,format,mount \
   --flake github:matteo-pacini/nixos-configs#BrightFalls
 
 # Pre-generate the initrd SSH host key (remote unlock)
-sudo mkdir -p /mnt/etc/secrets/initrd
-sudo ssh-keygen -t ed25519 -N "" -f /mnt/etc/secrets/initrd/ssh_host_ed25519_key
+sudo mkdir -p /mnt/persist/etc/secrets/initrd
+sudo ssh-keygen -t ed25519 -N "" -f /mnt/persist/etc/secrets/initrd/ssh_host_ed25519_key
+
+# Restore the SSH host keys the secrets are encrypted to (root:root, keys
+# 0600) into /mnt/persist/etc/ssh/. Without them agenix decrypts nothing,
+# and matteo's password comes from agenix (users.mutableUsers = false).
 
 # Install
 sudo nixos-install --flake github:matteo-pacini/nixos-configs#BrightFalls
@@ -72,27 +79,21 @@ rsync -a nexus:/diskpool/pc-backups/brightfalls/ /mnt/home/matteo/restore/
   fingerprint; NEVER type the LUKS passphrase past a host-key-changed
   warning.
 - **Re-key agenix**: the fresh install has a new host key. Put the new
-  `/etc/ssh/ssh_host_ed25519_key.pub` into `secrets/secrets.nix`, then
+  `/persist/etc/ssh/ssh_host_ed25519_key.pub` into `secrets/secrets.nix`, then
   `cd secrets && agenix --rekey -i <valid identity>` — until then
   `brightfalls/attic-netrc.age` won't decrypt and the attic cache is
   substituter-only for other hosts' pushes.
 - **Stale EFI entries**: `efibootmgr` — delete leftovers (e.g. an old
   Windows Boot Manager) with `efibootmgr -b XXXX -B`.
 - **Verify**:
-  - `lsblk -f` shows `cryptroot` → LVM → ext4
+  - `lsblk -f` shows `cryptroot` → LVM → swap and btrfs
   - `cryptsetup luksDump /dev/nvme0n1p2` shows LUKS2, `aes-xts-plain64`,
     key 512 bits, `argon2id`
   - hibernate/resume round-trip
   - remote unlock: reboot, `ssh -p 2222 root@brightfalls`, answer the
     prompt via `systemd-tty-ask-password-agent`
 
-## Resizing volumes later
+## Space
 
-```bash
-sudo lvresize -L +100G brightfalls/games   # grow (online)
-sudo resize2fs /dev/brightfalls/games
-
-# shrink = offline for that LV: umount, resize2fs first, then lvresize
-```
-
-No `cryptsetup resize` ever needed — LVM lives inside the container.
+The subvolumes share the `main` LV's space, so there is nothing to resize
+between them. `sudo btrfs filesystem usage /nix` shows the whole pool.

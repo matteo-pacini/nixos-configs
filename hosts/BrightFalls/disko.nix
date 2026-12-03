@@ -2,20 +2,28 @@
 #
 # Hardware: Minisforum UM890 Pro (Zen4) + DEG1 eGPU Dock
 # Single 4TB NVMe, full-disk encryption: one LUKS2 container holding an
-# LVM volume group, so volumes can be resized later (lvresize + resize2fs)
-# without touching the partition table or the LUKS layer.
+# LVM volume group with swap and one btrfs pool. The subvolumes share the
+# pool's free space, so nothing needs resizing between them.
 #
 # Layout:
 #   - boot: 2GB   vfat  EFI System Partition
 #   - luks: rest  LUKS2 "cryptroot" (AES-256-XTS, argon2id)
 #       └ LVM VG "brightfalls"
-#           - root:  200GB    ext4  NixOS system
-#           - home:  600GB    ext4  Configs & code repos
-#           - swap:  36GB     swap  Hibernation support
-#           - games: ~2.8TB   ext4  Steam library
+#           - swap:  36GB   swap   Hibernation support
+#           - main:  rest   btrfs  "brightfalls", zstd:1
+#               - @nix      /nix
+#               - @persist  /persist  System state kept across boots
+#               - @home     /home
+#               - @games    /games    Steam library
+#               - @tmp      /tmp
+#   - /: tmpfs (4GB)
+#
+# / is tmpfs so that system state survives a reboot only if it is declared
+# or listed in impermanence.nix (bound from /persist).
 #
 # Security:
-#   - LUKS2 with argon2id (4GB memory) — brute-force hostile
+#   - LUKS2 with argon2id at a fixed cost (4GB memory, 4 iterations, 4
+#     threads) — brute-force hostile
 #   - AES-256-XTS (--key-size 512): ~128-bit effective post-Grover,
 #     i.e. quantum-resistant; purely symmetric, no TPM/PKI involved
 #   - LVM lives *inside* the container: volume names/sizes not visible at rest
@@ -24,7 +32,9 @@
 #   1. Check `device` below is the NVMe's by-id path.
 #   2. echo -n '<passphrase>' > /tmp/luks.password
 #   3. sudo disko --mode destroy,format,mount   (WIPES DISK)
-#   4. sudo nixos-install --flake ...
+#   4. Put the SSH host keys and the initrd key under /mnt/persist
+#      (paths in impermanence.nix and hardware.nix)
+#   5. sudo nixos-install --flake ...
 #
 { ... }:
 {
@@ -60,7 +70,7 @@
                 settings = {
                   allowDiscards = true;
                   # Default is 3 attempts, after which nothing re-prompts and
-                  # the root device wait below never ends.
+                  # the /nix and /persist device wait below never ends.
                   crypttabExtraOpts = [ "tries=0" ];
                 };
                 extraFormatArgs = [
@@ -78,8 +88,12 @@
                   "4194304"
                   "--pbkdf-parallel"
                   "4"
-                  "--iter-time"
-                  "3000"
+                  # --pbkdf-memory is only a ceiling: with a time target
+                  # (--iter-time) cryptsetup's benchmark lowers it, to 3.0 GiB
+                  # on this machine. A fixed iteration count skips the
+                  # benchmark and keeps the full 4 GiB.
+                  "--pbkdf-force-iterations"
+                  "4"
                   "--sector-size"
                   "4096"
                 ];
@@ -100,41 +114,6 @@
         type = "lvm_vg";
         lvs = {
 
-          root = {
-            size = "200G";
-            content = {
-              type = "filesystem";
-              format = "ext4";
-              mountpoint = "/";
-              mountOptions = [
-                "defaults"
-                "noatime"
-                # The volume only appears once the LUKS passphrase is typed.
-                # With the default 90 s device timeout, a slow unlock drops
-                # stage 1 into emergency mode and kills the Plymouth prompt.
-                "x-systemd.device-timeout=infinity"
-              ];
-            };
-          };
-
-          home = {
-            size = "600G";
-            content = {
-              type = "filesystem";
-              format = "ext4";
-              # -m 1: non-system volume, 1% anti-fragmentation reserve (default 5% = ~30G)
-              extraArgs = [
-                "-m"
-                "1"
-              ];
-              mountpoint = "/home";
-              mountOptions = [
-                "defaults"
-                "noatime"
-              ];
-            };
-          };
-
           # Swap volume - 36GB (hibernation: RAM + headroom)
           swap = {
             size = "36G";
@@ -144,31 +123,63 @@
             };
           };
 
-          # Games volume - ~2.8TB - ext4
-          # ext4 (not xfs) so it can shrink as well as grow
-          # 98%FREE keeps ~55G of VG extents free: LVM snapshots, e2scrub, grow headroom
-          games = {
-            size = "98%FREE";
-            # Must be created after the fixed-size LVs or it eats their space;
-            # disko only auto-defers sizes containing "100%", not 98%FREE
-            priority = 2000;
+          # disko creates "100%" sizes after the fixed ones
+          main = {
+            size = "100%FREE";
             content = {
-              type = "filesystem";
-              format = "ext4";
-              # -m 0: no root-reserve on pure data volume (default 5% = ~140G wasted)
+              type = "btrfs";
               extraArgs = [
-                "-m"
-                "0"
+                "-f"
+                "-L"
+                "brightfalls"
               ];
-              mountpoint = "/games";
-              mountOptions = [
-                "defaults"
-                "noatime"
-              ];
+              subvolumes =
+                let
+                  options = [
+                    "compress=zstd:1"
+                    "noatime"
+                  ];
+                  # The volume only appears once the LUKS passphrase is typed.
+                  # With the default 90 s device timeout, a slow unlock drops
+                  # stage 1 into emergency mode and kills the Plymouth prompt.
+                  initrdOptions = options ++ [ "x-systemd.device-timeout=infinity" ];
+                in
+                {
+                  "@nix" = {
+                    mountpoint = "/nix";
+                    mountOptions = initrdOptions;
+                  };
+                  "@persist" = {
+                    mountpoint = "/persist";
+                    mountOptions = initrdOptions;
+                  };
+                  "@home" = {
+                    mountpoint = "/home";
+                    mountOptions = options;
+                  };
+                  "@games" = {
+                    mountpoint = "/games";
+                    mountOptions = options;
+                  };
+                  "@tmp" = {
+                    mountpoint = "/tmp";
+                    mountOptions = options;
+                  };
+                };
             };
           };
 
         };
+      };
+    };
+
+    nodev = {
+      "/" = {
+        fsType = "tmpfs";
+        mountOptions = [
+          "size=4G"
+          "mode=755"
+        ];
       };
     };
   };
