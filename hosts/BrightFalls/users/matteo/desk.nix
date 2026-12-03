@@ -76,11 +76,8 @@ in
       memory.moduleSensor = "spd5118";
       storage = {
         hwmon = "nvme";
-        mounts = [
-          "/"
-          "/home"
-          "/games"
-        ];
+        # /home and /games are subvolumes of the same pool: same numbers as /.
+        mounts = [ "/" ];
       };
     };
 
