@@ -78,8 +78,7 @@ in
         hwmon = "nvme";
         mounts = [
           "/"
-          "/home"
-          "/games"
+          "/nix"
         ];
       };
     };

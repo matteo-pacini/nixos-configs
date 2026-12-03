@@ -144,7 +144,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `drmDevices` | `AQ_DRM_DEVICES`, or nothing when null | `/dev/dri/dgpu`, `/dev/dri/igpu` | null |
 | `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
 | `fleet.repo` | The fleet panel's GitHub repository; defaults to the first comin remote when comin is on | the default | the default |
-| `system.*` | The hardware the System panel reads and draws ([System panel](#system-panel), "Per-host description") | the UM890 Pro and DEG1: k10temp, an amdgpu card and APU, two memory modules, the NVMe, `/`, `/home`, `/games` | the MacBook Pro 16: SMC sensors by label, three CPU clusters, the Apple GPU, unified memory, the NVMe, `/`, `/home`, two fans, system power, AC, the lid |
+| `system.*` | The hardware the System panel reads and draws ([System panel](#system-panel), "Per-host description") | the UM890 Pro and DEG1: k10temp, an amdgpu card and APU, two memory modules, the NVMe, `/`, `/nix` | the MacBook Pro 16: SMC sensors by label, three CPU clusters, the Apple GPU, unified memory, the NVMe, `/`, `/home`, two fans, system power, AC, the lid |
 | NixOS `user`, `audio.output`, `audio.input` | The desk user (greetd's first login, the `locked.json` files, and the Home Manager `custom.desk.enable`, on by default with the NixOS one); the DAC and microphone (node name and label) whose WirePlumber rules the audio panel's "Set in Nix" rows report | the defaults: `custom.host.user`; the Modi, the Blue (`audio.dock.enable`) | the defaults |
 | NixOS `audio.dock.enable`, `audio.dock.surround` | The dock's Modi 2 and Blue microphone rules, and the two HRIR surround sinks on the Modi (`modules/nixos/desk-audio/`, [Audio panel](#audio-panel)) | both | `enable` only |
 
@@ -1135,7 +1135,7 @@ description".
   temperature, fan rpm and duty, power, clocks, voltage, which outputs it
   drives, a throttling tag only while the card reports throttling); iGPU
   (load, VRAM, clock, voltage); Storage and network (NVMe temperature and
-  read/write rate, free space for `/`, `/home`, `/games`, the default
+  read/write rate, free space for `/`, `/nix`, the default
   route's interface rate).
 - **Keys**: ↑↓ choose a section, Enter shows its details (regulator
   temperatures, power limit, who controls the fans, CPU policy and clock
