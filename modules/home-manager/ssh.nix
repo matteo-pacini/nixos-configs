@@ -13,6 +13,7 @@ let
   meshEnable =
     (osConfig.custom.sshMesh.enable or false) && config.home.username == config.custom.host.user;
   lanOnly = mesh.hosts.${meshHost}.lanOnly or false;
+  pqKex = lib.concatStringsSep "," mesh.pqKexAlgorithms;
   # Tailscale first, LAN fallback. The Match block is ordered before the Host
   # block and ssh keeps the first HostName it sees, so the Tailscale name wins
   # whenever its sshd port answers within 2 s; otherwise the LAN name applies.
@@ -24,6 +25,7 @@ let
         User = user;
         IdentityFile = "~/.ssh/mesh";
         Port = toString h.port;
+        KexAlgorithms = pqKex;
       };
     }
     // lib.optionalAttrs (!lanOnly && h ? tailscale) {
@@ -159,6 +161,9 @@ in
           HostName = "github.com";
           User = "git";
           IdentityFile = cfg.github.identityFile;
+          # github.com offers sntrup761x25519-sha512 since 2025-09-17:
+          # https://github.blog/engineering/platform-security/post-quantum-security-for-ssh-access-on-github/
+          KexAlgorithms = pqKex;
         };
       })
       (lib.mkIf (cfg.extraSettings != { }) {
