@@ -5,6 +5,14 @@
 }:
 let
   cfg = config.custom.nix-core;
+
+  meshBuilder =
+    host:
+    import ../shared/mesh-builder.nix {
+      inherit host;
+      fromHost = config.custom.host.name;
+      sshKey = "${config.system.primaryUserHome}/.ssh/mesh";
+    };
 in
 {
   options.custom.nix-core = {
@@ -60,20 +68,14 @@ in
       # local; only Linux builds are offloaded.
       (lib.mkIf cfg.nexusBuilder.enable {
         nix.buildMachines = [
-          (import ../shared/nexus-builder.nix {
-            sshKey = "${config.system.primaryUserHome}/.ssh/mesh";
-            lanOnly = (import ../../lib/ssh-mesh.nix).hosts.${config.custom.host.name}.lanOnly or false;
-          })
+          (meshBuilder "Nexus")
         ];
         nix.distributedBuilds = true;
         nix.settings.builders-use-substitutes = true;
       })
       (lib.mkIf cfg.nightspringsNixosBuilder.enable {
         nix.buildMachines = [
-          (import ../shared/nightsprings-nixos-builder.nix {
-            sshKey = "${config.system.primaryUserHome}/.ssh/mesh";
-            lanOnly = (import ../../lib/ssh-mesh.nix).hosts.${config.custom.host.name}.lanOnly or false;
-          })
+          (meshBuilder "NightSprings-NixOS")
         ];
         nix.distributedBuilds = true;
         nix.settings.builders-use-substitutes = true;

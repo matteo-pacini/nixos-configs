@@ -10,9 +10,16 @@ let
   # (nrBuildUsers), which these builders feed, so that recurses.
   sshKey = "/home/${config.custom.host.user}/.ssh/mesh";
 
-  nightspringsBuilder = import ../shared/nightsprings-builder.nix { inherit sshKey; };
+  meshBuilder =
+    host:
+    import ../shared/mesh-builder.nix {
+      inherit host sshKey;
+      fromHost = config.custom.host.name;
+    };
 
-  nightspringsNixosBuilder = import ../shared/nightsprings-nixos-builder.nix { inherit sshKey; };
+  nightspringsBuilder = meshBuilder "NightSprings";
+
+  nightspringsNixosBuilder = meshBuilder "NightSprings-NixOS";
 
   # The builders used without --builders while distributedBuilds is off:
   # each builds only systems this host does not build natively. Nexus is
@@ -94,7 +101,7 @@ in
       }
       (lib.mkIf cfg.nexusBuilder.enable {
         nix.buildMachines = [
-          (import ../shared/nexus-builder.nix { inherit sshKey; })
+          (meshBuilder "Nexus")
         ];
         nix.distributedBuilds = cfg.nexusBuilder.automatic;
         nix.settings.builders-use-substitutes = true;
