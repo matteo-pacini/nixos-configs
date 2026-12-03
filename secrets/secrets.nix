@@ -38,7 +38,7 @@ in
   "nexus/fpnas-sync-key.age".publicKeys = [ nexusPq ];
   "nexus/zigbee2mqtt.env.age".publicKeys = [ nexusPq ];
   "nexus/fuel-finder.age".publicKeys = [ nexusPq ];
-  "nexus/fuel-finder-station.age".publicKeys = [ nexus ];
+  "nexus/fuel-finder-station.age".publicKeys = [ nexusPq ];
   "nexus/ssh-mesh-ca.age".publicKeys = [ nexus ];
 
   "worklaptop/attic-netrc.age".publicKeys = [ worklaptop ];
