@@ -5,16 +5,16 @@
 
 buildNpmPackage rec {
   pname = "calendar-card-pro";
-  version = "6.1.1";
+  version = "6.2.0";
 
   src = fetchFromGitHub {
     owner = "alexpfau";
     repo = "calendar-card-pro";
     tag = "v${version}";
-    hash = "sha256-3dTQJDYblcFIduamKbcbQbvEBbqS60A5tZygVSza/sM=";
+    hash = "sha256-ER/Wkx+uu+OGbQvrvQxFZCzDaYmQSqwxoZsEE+QGQ80=";
   };
 
-  npmDepsHash = "sha256-3s5LBRMMYaVOzVieN+rV1bdFDBtFjoOdgwBjFraxvWQ=";
+  npmDepsHash = "sha256-zdscmrWGUGKJ526Injz6L5hRb4VB0wYjR7u5cZ+lKG0=";
 
   # Ships chunks beside the card: it lazily imports ./editor.js, which loads
   # ./editor-<locale>.js for its translations, so every one must land in the
