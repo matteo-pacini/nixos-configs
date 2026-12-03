@@ -79,8 +79,8 @@
 # /proc/device-tree, /sys/kernel/debug, the state directory, /run/user and
 # /proc, for the tests.
 # Until drm/apple reconnects a Type-C sink dropped after the relink window
-# while its port still has HPD high (no upstream issue or PR yet):
-# WAIT-FOR manual: none (checked 2026-11-30)
+# while its port still has HPD high:
+# WAIT-FOR closed: https://github.com/aurora-silicon/linux/issues/3703
 
 export LC_ALL=C
 sys=${DESK_TYPEC_SYSFS:-/sys}
