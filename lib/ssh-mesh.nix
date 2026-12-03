@@ -131,4 +131,13 @@ in
   # before their certs expire. Revokes all certs ever issued under that ID,
   # so remove the entry before re-adding a host with the same principal.
   revokedKeyIds = [ ];
+
+  # Hybrid post-quantum key exchanges (ML-KEM-768 or sntrup761, each with
+  # X25519): what a destination's sshd offers with custom.sshMesh.pqOnlyKex,
+  # and what clients offer to mesh hosts, mesh-ca and github.com.
+  pqKexAlgorithms = [
+    "mlkem768x25519-sha256"
+    "sntrup761x25519-sha512"
+    "sntrup761x25519-sha512@openssh.com"
+  ];
 }
