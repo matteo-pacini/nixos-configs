@@ -2,6 +2,9 @@
 {
   imports = [
     ./nix-core.nix
+    # Right after ./nix-core.nix: list options (systemPackages) merge in
+    # import order.
+    ../shared/nix-core-common.nix
     ./locale.nix
     ./bluetooth.nix
     ./fonts.nix
