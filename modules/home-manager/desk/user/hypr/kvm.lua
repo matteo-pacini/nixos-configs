@@ -18,7 +18,6 @@
 -- no description (aquamarine reads it only when DRM connects the connector),
 -- and no `desc:` rule matches it until DRM connects it again. While away,
 -- every such output is also turned off by its connector name.
--- WAIT-FOR manual: none (checked 2026-11-30)
 local M = {}
 
 -- The state file, or nil without XDG_RUNTIME_DIR.

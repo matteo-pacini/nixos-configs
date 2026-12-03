@@ -389,8 +389,8 @@ in
         # controllers to connectors (DRM not up yet at boot) it exits 1 and is
         # tried again a minute later.
         # Until drm/apple reconnects a Type-C sink dropped after the relink
-        # window while its port still has HPD high (no upstream issue or PR yet):
-        # WAIT-FOR manual: none (checked 2026-11-30)
+        # window while its port still has HPD high:
+        # WAIT-FOR closed: https://github.com/aurora-silicon/linux/issues/3703
         lib.mkIf config.home-manager.users.${cfg.user}.custom.desk.kvm.typecReprobe {
           assertions = [
             {

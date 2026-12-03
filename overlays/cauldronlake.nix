@@ -1,5 +1,5 @@
 (self: super: {
-  # gnome-shell 50.2: racy SIGSEGV at session start in the vendored gvc
+  # gnome-shell 51.1: racy SIGSEGV at session start in the vendored gvc
   # subproject — update_card() derefs pa_card_info.active_profile->name, but
   # pipewire-pulse can transiently report a card with zero profiles during
   # bring-up ("profiles inconsistent"), making active_profile NULL. Kills the
