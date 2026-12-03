@@ -118,6 +118,7 @@ The short version:
 | Weekly update scripts (lock, Caddy hash, package updaters, report) | `.github/scripts/update/` |
 | Agenix secret definitions | `secrets/secrets.nix` |
 | Nexus storage docs | `docs/nexus/` |
+| BrightFalls tmpfs root (what persists, adding a persisted path, what a reboot loses), reinstall runbook | `docs/brightfalls/README.md`, `docs/brightfalls/install-handbook.md`; persist list: `hosts/BrightFalls/impermanence.nix` |
 | CI/CD | `.github/workflows/` |
 | Auto-deploy (comin, `deploy` branch) | `docs/auto-deploy-handbook.md` |
 | SSH mesh: who may SSH into which host, the user CA, `custom.sshMesh` (host from `custom.host.name`) | `docs/ssh-mesh-handbook.md`; data in `lib/ssh-mesh.nix` |

@@ -14,7 +14,8 @@
   # principal: cert principal for logins into this host, and the cert key ID
   #   (source identity) when this host is the client.
   # user: account mesh logins land in. lan/tailscale/port: only on hosts that
-  #   run sshd. hostKey: /etc/ssh/ssh_host_ed25519_key.pub, also the agenix
+  #   run sshd. hostKey: /etc/ssh/ssh_host_ed25519_key.pub (BrightFalls:
+  #   /persist/etc/ssh/ssh_host_ed25519_key.pub), also the agenix
   #   recipient for this host. lanOnly: this host has no Tailscale, so its
   #   outbound mesh connections use lan; every other source uses tailscale.
   #   A destination without tailscale is reached over lan only.

@@ -96,6 +96,7 @@ with `--store` gets a 401 **by design** — that is not a fault.
 ### Adding a new host
 
 1. Get the host's SSH host key: `cat /etc/ssh/ssh_host_ed25519_key.pub`
+   (BrightFalls: `/persist/etc/ssh/ssh_host_ed25519_key.pub`)
 2. Add it to `secrets/secrets.nix` and declare
    `"<host>/attic-netrc.age"` for it.
 3. Create the secret (netrc format, see below) encrypted to that key,

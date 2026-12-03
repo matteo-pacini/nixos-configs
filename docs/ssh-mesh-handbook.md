@@ -79,7 +79,7 @@ To rotate without a gap, first deploy both CA public keys (`TrustedUserCAKeys` a
 
 1. Add it to `hosts` in `lib/ssh-mesh.nix`:
    - `principal`: lowercase host name. It's both the cert key ID when the host connects out and the principal other hosts need to log into it.
-   - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host. Mesh hosts pin it in `known_hosts`, and `secrets/secrets.nix` uses it as the host's agenix recipient.
+   - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host (`/persist/etc/ssh/` on a host with a tmpfs root, like BrightFalls). Mesh hosts pin it in `known_hosts`, and `secrets/secrets.nix` uses it as the host's agenix recipient.
    - `user`, `lan`, `tailscale`, `port`: only if the host runs sshd (accepts mesh logins). On NixOS sshd listens on `port`; on macOS the port is 22, because launchd owns the socket and ignores `Port`.
    - `lanOnly = true`: only if the host has no Tailscale. Its outbound mesh connections then use `lan` instead of `tailscale`.
 2. Add it to `allow`: as a source with its destinations, and/or in other hosts' destination lists.

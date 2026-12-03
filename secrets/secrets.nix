@@ -2,6 +2,7 @@
 #
 # Use SSH public keys directly (agenix/age supports them natively)
 # Get host key with: cat /etc/ssh/ssh_host_ed25519_key.pub
+# (BrightFalls: /persist/etc/ssh/ssh_host_ed25519_key.pub)
 #
 # To re-encrypt all secrets after modifying this file:
 #   cd secrets && agenix --rekey -i /path/to/valid/identity
