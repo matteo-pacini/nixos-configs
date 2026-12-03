@@ -1,6 +1,6 @@
 # Sourced by writeShellApplication (packages/ssh-mesh-sign.nix), which
 # provides the shebang, `set -euo pipefail`, the runtime PATH and
-# MESH_CA_KEY / MESH_CA_PUB / MESH_PRINCIPALS.
+# MESH_CA_KEY / MESH_TRUSTED_CAS / MESH_PRINCIPALS.
 
 usage() {
   cat <<'EOF'
@@ -31,8 +31,8 @@ if [ -n "${SSH_USER_AUTH:-}" ]; then
   info="$(cut -d' ' -f2,3 <<<"$auth" | ssh-keygen -L -f -)"
   key_id="$(sed -n 's/^ *Key ID: "\(.*\)"$/\1/p' <<<"$info")"
   signing_ca="$(sed -n 's/^ *Signing CA: [A-Z0-9-]* \(SHA256:[^ ]*\).*/\1/p' <<<"$info")"
-  [ "$signing_ca" = "$(ssh-keygen -l -f "$MESH_CA_PUB" | cut -d' ' -f2)" ] ||
-    die "caller cert not signed by the mesh CA"
+  grep -qxF -- "$signing_ca" <(ssh-keygen -l -f "$MESH_TRUSTED_CAS" | cut -d' ' -f2) ||
+    die "caller cert not signed by a mesh CA"
 else
   case "${1:-}" in
     --host)

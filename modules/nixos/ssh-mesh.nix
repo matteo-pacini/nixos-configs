@@ -39,7 +39,7 @@ in
             # NixOS defaults this to true, which lets PAM prompt for a password.
             # A host's initrd sshd (BrightFalls' LUKS unlock) has its own config.
             KbdInteractiveAuthentication = false;
-            TrustedUserCAKeys = "${pkgs.writeText "ssh-mesh-ca.pub" mesh.caPublicKey}";
+            TrustedUserCAKeys = "${pkgs.writeText "ssh-mesh-ca.pub" (lib.concatLines mesh.trustedCaKeys)}";
             # The path users.users.<u>.openssh.authorizedPrincipals writes to.
             AuthorizedPrincipalsFile = "/etc/ssh/authorized_principals.d/%u";
             RevokedKeys = "${pkgs.callPackage ../../lib/ssh-mesh-krl.nix { }}";
