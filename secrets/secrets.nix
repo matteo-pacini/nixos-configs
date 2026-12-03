@@ -51,6 +51,7 @@ in
   "worklaptop/attic-netrc.age".publicKeys = [ worklaptop ];
 
   "brightfalls/attic-netrc.age".publicKeys = [ brightfalls ];
+  "brightfalls/matteo-password.age".publicKeys = [ brightfalls ];
   # MQTT broker and Zigbee2MQTT device names for the office panel's desk-mqtt.
   "brightfalls/office-mqtt.age".publicKeys = [ brightfalls ];
 
