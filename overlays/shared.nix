@@ -98,6 +98,14 @@
     # nixos-unstable's 2.1.4 still prices OpenRouter turns from the catalog.
     opencode = masterPkgs.opencode;
 
+    # Tailscale from the master pin: from 1.106, WireGuard handshakes between
+    # two peers both on 1.106 or later add ML-KEM-768
+    # (https://tailscale.com/changelog#client). services.tailscale's default
+    # package (NixOS and nix-darwin) is pkgs.tailscale, so every host that
+    # enables it picks this up.
+    # WAIT-FOR unstable: NixOS/nixpkgs#596873
+    tailscale = masterPkgs.tailscale;
+
     # Herdr ahead of nixpkgs: core 0.1.21 and app 0.1.16 carry the pane size
     # fixes for terminals shown on more than one machine.
     # WAIT-FOR version: herdr-core >= 0.1.21: https://github.com/herdrdev/herdr-core/releases/tag/v0.1.21
