@@ -18,8 +18,6 @@ Everything the install restores sits in one folder on Nexus:
 | Path under `nexus:/diskpool/matteo/brightfalls-2026-12/` | What |
 |---|---|
 | `Repositories/` | `~/Repositories` |
-| `home/` | `/home/matteo` minus Repositories and rebuildable caches |
-| `games/` | `/games` minus the Steam games (re-downloaded) |
 | `bf-rootstate.tar.age` | root-only system state and the SSH keys, age-encrypted |
 | `bf-luks-header.img` | the new LUKS header, taken after format |
 
@@ -66,49 +64,13 @@ print nothing.
 ```bash
 D=nexus:/diskpool/matteo/brightfalls-2026-12
 
-# Repositories: already on Nexus, gate only
+# Repositories: final pass over the earlier copy, then the gate
+rsync -aH --numeric-ids --delete --info=progress2 ~/Repositories/ $D/Repositories/ ; echo "exit $?"
 rsync -aHn --checksum --itemize-changes ~/Repositories/ $D/Repositories/
-
-# Home, minus Repositories and rebuildable caches
-cat > ~/brightfalls-home-excludes.txt <<'EOF'
-/Repositories/
-/.cache/
-/.cargo/registry/
-/.cargo/git/
-/.npm/
-/go/pkg/
-/.gradle/
-/.nuget/
-/.ccache/
-/.local/share/NuGet/
-/.local/share/containers/
-/.local/share/OutbreakRecomp-build/
-/.local/share/baloo/
-/.local/share/Steam/steamapps/common/
-/.local/share/Steam/steamapps/shadercache/
-/.local/share/Steam/steamapps/downloading/
-/.local/share/Steam/steamapps/temp/
-/.local/state/desk-nest/
-/.debug/
-/steam-*.log
-/.zcompdump*
-EOF
-rsync -aHAX --numeric-ids --info=progress2 --exclude-from=$HOME/brightfalls-home-excludes.txt \
-  /home/matteo/ $D/home/ ; echo "exit $?"
-rsync -aHAXn --numeric-ids --checksum --itemize-changes \
-  --exclude-from=$HOME/brightfalls-home-excludes.txt /home/matteo/ $D/home/
-
-# Games: non-Steam games and Steam's compatdata (saves, prefixes)
-rsync -aHAX --numeric-ids --info=progress2 \
-  --exclude=/lost+found/ --exclude=/.Trash-1000/ \
-  --exclude=/SteamLibrary/steamapps/common/ --exclude=/SteamLibrary/steamapps/shadercache/ \
-  --exclude=/SteamLibrary/steamapps/downloading/ --exclude=/SteamLibrary/steamapps/temp/ \
-  /games/ $D/games/ ; echo "exit $?"
-# gate: the same command with -n --checksum --itemize-changes
 ```
 
-Home keeps `~/.local/share/Steam/steamapps/compatdata` on purpose: the
-prefixes of non-Steam shortcuts hold their saves.
+Nothing else in `/home` or on `/games` is kept: the new home starts
+empty, and the Steam games are re-downloaded.
 
 ## 3. Root-state tarball
 
@@ -269,19 +231,12 @@ The fingerprint check is the guard that matters: if the restored host key
 is not the one the commit's secrets are encrypted to, agenix decrypts
 nothing — including matteo's password (`users.mutableUsers = false`).
 
-Install, then restore `/home` before the first boot:
+Install:
 
 ```bash
 # root stays locked; matteo administers through sudo
 sudo nixos-install --flake /tmp/cfg#BrightFalls --no-root-passwd 2>&1 | tee /tmp/install.log
 grep -nE 'agenix|warning|error|password' /tmp/install.log
-
-D=nexus:/diskpool/matteo/brightfalls-2026-12
-sudo rsync -aHAX --numeric-ids --info=progress2 -e 'ssh -i /root/.ssh/mesh' \
-  $D/home/ /mnt/home/matteo/ ; echo "exit $?"
-sudo rsync -aH --numeric-ids --info=progress2 -e 'ssh -i /root/.ssh/mesh' \
-  $D/Repositories/ /mnt/home/matteo/Repositories/ ; echo "exit $?"
-sudo chown 1000:100 /mnt/home/matteo; sudo chmod 700 /mnt/home/matteo
 ```
 
 `nixos-install` does not fail on activation errors (`nixos-enter` runs
@@ -341,8 +296,11 @@ sudo cryptsetup close cryptroot; reboot
 - **Compression**: `sudo nix shell nixpkgs#compsize -c compsize -x /nix`.
 - **Journal**: `journalctl -b -p warning | grep -iE 'persist|mount|impermanence|agenix|tmpfiles'`.
 - **Steam**: Settings → Storage: remove the stale old library entry, add
-  `/games/SteamLibrary`, reinstall the games. Then restore the rest:
-  `rsync -aHAX nexus:/diskpool/matteo/brightfalls-2026-12/games/ /games/`.
+  `/games/SteamLibrary`, reinstall the games.
+- **Mesh key**: the home starts empty, so BrightFalls has no `~/.ssh/mesh`.
+  Enrol it as in [Bootstrap a host](../ssh-mesh-handbook.md#bootstrap-a-host-first-certificate-or-after-expiry)
+  (principal `brightfalls`), then check `ssh nexus true`.
+- **Repositories**: `rsync -aH --numeric-ids --info=progress2 nexus:/diskpool/matteo/brightfalls-2026-12/Repositories/ ~/Repositories/; echo "exit $?"`.
 - **LUKS header**: copy the backup off stick B to offline storage:
   `scp /media/b/bf/bf-luks-header.img nexus:/diskpool/matteo/brightfalls-2026-12/`.
 - **Stale EFI entries**: `efibootmgr` — delete leftovers with
@@ -357,7 +315,7 @@ sudo cryptsetup close cryptroot; reboot
 |---|---|
 | Merged, not installed | Don't release the held generation. If it was released, boot the previous systemd-boot entry and run `comin-deploy mode manual` |
 | Rehearsal | Reboot |
-| After disko | The old data is gone. Reinstall the old layout from the last `deploy` commit before the merge (its closure is in attic): disko, untar the tarball into `/mnt` (the old layout keeps `/etc/shadow` there), `chown root:root` the restored host keys, `nixos-install --no-root-passwd`, restore home and games. The old commit expects the **old** host key, which is the tarball's `etc/ssh` |
+| After disko | The old data is gone. Reinstall the old layout from the last `deploy` commit before the merge (its closure is in attic): disko, untar the tarball into `/mnt` (the old layout keeps `/etc/shadow` there), `chown root:root` the restored host keys, `nixos-install --no-root-passwd`, restore Repositories. The old commit expects the **old** host key, which is the tarball's `etc/ssh` |
 | During the install | `sudo disko --mode mount --flake /tmp/cfg#BrightFalls` mounts without formatting; fix and re-run from the seed step |
 | First boot broken | Boot stick A, `disko --mode mount`, then `nixos-enter --root /mnt` or re-run `nixos-install` from a fixed commit |
 
