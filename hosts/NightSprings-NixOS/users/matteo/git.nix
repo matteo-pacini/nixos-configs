@@ -6,7 +6,7 @@
     signing = {
       enable = true;
       allowedSignersContent = ''
-        * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILrPevTuRCf6Vv3a4G5WFxU/mFVuern2+pTQbneg3KNB
+        * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOk0UelQH1PwwrCdUy32uPMwC6QFhG50x2XTHX/J9FJM
       '';
     };
   };
