@@ -17,6 +17,7 @@
     ./printer.nix
     ./virtualization.nix
     ./disko.nix
+    ./vm.nix
     ./secrets.nix
   ];
 
