@@ -99,19 +99,15 @@ scp ~/bf-rootstate.tar.age nexus:/diskpool/matteo/brightfalls-2026-12/
 tar reports paths that do not exist and archives the rest. Members are
 stored without the leading `/`.
 
-USB stick B (not the ISO stick) carries what the ISO needs to reach
-Nexus without this machine: the tarball, the mesh key (Nexus accepts
-BrightFalls only with it), a pinned `known_hosts` for Nexus
-(`hosts.Nexus.hostKey` in `lib/ssh-mesh.nix`), and a bundle of this repo.
-`~/.ssh/mesh*` rotates about weekly, so copy it on the day of the wipe:
+USB stick B (not the ISO stick) carries the tarball and a bundle of this
+repo, so the install does not depend on Nexus or GitHub being reachable.
+From the ISO, Nexus is reached with matteo's password: Nexus allows it
+for matteo from 192.168.10.0/24 (`hosts/Nexus/services/openssh.nix`).
 
 ```bash
 M=/run/media/matteo/<stickB>
-install -d -m 700 $M/bf $M/bf/ssh
+install -d -m 700 $M/bf
 cp ~/bf-rootstate.tar.age $M/bf/
-cp ~/.ssh/{mesh,mesh.pub,mesh-cert.pub} $M/bf/ssh/
-K=$(nix eval --raw -f lib/ssh-mesh.nix hosts.Nexus.hostKey)
-printf '%s\n' "[nexus.home.internal]:1788 $K" "[192.168.10.14]:1788 $K" > $M/bf/ssh/known_hosts
 git bundle create $M/bf/nixos-configs.bundle --all
 sync
 ```
@@ -134,10 +130,7 @@ fully (no hibernation image pending), unplug the eGPU, boot stick A:
 ```bash
 nmcli -t dev status; getent hosts nexus.home.internal   # else use 192.168.10.14
 sudo mkdir -p /media/b && sudo mount /dev/disk/by-id/usb-<stickB>-part1 /media/b
-sudo install -d -m 700 /root/.ssh
-sudo install -m 600 /media/b/bf/ssh/mesh /root/.ssh/mesh
-sudo install -m 644 /media/b/bf/ssh/mesh-cert.pub /media/b/bf/ssh/known_hosts /root/.ssh/
-sudo ssh -i /root/.ssh/mesh -o StrictHostKeyChecking=yes nexus 'ls /diskpool/matteo/brightfalls-2026-12'
+ssh nexus 'ls /diskpool/matteo/brightfalls-2026-12'   # matteo's Nexus password; needs a 192.168.10.x address
 nix shell nixpkgs#age -c age -d /media/b/bf/bf-rootstate.tar.age | tar -tf - | head
 git clone https://github.com/matteo-pacini/nixos-configs /tmp/cfg   # or the bundle on stick B
 cd /tmp/cfg && git checkout <commit to install>
@@ -163,8 +156,8 @@ key's (step 1).
 
 ## 6. Wipe and install (booted from stick A)
 
-Continue from the rehearsal: network up, stick B at `/media/b`, root's
-mesh key installed, `/tmp/cfg` on the `deploy` commit.
+Continue from the rehearsal: network up, stick B at `/media/b`, `/tmp/cfg`
+on the `deploy` commit.
 
 ```bash
 # Optional, DESTROYS THE DISK: 4K LBA format. The P310 lists format 1 as
@@ -311,8 +304,7 @@ sudo cryptsetup close cryptroot; reboot
   `scp /media/b/bf/bf-luks-header.img nexus:/diskpool/matteo/brightfalls-2026-12/`.
 - **Stale EFI entries**: `efibootmgr` — delete leftovers with
   `efibootmgr -b XXXX -B`.
-- **Clean up** once stable: `sudo rm -rf /persist/.restore`; wipe stick
-  B's mesh key. Keep the tarball and the header backup offline: they hold
+- **Clean up** once stable: `sudo rm -rf /persist/.restore`. Keep the tarball and the header backup offline: they hold
   the old keys and the keyslots.
 
 ## Rollback
