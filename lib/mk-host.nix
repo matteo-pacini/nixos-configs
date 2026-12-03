@@ -40,9 +40,17 @@ let
     custom.host = { inherit name user system; };
   };
 
+  # A host with an ageKey in the mesh data has its post-quantum identity at
+  # /etc/agenix/host-pq.key; files encrypted to that key decrypt only with it.
+  hasPqIdentity = (import ./ssh-mesh.nix).hosts.${name} ? ageKey;
+
   agenix = [
     inputs.agenix.${class + "Modules"}.default
-    { age.identityPaths = [ "/etc/ssh/ssh_host_ed25519_key" ]; }
+    {
+      age.identityPaths = lib.optional hasPqIdentity "/etc/agenix/host-pq.key" ++ [
+        "/etc/ssh/ssh_host_ed25519_key"
+      ];
+    }
   ];
 
   homeManager = [

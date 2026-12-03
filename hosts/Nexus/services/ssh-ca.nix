@@ -3,7 +3,7 @@ let
   mesh = import ../../../lib/ssh-mesh.nix;
   signer = pkgs.callPackage ../../../packages/ssh-mesh-sign.nix {
     caKey = config.age.secrets."nexus/ssh-mesh-ca".path;
-    inherit (mesh) caPublicKey;
+    inherit (mesh) trustedCaKeys;
     # Keyed by cert key ID, which is the source host's principal.
     principals = builtins.listToAttrs (
       map (src: {

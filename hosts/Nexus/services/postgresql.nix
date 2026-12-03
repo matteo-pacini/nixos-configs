@@ -31,7 +31,6 @@ in
       "radarr-log"
       "sonarr-main"
       "sonarr-log"
-      "grafana"
       # Metron (named after its old name, ZPMyFitnessCards), owned by hass
       # below.
       "zp_my_fitness"
@@ -56,10 +55,6 @@ in
       # Sonarr user (ownership set via script, db names don't match username)
       {
         name = "sonarr";
-      }
-      {
-        name = "grafana";
-        ensureDBOwnership = true;
       }
     ];
   };

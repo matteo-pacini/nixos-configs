@@ -1,25 +1,31 @@
 {
-  writeShellApplication,
+  lib,
+  writers,
   coreutils,
   gh,
   git,
-  gnugrep,
   gnused,
   openssh,
 }:
 
-writeShellApplication {
-  name = "rotate-github-key";
+(writers.writeNuBin "rotate-github-key" {
   # sudo and nixos-rebuild/darwin-rebuild are intentionally taken from the
   # user's PATH, not pinned here.
-  runtimeInputs = [
-    coreutils
-    gh
-    git
-    gnugrep
-    gnused
-    openssh
+  makeWrapperArgs = [
+    "--prefix"
+    "PATH"
+    ":"
+    (lib.makeBinPath [
+      coreutils
+      gh
+      git
+      gnused
+      openssh
+    ])
   ];
-  text = builtins.readFile ./rotate-github-key.sh;
-  meta.description = "Rotate this host's GitHub SSH key (auth + signing) and update nixos-configs";
-}
+} ./rotate-github-key.nu).overrideAttrs
+  (old: {
+    meta = old.meta // {
+      description = "Rotate this host's GitHub SSH key (auth + signing) and update nixos-configs";
+    };
+  })

@@ -34,6 +34,15 @@ PR merged ─► master ─► build.yml builds all 6 configs, pushes closures t
 
 NightSprings-NixOS is in `build.yml` (built on an `ubuntu-24.04-arm` runner), so attic holds its closure at a `deploy` commit: after a fetch its comin substitutes it from attic instead of building on the Mac.
 
+On the Macs, comin also points `/nix/var/nix/profiles/system` at each system it switches to, before activating it (`patches/comin/002-darwin-set-system-profile.patch`, until nlewo/comin#232 is in a pinned release). nix-darwin's `org.nixos.activate-system` daemon re-applies `/etc` and `/run/current-system` from that profile at boot and whenever activation reloads it, which it does when the daemon's launchd plist has changed. Without the patch a reboot, or such a reload, brings back the system of the last `darwin-rebuild switch`. A `testing-<Host>` deployment (`test`) does not set the profile, so the next reboot returns to the last switched system, and so can such a reload.
+
+After the commit that brings the patched comin reaches a Mac, run this once on it: the old comin deployed that commit and did not set the profile.
+
+```bash
+sudo nix-env --profile /nix/var/nix/profiles/system --set "$(readlink -f /run/current-system)"
+sudo launchctl kickstart -k system/org.nixos.activate-system   # re-applies /etc from the profile
+```
+
 Deploys send no messages: the herdr Deploy panel shows each host's state (held, staged, reboot pending, failed). Elsewhere, `comin status` on the host.
 
 ### Confirmed deployments
@@ -85,9 +94,11 @@ tail -f /var/log/comin.log        # Darwin
 
 **Trying a change on one host without merging:** push it to `testing-<Host>` (for example `testing-Nexus`). comin deploys it with `test`, so it is live until the next reboot and never becomes the boot default. Then merge it to `master` as usual and delete the branch.
 
+**Macs: is /etc current?** `readlink -f /nix/var/nix/profiles/system` and `readlink -f /run/current-system` should print the same path, and `readlink /etc/static` should equal `readlink -f /run/current-system/etc`. If not: `sudo nix-env --profile /nix/var/nix/profiles/system --set "$(readlink -f /run/current-system)"`, then `sudo launchctl kickstart -k system/org.nixos.activate-system`.
+
 **Manual rebuilds** still work, but `deploy` is the source of truth: the next commit comin deploys replaces whatever was activated by hand.
 
-**Rolling back:** previous generations stay in the boot menu. comin keeps the last 3 boot entries it created, plus the booted generation, under the `comin` profile (`/nix/var/nix/profiles/system-profiles/comin`). On Nexus this needs the BMC console.
+**Rolling back:** previous generations stay in the boot menu. comin keeps the last 3 boot entries it created, plus the booted generation, under the `comin` profile (`/nix/var/nix/profiles/system-profiles/comin`). On Nexus this needs the BMC console. On the Macs, `sudo darwin-rebuild --rollback` steps back through the `system` profile, which comin moves on every switch.
 
 ## Enrolling a host
 

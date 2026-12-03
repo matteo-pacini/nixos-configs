@@ -78,6 +78,9 @@ All hosts use agenix secrets: Nexus holds the bulk (services, disk keyfiles), an
   ```bash
   cd secrets && agenix --rekey -i /path/to/valid/identity
   ```
+- Every host but CauldronLake has a post-quantum age identity, `/etc/agenix/host-pq.key`, generated on that host with `age-keygen -pq` and not in the repo. Its recipient is the host's `ageKey` in `lib/ssh-mesh.nix` (`nexusPq`, `brightfallsPq`, … in `secrets/secrets.nix`), and `mkHost` puts the identity first in `age.identityPaths`, before the ssh host key. Only Nexus' identity is backed up in 1Password. Most files are encrypted only to post-quantum recipients (`secrets/secrets.nix` says which): decrypting, editing or re-keying one works only on a host it is encrypted to, with `-i /etc/agenix/host-pq.key`; piping a new value into `agenix -e` needs no identity. If age cannot parse a host's identity file, every secret on that host fails to decrypt.
+- age refuses to mix post-quantum and ssh recipients in one file, so a file moves to post-quantum recipients whole, and a file several hosts read needs every one of their post-quantum recipients. CauldronLake has no post-quantum identity and keeps ssh recipients, so a file it reads stays on ssh recipients for every host. `agenix -c` checks only ssh recipients and reports every post-quantum file as failed.
+- Every ssh-recipient file is classical X25519, as was every secret committed before 2026-12, and old ciphertext stays in public git history: treat those values as public. Re-encrypting an old value to a post-quantum recipient does not protect it; only a new value does.
 
 ## Home Assistant (Nexus)
 

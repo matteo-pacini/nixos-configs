@@ -59,7 +59,6 @@ in
     # Both externals come through a KVM switch that does not always drop
     # their hot-plug signal when it switches away; its USB hub always goes.
     # The hubs behind it (other ports) are not it.
-    # WAIT-FOR manual: none (checked 2026-11-30)
     kvm.hub = {
       vendor = "05e3";
       product = "0610";

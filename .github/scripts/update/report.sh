@@ -63,8 +63,9 @@ check() {
         esac
       elif [[ $ref =~ ^https://gitlab\.[^/]+/ ]] && [[ $ref =~ ^(https://[^/]+)/(.+)/-/merge_requests/([0-9]+) ]]; then
         local project=${BASH_REMATCH[2]//\//%2F}
-        state=$(curl -fsS "${BASH_REMATCH[1]}/api/v4/projects/$project/merge_requests/${BASH_REMATCH[3]}" \
-          | jq -r .state 2>/dev/null)
+        # The list endpoint: gitlab.gnome.org answers the single-MR one with 406.
+        state=$(curl -fsS "${BASH_REMATCH[1]}/api/v4/projects/$project/merge_requests?iids%5B%5D=${BASH_REMATCH[3]}" \
+          | jq -r '.[0].state // empty' 2>/dev/null)
       fi
       if [ -z "${state:-}" ]; then
         echo "unknown not checked"

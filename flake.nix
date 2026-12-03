@@ -69,11 +69,10 @@
     # the boot chain, so bump it by hand after reading what changed.
     aurora.url = "github:aurora-silicon/nixos-aurora/fd6219cd121d77ac0e23dbfe52299d712df90dc1";
     # Home Manager for NightSprings-NixOS only, on Aurora's hand-pinned 26.11
-    # nixpkgs. HM master will move to 27.05 and may then use what 26.11
-    # lacks, so this is a master commit still at 26.11, pinned by rev: bump
-    # it by hand with `aurora`, and track release-26.11 once HM cuts it.
-    # WAIT-FOR closed: nix-community/home-manager#10232
-    home-manager-aurora.url = "github:nix-community/home-manager/5f5abf5eb8de62d954232f3797b5bf4505656b91";
+    # nixpkgs. HM master is at 27.05 and may use what 26.11 lacks, so this
+    # tracks the HM release branch matching Aurora's nixpkgs: move it with
+    # an `aurora` bump that changes Aurora's release.
+    home-manager-aurora.url = "github:nix-community/home-manager/release-26.11";
     home-manager-aurora.inputs.nixpkgs.follows = "aurora/nixpkgs";
   };
 

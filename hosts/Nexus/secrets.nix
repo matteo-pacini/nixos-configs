@@ -23,19 +23,6 @@
     mode = "400";
   };
 
-  age.secrets."nexus/grafana-admin-password" = {
-    file = ../../secrets/nexus/grafana-admin-password.age;
-    owner = "grafana";
-    group = "grafana";
-    mode = "770";
-  };
-  age.secrets."nexus/grafana-secret-key" = {
-    file = ../../secrets/nexus/grafana-secret-key.age;
-    owner = "grafana";
-    group = "grafana";
-    mode = "770";
-  };
-
   age.secrets."nexus/zigbee2mqtt.env" = {
     file = ../../secrets/nexus/zigbee2mqtt.env.age;
     owner = "zigbee2mqtt";

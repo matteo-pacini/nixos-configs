@@ -1,4 +1,5 @@
 {
+  lib,
   writeShellApplication,
   writeText,
   coreutils,
@@ -9,7 +10,8 @@
   util-linux,
   # Path to the CA private key, readable by the signing user.
   caKey,
-  caPublicKey,
+  # Public keys of the CAs whose certs callers may authenticate with.
+  trustedCaKeys,
   # Attrset: source key ID -> list of cert principals.
   principals,
 }:
@@ -26,7 +28,7 @@ writeShellApplication {
   ];
   runtimeEnv = {
     MESH_CA_KEY = caKey;
-    MESH_CA_PUB = writeText "ssh-mesh-ca.pub" caPublicKey;
+    MESH_TRUSTED_CAS = writeText "ssh-mesh-trusted-cas.pub" (lib.concatLines trustedCaKeys);
     MESH_PRINCIPALS = writeText "ssh-mesh-principals.json" (builtins.toJSON principals);
   };
   text = builtins.readFile ./ssh-mesh-sign.sh;

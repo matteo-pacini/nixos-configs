@@ -27,12 +27,16 @@ describes the steady-state layout.
 The encrypted `.age` file itself can stay in `secrets/nexus/`; it
 becomes orphaned but harmless once the consumer is removed.
 
-**If you delete it instead, the LUKS key is gone for good.** Restoring
-that slot later then needs a freshly generated key and a new
-`luksFormat` — fine for a replacement disk, impossible if you ever need
-to reopen the original. The 2026-05 retirement deleted
-`nexus/disk1.age`, which is why the 2026-09 restore had to mint a new
-one. Keep the file, or accept the slot is unrecoverable.
+**Deleting it does not destroy the key.** The ciphertext stays in
+public git history, readable by anyone holding the identity it was
+encrypted to. The 2026-05 retirement deleted `nexus/disk1.age`, and the
+2026-09 restore minted a new key rather than dig the old one out of
+history. Keyfiles committed before 2026-12 were encrypted to the
+classical ssh host key, so treat them as public: that is why every data
+disk's keyfile was replaced in 2026-12 (see the Changelog in
+[`diskpool-handbook.md`](diskpool-handbook.md)). Only
+[erasing the LUKS header](#a91-detach-the-fs-layer) makes a disk's old
+keys useless.
 
 ---
 
@@ -190,10 +194,57 @@ with the manual work in between.
 ### Data disk
 
 **Commit 1 — the key only.** Declare the agenix secret and nothing else:
-`hosts/Nexus/secrets.nix` (`age.secrets."nexus/diskN".file`) and `secrets/secrets.nix`.
+`hosts/Nexus/secrets.nix` (`age.secrets."nexus/diskN".file`) and `secrets/secrets.nix`,
+with `publicKeys = [ nexusPq ]` like the other disk keys.
 Leave `diskNumbers`, the crypttab line and the mergerfs branch list
 alone. Switching this is inert: it just drops the keyfile at
 `/run/agenix/nexus/diskN`.
+
+The key is 256 random bytes, generated on Nexus in root-only tmpfs and
+encrypted there with plain `age` to `nexusPq`. Nexus' system closure
+already holds the age that agenix uses; on the workstation, get its path:
+
+```bash
+nix eval --raw .#nixosConfigurations.Nexus.config.age.ageBin
+```
+
+On Nexus, as root, derive the recipient from the identity:
+
+```bash
+sudo install -d -m 700 /run/newkey
+sudo -i
+umask 077
+AGE=<the path above, ending in /bin/age>
+R=$("${AGE}-keygen" -y /etc/agenix/host-pq.key)
+printf %s "$R" | sha256sum
+```
+
+`R` must be `nexusPq` from `secrets/secrets.nix`, Nexus' `ageKey` in
+`lib/ssh-mesh.nix`. The key is about 2,000 characters, so compare hashes
+rather than pasting it; on the workstation:
+
+```bash
+nix eval --raw -f lib/ssh-mesh.nix hosts.Nexus.ageKey | shasum -a 256
+```
+
+Then, still as root on Nexus, generate the key, encrypt it and check
+that it decrypts to the same bytes. Decrypting needs
+`-i /etc/agenix/host-pq.key`, so it works only on Nexus:
+
+```bash
+head -c 256 /dev/urandom > /run/newkey/diskN
+"$AGE" -r "$R" -o /run/newkey/diskN.age /run/newkey/diskN
+"$AGE" -d -i /etc/agenix/host-pq.key /run/newkey/diskN.age | cmp - /run/newkey/diskN
+```
+
+Copy only `/run/newkey/diskN.age`, the ciphertext, to the workstation as
+`secrets/nexus/diskN.age` (e.g. with `scp`), and commit it with commit 1.
+After switching commit 1, check that agenix produced the same bytes,
+then delete the plaintext:
+
+```bash
+sudo cmp /run/newkey/diskN /run/agenix/nexus/diskN && sudo shred -u /run/newkey/diskN
+```
 
 **Manual step — partition, encrypt, format.** Verify the device by
 serial first; kernel names move on every reboot.
@@ -210,12 +261,23 @@ sudo $CRYPTSETUP luksFormat --key-file /run/agenix/nexus/diskN \
   --sector-size 4096 \
   --uuid <LUKS-UUID> --type luks2 --cipher aes-xts-plain64 \
   --key-size 512 --hash sha256 --pbkdf argon2id /dev/sdX1
+sudo $CRYPTSETUP luksAddKey -v --key-file /run/agenix/nexus/diskN /dev/sdX1
+sudo $CRYPTSETUP open --test-passphrase -v /dev/sdX1
 sudo $CRYPTSETUP open /dev/sdX1 diskN --key-file /run/agenix/nexus/diskN
 sudo mkfs.ext4 /dev/mapper/diskN
 ```
 
 `--sector-size 4096` is required for a 4Kn drive (`lsblk -o LOG-SEC`
 reads 4096) and harmless on 512e.
+
+`luksAddKey` gives the disk a second keyslot, a passphrase for when the
+keyfile cannot be decrypted. The keyfile authorises the change; the
+passphrase is typed at cryptsetup's `Enter new passphrase for key slot:`
+prompt, then again to verify. Use the data-disk passphrase kept in
+1Password, and never feed it on stdin. Keep to letters, digits, space,
+`-`, `.` and `,`: at boot systemd's prompt rejects control characters
+and drops Tab, and the console keymap is `us`. The `--test-passphrase`
+line asks for it once more and should print the new slot unlocked.
 
 Use `--key-file`, **not** `< keyfile`. Reading a key from stdin,
 cryptsetup stops at the first newline; `--key-file` reads the whole file
@@ -276,6 +338,9 @@ awk '{print $7*512/1e9 " GB written"}' /sys/block/sdX/stat
 ```
 
 A run that stops after tens of GB did not rebuild anything.
+
+Wipe the old parity disk before it leaves the house; see the end of
+[A9.1](#a91-detach-the-fs-layer).
 
 **`status` is the authority on completion, not the process exiting.** A
 successful sync rewrites `snapraid.content` on every data disk; until
@@ -621,6 +686,29 @@ ls /dev/mapper/diskN 2>&1       # expect "No such file or directory"
 After this, `/dev/sdX` is a plain block device with no DM consumers and
 no FS mounted on top. Safe to read; not yet detached from the kernel.
 
+**Before the drive leaves the house** (RMA, warranty claim, sale),
+erase its LUKS header. That removes every keyslot, so neither the
+keyfile nor the passphrase opens the data any more:
+
+```bash
+sudo cryptsetup erase /dev/sdX1     # the LUKS device: sdX1 or sdX, per lsblk; type YES
+sudo cryptsetup luksDump /dev/sdX1
+```
+
+`luksDump` should show an empty `Keyslots:` section. The data area is
+not overwritten, only made unreadable. A LUKS header backup of that
+disk would restore the slots, so delete any you kept. For the Method 2 locate trick below,
+erase after identifying the caddy; reading the raw device does not need
+the header.
+
+Parity disks are not LUKS: they are plain ext4 holding SnapRAID parity
+computed from the unencrypted file contents. Overwrite the whole device
+before one leaves the house. On 10 TB this takes most of a day:
+
+```bash
+sudo dd if=/dev/zero of=/dev/sdX bs=1M oflag=direct status=progress
+```
+
 #### A9.2 Identify the physical drive
 
 The Nexus chassis fronts a BP13G+EXP SAS expander backplane via an LSI
@@ -749,7 +837,7 @@ Same as A2 — in particular, `backup.timer` must be stopped so it
 does not run `snapraid sync` while the array is in a degraded state.
 
 Note: if Phase B3 requires a `nixos-rebuild switch` (you generated a
-new LUKS UUID instead of reusing the existing one), the switch
+new LUKS UUID instead of reusing the existing one, or a new key), the switch
 re-arms every stopped timer. Re-run the `systemctl stop ...` from A2
 immediately after the rebuild and before starting B4. See the
 Troubleshooting section for why `systemctl mask` is not an option on
@@ -771,19 +859,31 @@ sudo cryptsetup close diskN || true
 lsblk
 ```
 
+If the old disk still answers, erase its LUKS header before pulling it
+([A9.1](#a91-detach-the-fs-layer)).
+
 ### B3. Encrypt and format the replacement
 
 Re-use the existing LUKS UUID for the slot (so `hardware-extra.nix`
 keeps working unchanged), or generate a fresh UUID and update the
 crypttab entry.
 
+Reuse the slot's keyfile only if the old disk's LUKS header was erased
+(see [A9.1](#a91-detach-the-fs-layer)). A dead disk that could not be
+erased still opens with that key, so generate a new one first, as in
+[commit 1](#data-disk) of a data-disk replacement.
+
 ```bash
 # Format with the original UUID:
-sudo cryptsetup luksFormat \
+sudo cryptsetup luksFormat --key-file /run/agenix/nexus/diskN \
   --uuid <existing-luks-uuid> \
   --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256 \
   --pbkdf argon2id \
-  /dev/sdY < /run/agenix/nexus/diskN
+  /dev/sdY
+
+# Passphrase slot, typed at the prompt (see "Data disk" above):
+sudo cryptsetup luksAddKey -v --key-file /run/agenix/nexus/diskN /dev/sdY
+sudo cryptsetup open --test-passphrase -v /dev/sdY
 
 sudo cryptsetup open /dev/sdY diskN --key-file /run/agenix/nexus/diskN
 sudo mkfs.ext4 /dev/mapper/diskN

@@ -1,87 +1,78 @@
 # Centralized key management for agenix
 #
-# Use SSH public keys directly (agenix/age supports them natively)
-# Get host key with: cat /etc/ssh/ssh_host_ed25519_key.pub
+# Recipients are the hosts' keys in lib/ssh-mesh.nix: ageKey (post-quantum),
+# or hostKey (/etc/ssh/ssh_host_ed25519_key.pub) for a host without one.
 #
 # To re-encrypt all secrets after modifying this file:
 #   cd secrets && agenix --rekey -i /path/to/valid/identity
 
 let
   inherit (import ../lib/ssh-mesh.nix) hosts;
-  nexus = hosts.Nexus.hostKey;
-  worklaptop = hosts.WorkLaptop.hostKey;
-  brightfalls = hosts.BrightFalls.hostKey;
-  nightsprings = hosts.NightSprings.hostKey;
-  nightspringsNixos = hosts."NightSprings-NixOS".hostKey;
-  cauldronlake = hosts.CauldronLake.hostKey;
+  # Post-quantum recipients (ageKey). A file moves to them whole: age cannot mix post-quantum and ssh-ed25519 recipients.
+  nexusPq = hosts.Nexus.ageKey;
+  brightfallsPq = hosts.BrightFalls.ageKey;
+  nightspringsPq = hosts.NightSprings.ageKey;
+  nightspringsNixosPq = hosts."NightSprings-NixOS".ageKey;
+  worklaptopPq = hosts.WorkLaptop.ageKey;
 in
 {
-  "nexus/disk0.age".publicKeys = [ nexus ];
-  "nexus/disk1.age".publicKeys = [ nexus ];
-  "nexus/disk2.age".publicKeys = [ nexus ];
-  "nexus/disk3.age".publicKeys = [ nexus ];
-  "nexus/disk4.age".publicKeys = [ nexus ];
-  "nexus/disk5.age".publicKeys = [ nexus ];
-  "nexus/disk6.age".publicKeys = [ nexus ];
-  "nexus/disk7.age".publicKeys = [ nexus ];
-  "nexus/disk8.age".publicKeys = [ nexus ];
-  "nexus/disk9.age".publicKeys = [ nexus ];
+  "nexus/disk0.age".publicKeys = [ nexusPq ];
+  "nexus/disk1.age".publicKeys = [ nexusPq ];
+  "nexus/disk2.age".publicKeys = [ nexusPq ];
+  "nexus/disk3.age".publicKeys = [ nexusPq ];
+  "nexus/disk4.age".publicKeys = [ nexusPq ];
+  "nexus/disk5.age".publicKeys = [ nexusPq ];
+  "nexus/disk6.age".publicKeys = [ nexusPq ];
+  "nexus/disk7.age".publicKeys = [ nexusPq ];
+  "nexus/disk8.age".publicKeys = [ nexusPq ];
+  "nexus/disk9.age".publicKeys = [ nexusPq ];
 
-  "nexus/attic-env.age".publicKeys = [ nexus ];
-  "nexus/attic-netrc.age".publicKeys = [ nexus ];
-  # Telegram bot; also used by the comin deploy hook on BrightFalls/NightSprings/CauldronLake.
-  "nexus/janitor.env.age".publicKeys = [
-    nexus
-    brightfalls
-    nightsprings
-    nightspringsNixos
-    cauldronlake
-  ];
-  "nexus/restic-env.age".publicKeys = [ nexus ];
-  "nexus/restic-password.age".publicKeys = [ nexus ];
-  "nexus/route53-env.age".publicKeys = [ nexus ];
-  "nexus/fpnas-sync-key.age".publicKeys = [ nexus ];
-  "nexus/grafana-admin-password.age".publicKeys = [ nexus ];
-  "nexus/grafana-secret-key.age".publicKeys = [ nexus ];
-  "nexus/zigbee2mqtt.env.age".publicKeys = [ nexus ];
-  "nexus/fuel-finder.age".publicKeys = [ nexus ];
-  "nexus/fuel-finder-station.age".publicKeys = [ nexus ];
-  "nexus/ssh-mesh-ca.age".publicKeys = [ nexus ];
+  "nexus/attic-env.age".publicKeys = [ nexusPq ];
+  "nexus/attic-netrc.age".publicKeys = [ nexusPq ];
+  # Telegram bot credentials for Nexus's alerts (telegram-notify, smartd).
+  "nexus/janitor.env.age".publicKeys = [ nexusPq ];
+  "nexus/restic-env.age".publicKeys = [ nexusPq ];
+  "nexus/restic-password.age".publicKeys = [ nexusPq ];
+  "nexus/route53-env.age".publicKeys = [ nexusPq ];
+  "nexus/fpnas-sync-key.age".publicKeys = [ nexusPq ];
+  "nexus/zigbee2mqtt.env.age".publicKeys = [ nexusPq ];
+  "nexus/fuel-finder.age".publicKeys = [ nexusPq ];
+  "nexus/fuel-finder-station.age".publicKeys = [ nexusPq ];
+  "nexus/ssh-mesh-ca.age".publicKeys = [ nexusPq ];
 
-  "worklaptop/attic-netrc.age".publicKeys = [ worklaptop ];
+  "worklaptop/attic-netrc.age".publicKeys = [ worklaptopPq ];
 
-  "brightfalls/attic-netrc.age".publicKeys = [ brightfalls ];
+  "brightfalls/attic-netrc.age".publicKeys = [ brightfallsPq ];
   # MQTT broker and Zigbee2MQTT device names for the office panel's desk-mqtt.
-  "brightfalls/office-mqtt.age".publicKeys = [ brightfalls ];
+  "brightfalls/office-mqtt.age".publicKeys = [ brightfallsPq ];
 
-  "nightsprings/attic-netrc.age".publicKeys = [ nightsprings ];
-  "nightsprings-nixos/attic-netrc.age".publicKeys = [ nightspringsNixos ];
+  "nightsprings/attic-netrc.age".publicKeys = [ nightspringsPq ];
+  "nightsprings-nixos/attic-netrc.age".publicKeys = [ nightspringsNixosPq ];
 
   "shared/openrouter.env.age".publicKeys = [
-    brightfalls
-    nexus
-    nightsprings
-    nightspringsNixos
-    worklaptop
+    nexusPq
+    brightfallsPq
+    nightspringsPq
+    worklaptopPq
   ];
   # CalDAV base URL, user and app password for the read-only calendar sync
   # (BrightFalls and NightSprings desktops).
   "shared/caldav-url.age".publicKeys = [
-    brightfalls
-    nightspringsNixos
+    brightfallsPq
+    nightspringsNixosPq
   ];
   "shared/caldav-user.age".publicKeys = [
-    brightfalls
-    nightspringsNixos
+    brightfallsPq
+    nightspringsNixosPq
   ];
   "shared/caldav-password.age".publicKeys = [
-    brightfalls
-    nightspringsNixos
+    brightfallsPq
+    nightspringsNixosPq
   ];
   # Location, warnings region and broker for the weather panel's desk-weather
   # (BrightFalls and NightSprings).
   "shared/weather.age".publicKeys = [
-    brightfalls
-    nightspringsNixos
+    brightfallsPq
+    nightspringsNixosPq
   ];
 }

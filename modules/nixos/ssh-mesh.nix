@@ -13,6 +13,17 @@ let
 in
 {
   options.custom.sshMesh.enable = lib.mkEnableOption "SSH mesh for custom.host.name: user CA trust, pinned mesh host keys, sshd on a mesh destination, and the main user's host blocks and certificate renewal (modules/home-manager/ssh.nix)";
+  options.custom.sshMesh.pqOnlyKex = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = ''
+      On a mesh destination, have sshd offer only the hybrid post-quantum key
+      exchanges in lib/ssh-mesh.nix (pqKexAlgorithms). A client offering none
+      of them fails at key exchange, before authentication. The initrd sshd
+      (boot.initrd.network.ssh) copies services.openssh.settings.KexAlgorithms,
+      so it follows this too.
+    '';
+  };
 
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
@@ -39,10 +50,11 @@ in
             # NixOS defaults this to true, which lets PAM prompt for a password.
             # A host's initrd sshd (BrightFalls' LUKS unlock) has its own config.
             KbdInteractiveAuthentication = false;
-            TrustedUserCAKeys = "${pkgs.writeText "ssh-mesh-ca.pub" mesh.caPublicKey}";
+            TrustedUserCAKeys = "${pkgs.writeText "ssh-mesh-ca.pub" (lib.concatLines mesh.trustedCaKeys)}";
             # The path users.users.<u>.openssh.authorizedPrincipals writes to.
             AuthorizedPrincipalsFile = "/etc/ssh/authorized_principals.d/%u";
             RevokedKeys = "${pkgs.callPackage ../../lib/ssh-mesh-krl.nix { }}";
+            KexAlgorithms = lib.mkIf cfg.pqOnlyKex mesh.pqKexAlgorithms;
           };
         };
         users.users.${self.user}.openssh.authorizedPrincipals = [ self.principal ];

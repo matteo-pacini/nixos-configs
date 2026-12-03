@@ -30,9 +30,20 @@ in
           # nix-darwin no longer builds `activate-user`, which comin still runs
           # unconditionally, so every Darwin deployment fails before `activate`.
           # WAIT-FOR merged: https://github.com/nlewo/comin/pull/239
+          #
+          # comin sets only its own profile, but nix-darwin's activate-system
+          # daemon points /etc and /run/current-system at the system in
+          # /nix/var/nix/profiles/system. It runs at boot and whenever
+          # activation reloads it: when its launchd plist differs, activation
+          # unloads it and runs `launchctl load -w`, which starts a RunAtLoad
+          # job. Patch 002 makes comin set that profile before `activate` for a
+          # switch or boot deployment, so neither a boot nor such a reload puts
+          # back the system of the last darwin-rebuild.
+          # WAIT-FOR merged: https://github.com/nlewo/comin/pull/232
           package = inputs.comin.packages.${pkgs.stdenv.hostPlatform.system}.comin.overrideAttrs (old: {
             patches = (old.patches or [ ]) ++ [
               ../../patches/comin/001-darwin-activate-user-optional.patch
+              ../../patches/comin/002-darwin-set-system-profile.patch
             ];
           });
           # Prometheus metrics; nothing scrapes them yet, so keep them off the LAN.

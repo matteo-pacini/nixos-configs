@@ -12,7 +12,7 @@
       # Tailnet, both families. Devices here are already authenticated by
       # Tailscale before they reach Caddy, so banning them buys nothing — and
       # the caddy-http-auth failregex matches 403 as well as 401, which the
-      # LAN-only vhosts (grafana, photos, metrics) return by design to
+      # LAN-only vhosts (photos, metrics) return by design to
       # anyone outside the allowlist. With bantime-increment overalljails, a
       # few mistyped passwords would otherwise lock this machine out of every
       # service at once. Caddy listens dual-stack and every Tailscale node
@@ -114,10 +114,9 @@
   # Ignores services with dedicated auth jails, and the binary cache:
   # 404s on narinfo lookups are normal operation (cache misses), not
   # bot probing.
-  # grafana and photos are single-page apps: they probe for optional plugin
-  # assets and API endpoints on every load, so a handful of 404s is normal
-  # operation. With maxretry = 2 that was enough to ban a legitimate user
-  # mid-session.
+  # photos is a single-page app: it probes for optional assets and API
+  # endpoints on every load, so a handful of 404s is normal operation. With
+  # maxretry = 2 that was enough to ban a legitimate user mid-session.
   # metrics answers a malformed MetricsQL query, a bad duration or a bad
   # step with 400, which is a routine result of composing a query, not bot
   # probing.
@@ -125,7 +124,7 @@
     [Definition]
     failregex = "client_ip":"<HOST>"(?:.*)"status":(?:404|400)
     datepattern = "ts":{Epoch}
-    ignoreregex = "host":"(?:home|jellyfin|nextcloud|cache|grafana|photos|metrics)\.matteopacini\.me"
+    ignoreregex = "host":"(?:home|jellyfin|nextcloud|cache|photos|metrics)\.matteopacini\.me"
   '';
 
   # Custom filter for Nextcloud authentication failures

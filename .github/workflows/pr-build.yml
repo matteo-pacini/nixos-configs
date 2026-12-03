@@ -199,6 +199,9 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
+          # WireGuard handshakes add ML-KEM-768 only between peers both on 1.106
+          # or later; the action's default version can be older.
+          version: 1.106.3
           # CI needs no tailnet DNS: the cache host is pinned in /etc/hosts
           # below.
           args: --accept-dns=false
