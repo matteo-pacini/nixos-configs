@@ -1,9 +1,7 @@
 {
  "script": "for h in /sys/class/hwmon/hwmon*; do printf 'hwmon %s %s %s\\n' \"$h\" \"$(cat \"$h/name\")\" \"$(readlink -f \"$h/device\")\"; done\nfor g in /sys/bus/pci/drivers/amdgpu/*:*; do printf 'gpu %s %s\\n' \"$(readlink -f \"$g\")\" \"$(od -An -tu1 -j2 -N1 \"$g/gpu_metrics\" 2>/dev/null | tr -d ' ')\"; done\nfor c in /sys/class/drm/card*-*; do printf 'conn %s\\n' \"$(readlink -f \"$c\")\"; done\nfor b in /sys/block/nvme*; do printf 'block %s\\n' \"$(readlink -f \"$b\")\"; done\nfor f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do printf 'freq %s\\n' \"$f\"; done",
  "df": [
-  "/",
-  "/home",
-  "/games"
+  "/"
  ],
  "egpu": [
   {
