@@ -19,6 +19,7 @@
     ./disko.nix
     ./impermanence.nix
     ./secrets.nix
+    ./vm.nix
   ];
 
   home-manager.backupFileExtension = "backup";
