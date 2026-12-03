@@ -6,6 +6,9 @@
 
   users.users."matteo" = {
     isNormalUser = true;
+    uid = 1000;
+    # herdr-core's user services must keep running without a login session.
+    linger = true;
     extraGroups = [
       "wheel"
       "networkmanager"
