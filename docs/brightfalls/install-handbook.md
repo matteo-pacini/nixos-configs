@@ -205,9 +205,9 @@ Continue from the rehearsal: network up, stick B at `/media/b`, root's
 mesh key installed, `/tmp/cfg` on the `deploy` commit.
 
 ```bash
-# Optional, DESTROYS THE DISK: 4K LBA format, only if step 1 showed a
-# 4096-byte LBA format (its index is <n>)
-sudo nvme format /dev/nvme0n1 --lbaf=<n>
+# Optional, DESTROYS THE DISK: 4K LBA format. The P310 lists format 1 as
+# 4096 bytes (step 1's nvme id-ns check).
+sudo nvme format /dev/nvme0n1 --lbaf=1
 
 # The LUKS passphrase, used by luksFormat only (no trailing newline).
 # Pick the final one now (7+ diceware words): on flash an old keyslot can
