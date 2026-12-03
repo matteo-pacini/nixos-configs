@@ -224,6 +224,10 @@ for d in var/lib/nixos var/log etc/NetworkManager/system-connections var/lib/Net
   [ -e "$S/$d" ] && sudo install -d "$P/$(dirname $d)" && sudo cp -a "$S/$d" "$P/$(dirname $d)/"
 done
 sudo cp -a $S/etc/machine-id $P/etc/machine-id
+# systemd-creds host key: libvirt's secrets key is sealed to it and the TPM.
+# impermanence leaves a dangling link if it is missing.
+sudo install -d $P/var/lib/systemd
+sudo cp -a $S/var/lib/systemd/credential.secret $P/var/lib/systemd/credential.secret
 echo manual | sudo tee $P/var/lib/comin-deploy/mode
 ```
 
@@ -289,6 +293,8 @@ sudo cryptsetup close cryptroot; reboot
 - **Mullvad**: `mullvad account get` shows the same device.
 - **comin**: `comin status`; `comin-deploy mode` prints `manual`.
 - **Linger**: `loginctl show-user matteo -p Linger` prints `Linger=yes`.
+- **libvirt**: `systemctl status virt-secret-init-encryption libvirtd`; then
+  `sudo virsh -c qemu:///system list --all` connects.
 - **machine-id**: `cat /etc/machine-id` is the old one;
   `journalctl --list-boots | head` shows old boots.
 - **Hibernate**: one hibernate → resume with the session intact, and one
