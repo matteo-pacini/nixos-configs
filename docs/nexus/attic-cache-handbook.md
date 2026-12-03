@@ -95,7 +95,9 @@ with `--store` gets a 401 **by design** — that is not a fault.
 
 ### Adding a new host
 
-1. Get the host's SSH host key: `cat /etc/ssh/ssh_host_ed25519_key.pub`
+1. Get the host's post-quantum age recipient: its `ageKey` in
+   `lib/ssh-mesh.nix`, from the identity generated on the host with
+   `age-keygen -pq` (`/etc/agenix/host-pq.key`, see `AGENTS.md`, "Secrets").
 2. Add it to `secrets/secrets.nix` and declare
    `"<host>/attic-netrc.age"` for it.
 3. Create the secret (netrc format, see below) encrypted to that key,
@@ -134,27 +136,78 @@ private.
 On Nexus:
 
 ```bash
-# interactive / personal (broad)
-sudo atticd-atticadm make-token --sub matteo --validity 2y \
-  --pull '*' --push '*' --create-cache '*'
+# interactive / personal (every permission on every cache)
+sudo atticd-atticadm make-token --sub matteo --validity 79y \
+  --pull '*' --push '*' --delete '*' --create-cache '*' \
+  --configure-cache '*' --configure-cache-retention '*' --destroy-cache '*'
 
 # CI (scoped: cannot create or reconfigure caches)
 sudo atticd-atticadm make-token --sub github-actions --validity 1y \
   --pull main --push main
 ```
 
+`--validity` cannot reach past 2106-02-07: atticd's JWT library holds
+`exp` as 32-bit whole seconds (coarsetime's 32.32 fixed point) and
+silently clamps anything later. `79y` lands in 2105.
+
 ### Rotating the token
 
 1. Generate a replacement token (above).
 2. Re-encrypt every `secrets/<host>/attic-netrc.age` with the new
-   token (netrc format above; encrypt with `age -r "<host pubkey>"`).
+   token (netrc format above), to the host's post-quantum `ageKey` in
+   `lib/ssh-mesh.nix` (its entry in `secrets/secrets.nix`), not its
+   SSH host key.
 3. Update the `ATTIC_TOKEN` GitHub Actions secret.
 4. Rebuild the adopter hosts.
 5. Scrub the old token from shell history if it was ever pasted into a
    terminal (see [Cleaning Up Legacy Client State](#cleaning-up-legacy-client-state)).
 
-The server JWT secret (`nexus/attic-env`) normally never rotates —
-rotating *it* invalidates **all** tokens at once.
+### Rotating the server signing key
+
+atticd has no per-token revocation: a leaked token stays valid until
+its `exp`. The only way to cut it off is a new RS256 key in
+`nexus/attic-env`, which invalidates **all** tokens at once.
+
+1. On Nexus, write the new key to tmpfs (the root filesystem is not
+   encrypted), in a root-only directory:
+
+   ```bash
+   sudo mkdir -m 700 /run/attic-rotate
+   sudo sh -c 'umask 077; printf "ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64=%s\n" \
+     "$(openssl genrsa -traditional 4096 | base64 -w0)" > /run/attic-rotate/attic-env'
+   ```
+
+2. Mint the replacement tokens against it before it is live, with the
+   `atticd-atticadm` wrapper's own `systemd-run` and that file as
+   `EnvironmentFile=`. Without `--pty`, each token goes to a root-only
+   file instead of the terminal:
+
+   ```bash
+   shim=$(grep -o '/nix/store/[^ ]*-atticadm' "$(command -v atticd-atticadm)")
+   sudo systemd-run --quiet --pipe --wait --collect \
+     --service-type=exec \
+     --property=EnvironmentFile=/run/attic-rotate/attic-env \
+     --property=DynamicUser=yes --property=User=atticd \
+     --working-directory / \
+     -- "$shim" make-token --sub ... \
+     | sudo sh -c 'umask 077; cat > /run/attic-rotate/token-<name>'   # flags as above
+   ```
+
+3. Encrypt the key to `nexus/attic-env` and the tokens to every
+   `<host>/attic-netrc` (as in [Rotating the token](#rotating-the-token)),
+   deploy Nexus, then remove the plaintext:
+   `sudo sh -c 'shred -u /run/attic-rotate/*' && sudo rmdir /run/attic-rotate`.
+4. atticd reads the key only when it starts, and a switch that changes
+   only the secret does not restart it: `sudo systemctl restart atticd`
+   after the switch (or wait for the next boot). From then on the new
+   tokens work and the old ones get 401s.
+5. Update the `ATTIC_TOKEN` GitHub Actions secret.
+6. Each other host gets 401s from the cache until it deploys its new
+   netrc. Clients in fail2ban's `ignoreIP` (tailnet, HOME and GUEST
+   VLANs, `fail2ban.nix`) are never banned; anything else is banned by
+   `caddy-http-auth` after 5. Check with
+   `sudo fail2ban-client status caddy-http-auth` and lift one with
+   `sudo fail2ban-client unban <ip>`.
 
 ### Manual token integration (unmanaged user/machine)
 

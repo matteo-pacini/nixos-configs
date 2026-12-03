@@ -6,7 +6,7 @@ Host-to-host SSH is authorized by an OpenSSH **user certificate authority**, not
 
 - Each host has one client key, `~/.ssh/mesh`, and a certificate, `~/.ssh/mesh-cert.pub`. ssh loads the certificate automatically next to the key.
 - The certificate's **key ID** is the source host (`worklaptop`). Its **principals** are the destinations that host may reach, plus `renew`.
-- Each destination's sshd trusts the CA (`TrustedUserCAKeys`). It accepts only its own principal for `matteo` (`/etc/ssh/authorized_principals.d/matteo`).
+- Each destination's sshd trusts the mesh CA (`TrustedUserCAKeys`; during a CA rotation, both CAs). It accepts only its own principal for `matteo` (`/etc/ssh/authorized_principals.d/matteo`).
 - Certificates are valid for 30 days. `ssh-mesh-renew` runs daily: a systemd user timer on Linux, a launchd agent on macOS. It rotates the key once fewer than 23 days remain, so in practice the key changes about weekly.
 - Renewal logs in as `sshca@nexus` (ssh alias `mesh-ca`) with the current certificate. The `sshca` user is locked to `ForceCommand ssh-mesh-sign`. The signer reads the caller's key ID from the certificate it authenticated with (`ExposeAuthInfo`). It looks up that host's principals in the matrix and signs the new public key piped on stdin. Callers cannot choose their own principals, and any command they send is ignored.
 
@@ -66,20 +66,50 @@ Check a certificate with `ssh-mesh-renew --status`. On Nexus, `journalctl -t ssh
 
 ## Rotating the CA
 
-The private key is `secrets/nexus/ssh-mesh-ca.age` (recipient: Nexus host key). A backup is kept in 1Password.
+The private key is `secrets/nexus/ssh-mesh-ca.age` (recipient: `nexusPq`, Nexus' post-quantum key). The CA private key is backed up in 1Password.
 
-1. `ssh-keygen -t ed25519 -N "" -C ssh-mesh-ca -f mesh_ca`
-2. Re-encrypt: `cd secrets && EDITOR="cp /path/to/mesh_ca" nix run --inputs-from .. agenix -- -e nexus/ssh-mesh-ca.age`. Update the 1Password backup.
-3. Set `caPublicKey` in `lib/ssh-mesh.nix` to the contents of `mesh_ca.pub`.
-4. Rebuild **all** mesh hosts. Every existing certificate stops working at that point, so bootstrap each host again.
+Two settings in `lib/ssh-mesh.nix` hold the CA:
+- `caPublicKey`: the public half of `secrets/nexus/ssh-mesh-ca.age`, the key the signer signs with.
+- `trustedCaKeys`: every CA a mesh cert may come from. Destinations write it to `TrustedUserCAKeys`, the signer accepts a renewal login with a cert from any of them, and the KRL repeats its revocations under each one (a key ID revocation applies only to one CA's certs). Outside a rotation it holds `caPublicKey` alone.
 
-To rotate without a gap, first deploy both CA public keys (`TrustedUserCAKeys` accepts several), re-sign every host with the new CA, then drop the old key.
+The rotation runs in three phases, so no host loses the ability to renew. Never put the new key in `ssh-mesh-ca.age` without also listing the old one in `trustedCaKeys` (phase A): hosts still holding old-CA certs could no longer reach the signer, and each would need a bootstrap.
+
+**A. Trust both, sign with the new key.**
+
+1. On the workstation, get the path of the age that agenix uses on Nexus: `nix eval --raw .#nixosConfigurations.Nexus.config.age.ageBin`.
+2. On Nexus, as root, generate the key in root-only tmpfs, encrypt it to `nexusPq` and check that it decrypts to the same bytes. No passphrase: the signer reads the key unattended.
+   ```bash
+   sudo -i
+   umask 077
+   mkdir -m 700 /run/meshca
+   AGE=<the path above, ending in /bin/age>
+   printf %s "$("${AGE}-keygen" -y /etc/agenix/host-pq.key)" | sha256sum
+   ssh-keygen -t ed25519 -N '' -C ssh-mesh-ca -f /run/meshca/ssh-mesh-ca
+   "$AGE" -r "$("${AGE}-keygen" -y /etc/agenix/host-pq.key)" -o /run/meshca/ssh-mesh-ca.age /run/meshca/ssh-mesh-ca
+   "$AGE" -d -i /etc/agenix/host-pq.key /run/meshca/ssh-mesh-ca.age | cmp - /run/meshca/ssh-mesh-ca
+   ssh-keygen -lf /run/meshca/ssh-mesh-ca.pub
+   ```
+   The hash must equal `nix eval --raw -f lib/ssh-mesh.nix hosts.Nexus.ageKey | shasum -a 256` on the workstation, as in the [data-disk key procedure](nexus/disk-failure-handbook.md#data-disk).
+3. Copy only `/run/meshca/ssh-mesh-ca.age`, the ciphertext, to the workstation as `secrets/nexus/ssh-mesh-ca.age`. In `lib/ssh-mesh.nix`, set `caPublicKey` to the contents of `/run/meshca/ssh-mesh-ca.pub`, and keep the old public key as the second entry of `trustedCaKeys`. The `ssh-keygen -lf` fingerprint above is the new `Signing CA` for phase B.
+4. Replace the 1Password backup with the new private key, then delete the plaintext: `shred -u /run/meshca/ssh-mesh-ca /run/meshca/ssh-mesh-ca.pub && rm -r /run/meshca`.
+5. Deploy **every** mesh host, Nexus first. Each destination then trusts both CAs. Nexus signs with the new key and still accepts renewal logins with old-CA certs.
+
+**B. Re-sign every host.** On each host, as the main user (`matteo`), run:
+```bash
+ssh-mesh-renew --force
+ssh-mesh-renew --status | grep 'Signing CA'
+```
+on Nexus, BrightFalls, CauldronLake, NightSprings (macOS), NightSprings-NixOS and WorkLaptop. WorkLaptop is `lanOnly`, so it reaches the signer only from the home LAN. The `Signing CA` fingerprint must be the new one (`ssh-keygen -lf` of `caPublicKey`). A host missed here keeps its old-CA cert, which stops working in phase C.
+
+**C. Drop the old CA.** Remove the old key from `trustedCaKeys`, leaving `[ caPublicKey ]`, and deploy every mesh host.
+
+The daily renewal also re-signs a host under the new key, but only once its cert has fewer than 23 days left, so phase B forces it.
 
 ## Adding a host
 
 1. Add it to `hosts` in `lib/ssh-mesh.nix`:
    - `principal`: lowercase host name. It's both the cert key ID when the host connects out and the principal other hosts need to log into it.
-   - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host. Mesh hosts pin it in `known_hosts`, and `secrets/secrets.nix` uses it as the host's agenix recipient.
+   - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host. Mesh hosts pin it in `known_hosts`. For a host without `ageKey`, `secrets/secrets.nix` uses it as the host's agenix recipient.
    - `user`, `lan`, `tailscale`, `port`: only if the host runs sshd (accepts mesh logins). On NixOS sshd listens on `port`; on macOS the port is 22, because launchd owns the socket and ignores `Port`.
    - `lanOnly = true`: only if the host has no Tailscale. Its outbound mesh connections then use `lan` instead of `tailscale`.
 2. Add it to `allow`: as a source with its destinations, and/or in other hosts' destination lists.

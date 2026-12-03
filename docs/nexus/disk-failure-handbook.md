@@ -219,11 +219,12 @@ R=$("${AGE}-keygen" -y /etc/agenix/host-pq.key)
 printf %s "$R" | sha256sum
 ```
 
-`R` must be `nexusPq` from `secrets/secrets.nix`. The key is about 2,000
-characters, so compare hashes rather than pasting it; on the workstation:
+`R` must be `nexusPq` from `secrets/secrets.nix`, Nexus' `ageKey` in
+`lib/ssh-mesh.nix`. The key is about 2,000 characters, so compare hashes
+rather than pasting it; on the workstation:
 
 ```bash
-grep -o 'nexusPq = "age1pq1[a-z0-9]*' secrets/secrets.nix | cut -d'"' -f2 | tr -d '\n' | shasum -a 256
+nix eval --raw -f lib/ssh-mesh.nix hosts.Nexus.ageKey | shasum -a 256
 ```
 
 Then, still as root on Nexus, generate the key, encrypt it and check

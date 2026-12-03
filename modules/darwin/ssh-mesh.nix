@@ -30,7 +30,7 @@ in
         environment.etc."ssh/authorized_principals.d/${self.user}".text = self.principal + "\n";
         # Apple's sshd allows password login by default; mesh logins are cert-only.
         services.openssh.extraConfig = ''
-          TrustedUserCAKeys ${pkgs.writeText "ssh-mesh-ca.pub" mesh.caPublicKey}
+          TrustedUserCAKeys ${pkgs.writeText "ssh-mesh-ca.pub" (lib.concatLines mesh.trustedCaKeys)}
           # Not AuthorizedPrincipalsFile: /etc entries are symlinks into the
           # group-writable /nix/store, which StrictModes rejects. Same
           # workaround nix-darwin uses for AuthorizedKeysCommand.
