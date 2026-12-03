@@ -4,11 +4,11 @@ Host-to-host SSH is authorized by an OpenSSH **user certificate authority**, not
 
 ## How it works
 
-- Each host has one client key, `~/.ssh/mesh`, and a certificate, `~/.ssh/mesh-cert.pub`. ssh loads the certificate automatically next to the key.
+- Each host has one client key, `~/.ssh/mesh` (ECDSA P-384, or ed25519 on a host that has not renewed since the [P-384 rotation](#in-progress-ed25519-to-ecdsa-p-384)), and a certificate, `~/.ssh/mesh-cert.pub`. ssh loads the certificate automatically next to the key. The signer certifies only the key types in `userKeyTypes` (`lib/ssh-mesh.nix`) and checks each key's size.
 - The certificate's **key ID** is the source host (`worklaptop`). Its **principals** are the destinations that host may reach, plus `renew`.
 - Each destination's sshd trusts the mesh CA (`TrustedUserCAKeys`), and also the retired CA only while a [CA rotation](#rotating-the-ca) is in progress. It accepts only its own principal for `matteo` (`/etc/ssh/authorized_principals.d/matteo`).
-- Certificates are valid for 30 days. `ssh-mesh-renew` runs daily: a systemd user timer on Linux, a launchd agent on macOS. It rotates the key once fewer than 23 days remain, so in practice the key changes about weekly.
-- Renewal logs in as `sshca@nexus` (ssh alias `mesh-ca`) with the current certificate. The `sshca` user is locked to `ForceCommand ssh-mesh-sign`. The signer reads the caller's key ID from the certificate it authenticated with (`ExposeAuthInfo`). It looks up that host's principals in the matrix and signs the new public key piped on stdin. Callers cannot choose their own principals, and any command they send is ignored.
+- Certificates are valid for 30 days. `ssh-mesh-renew` (Nushell, `packages/ssh-mesh-renew.nu`) runs daily: a systemd user timer on Linux, a launchd agent on macOS. It rotates the key once fewer than 23 days remain, so in practice the key changes about weekly, and at once if the certificate is for a key type other than P-384.
+- Renewal logs in as `sshca@nexus` (ssh alias `mesh-ca`) with the current certificate. The `sshca` user is locked to `ForceCommand ssh-mesh-sign` (Nushell, `packages/ssh-mesh-sign.nu`). The signer reads the caller's key ID from the certificate it authenticated with (`ExposeAuthInfo`). It looks up that host's principals in the matrix and signs the new public key piped on stdin. Callers cannot choose their own principals, and any command they send is ignored.
 
 | Source | May reach |
 |---|---|
@@ -45,7 +45,7 @@ Destinations don't need a rebuild, unless a host becomes a destination for the f
 
 ## Bootstrap a host (first certificate, or after expiry)
 
-1. On the host, run `ssh-mesh-renew`. It creates `~/.ssh/mesh` if missing and prints these steps.
+1. On the host, run `ssh-mesh-renew`. It creates a P-384 `~/.ssh/mesh` if missing (replacing a key of another type, which no cert uses yet) and prints these steps.
 2. Copy the public key to Nexus. Use any working access: an old key, or LAN password login for `matteo`.
    ```bash
    scp ~/.ssh/mesh.pub nexus:/tmp/mesh-<host>.pub
@@ -84,7 +84,7 @@ The rotation runs in three phases, so no host loses the ability to renew. Never 
    mkdir -m 700 /run/meshca
    AGE=<the path above, ending in /bin/age>
    printf %s "$("${AGE}-keygen" -y /etc/agenix/host-pq.key)" | sha256sum
-   ssh-keygen -t ed25519 -N '' -C ssh-mesh-ca -f /run/meshca/ssh-mesh-ca
+   ssh-keygen -t ecdsa -b 384 -N '' -C ssh-mesh-ca -f /run/meshca/ssh-mesh-ca
    "$AGE" -r "$("${AGE}-keygen" -y /etc/agenix/host-pq.key)" -o /run/meshca/ssh-mesh-ca.age /run/meshca/ssh-mesh-ca
    "$AGE" -d -i /etc/agenix/host-pq.key /run/meshca/ssh-mesh-ca.age | cmp - /run/meshca/ssh-mesh-ca
    ssh-keygen -lf /run/meshca/ssh-mesh-ca.pub
@@ -101,9 +101,19 @@ ssh-mesh-renew --status | grep 'Signing CA'
 ```
 on Nexus, BrightFalls, CauldronLake, NightSprings (macOS), NightSprings-NixOS and WorkLaptop. WorkLaptop is `lanOnly`, so it reaches the signer only from the home LAN. The `Signing CA` fingerprint must be the new one (`ssh-keygen -lf` of `caPublicKey`). A host missed here keeps its old-CA cert, which stops working in phase C.
 
-**C. Drop the old CA.** Remove the old key from `trustedCaKeys`, leaving `[ caPublicKey ]`, and deploy every mesh host.
+**C. Drop the old CA.** Remove the old key from `trustedCaKeys`, leaving `[ caPublicKey ]`, and deploy every mesh host. If the rotation also changed the client key type, remove the old type from `userKeyTypes` in the same change.
 
-The daily renewal also re-signs a host under the new key, but only once its cert has fewer than 23 days left, so phase B forces it.
+The daily renewal also re-signs a host under the new key, but only once its cert has fewer than 23 days left, so phase B forces it. A host whose cert is for a key type other than P-384 (ed25519, from before the P-384 rotation) re-keys at its next run without `--force`, so a host that was off during phase B converges when it next runs `ssh-mesh-renew`.
+
+### In progress: ed25519 to ECDSA P-384
+
+The CA moves from ed25519 (`SHA256:buL04rEtZM8okJ2+PskxOFfaZbNSW09GDLJlJiAMn80`, the `ssh-ed25519` entry in `trustedCaKeys`) to ECDSA P-384 (`SHA256:rUmG9O6CrdHJQ9lKDPmnn8lUVeHviL7VD85hxmbJhD4`, `caPublicKey`), and so do the client keys.
+
+- **A.** `caPublicKey` is the P-384 CA, `trustedCaKeys` lists it and the old ed25519 CA, and `userKeyTypes` still allows `ssh-ed25519`, so the signer still certifies an ed25519 key from a host that has not yet been deployed with the P-384 `ssh-mesh-renew`. Deploy every mesh host; Nexus first or together with the others. A host whose new `ssh-mesh-renew` runs before Nexus has the new signer gets a refusal and keeps its working ed25519 cert until its next run.
+- **B.** Every host re-keys to P-384 at its next `ssh-mesh-renew` run, because its cert is for an ed25519 key, or at once with `ssh-mesh-renew --force`. Then check, on each host, that `ssh-mesh-renew --status` shows `Type: ecdsa-sha2-nistp384-cert-v01@openssh.com` and `Signing CA: ECDSA SHA256:rUmG9O6CrdHJQ9lKDPmnn8lUVeHviL7VD85hxmbJhD4`, that every mesh login the host may make works, and that every remote build it uses works (nix-daemon logs in with the same `~/.ssh/mesh`).
+- **C.** Remove the ed25519 CA from `trustedCaKeys` and `ssh-ed25519` from `userKeyTypes`, and deploy every mesh host.
+
+The CA and the client keys are ECDSA P-384, not ML-DSA (`ssh-mldsa44-ed25519`): Apple's OpenSSH 10.5, the sshd on NightSprings and the client on both Macs, does not support ML-DSA. The code to change once macOS ships OpenSSH 10.6 or later carries a `WAIT-FOR manual` tag (`lib/ssh-mesh.nix`, `packages/ssh-mesh-sign.nu`, `packages/ssh-mesh-renew.nu`).
 
 ## Adding a host
 
