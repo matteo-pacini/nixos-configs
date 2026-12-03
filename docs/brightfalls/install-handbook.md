@@ -284,8 +284,8 @@ sudo cryptsetup close cryptroot; reboot
   hibernate → boot with `noresume` appended at systemd-boot (`e`).
 - **Compression**: `sudo nix shell nixpkgs#compsize -c compsize -x /nix`.
 - **Journal**: `journalctl -b -p warning | grep -iE 'persist|mount|impermanence|agenix|tmpfiles'`.
-- **Steam**: Settings → Storage: remove the stale old library entry, add
-  `/games/SteamLibrary`, reinstall the games.
+- **Steam**: Settings → Storage: add `/games/SteamLibrary`, reinstall the
+  games.
 - **Mesh key**: the home starts empty, so BrightFalls has no `~/.ssh/mesh`.
   Enrol it as in [Bootstrap a host](../ssh-mesh-handbook.md#bootstrap-a-host-first-certificate-or-after-expiry)
   (principal `brightfalls`), then check `ssh nexus true`.
