@@ -29,30 +29,6 @@
 
     desk-wallpaper = self.callPackage ../packages/desk-wallpaper { };
 
-    # Posts $1 to the Telegram chat in $TELEGRAM_ENV_FILE (BOT_TOKEN, CHANNEL_ID)
-    # using legacy Markdown; callers must escape _ * ` [ in untrusted text.
-    # $TELEGRAM_PREFIX, if set, is prepended verbatim.
-    telegram-notify = super.writeShellScriptBin "telegram-notify" ''
-      set -euo pipefail
-
-      if [[ -z "''${TELEGRAM_ENV_FILE:-}" ]]; then
-        echo "Error: TELEGRAM_ENV_FILE not set" >&2
-        exit 1
-      fi
-
-      if [[ ! -f "$TELEGRAM_ENV_FILE" ]]; then
-        echo "Error: $TELEGRAM_ENV_FILE not found" >&2
-        exit 1
-      fi
-
-      source "$TELEGRAM_ENV_FILE"
-
-      ${super.curl}/bin/curl -s -X POST "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" \
-        --data chat_id="$CHANNEL_ID" \
-        --data parse_mode="Markdown" \
-        --data-urlencode "text=''${TELEGRAM_PREFIX:-}$1"
-    '';
-
     # Claude Code: sourced from the nixpkgs-master input (see masterPkgs above)
     # so we track upstream faster than the flake's nixos-unstable pin. Bump with
     # `nix flake update nixpkgs-master`.
@@ -188,27 +164,6 @@
         preCheck = old.preCheck + "export HERDR_TEST_TMPDIR=\"$TMPDIR\"\n";
       }
     );
-
-    # gnome-shell 50.2: racy SIGSEGV at session start in the vendored gvc
-    # subproject — update_card() derefs pa_card_info.active_profile->name, but
-    # pipewire-pulse can transiently report a card with zero profiles during
-    # bring-up ("profiles inconsistent"), making active_profile NULL. Kills the
-    # autologin session on CauldronLake.
-    # Reported upstream as libgvc issue #47, with the fix in MR !38 (open as of
-    # 2026-11-03); the patch header predates both. See it for full context.
-    # Drop once gnome-shell vendors a gvc with the guard.
-    # WAIT-FOR merged: https://gitlab.gnome.org/GNOME/libgnome-volume-control/-/merge_requests/38
-    gnome-shell = super.gnome-shell.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [
-        ../patches/gnome-shell/001-gvc-null-active-profile.patch
-      ];
-      # The parallel g-ir-scanner runs share a writable cache under $HOME; one
-      # wipes it on a cache-version mismatch while another is still moving an
-      # entry in, failing the build with FileNotFoundError in cachestore.store.
-      env = (old.env or { }) // {
-        GI_SCANNER_DISABLE_CACHE = "1";
-      };
-    });
 
     # jellyfin-mpv-shim, all platforms: the shim's health check only checks
     # that its DeviceId is listed in GET /Sessions, but the server keeps a

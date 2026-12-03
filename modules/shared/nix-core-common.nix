@@ -15,6 +15,12 @@ let
 in
 {
   options.custom.nix-core = {
+    nixpkgs = lib.mkOption {
+      type = lib.types.raw;
+      default = inputs.nixpkgs;
+      defaultText = lib.literalExpression "inputs.nixpkgs";
+      description = "The nixpkgs flake that the nixpkgs registry entry and nix-path point at.";
+    };
     gc.deleteOlderThan = lib.mkOption {
       type = lib.types.str;
       default = "30d";
@@ -40,7 +46,7 @@ in
       {
         nix = {
           registry = {
-            nixpkgs.flake = inputs.nixpkgs;
+            nixpkgs.flake = cfg.nixpkgs;
           };
           settings = {
             experimental-features = [

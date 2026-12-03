@@ -1,8 +1,9 @@
 # Builds the configuration in hosts/<name>: a NixOS system, or a nix-darwin one
 # when system ends in -darwin. The wiring every host shares lives here:
 # identity (custom.host), overlays, the custom.* modules, agenix, Home Manager
-# and, on macOS, mac-app-util and nix-homebrew. Everything else, secrets
-# included, is in the host's directory.
+# and, on macOS, the main user's account, the platform, the configuration
+# revision, mac-app-util and nix-homebrew. Everything else, secrets included,
+# is in the host's directory.
 #
 # Module order is part of the result: list options (systemPackages, overlays,
 # home.packages) merge in import order. Changing the order below, or a host's
@@ -11,10 +12,12 @@
 {
   name,
   system,
-  # The main user: custom.host.user and nix-homebrew's user.
+  # The main user: custom.host.user and, on macOS, system.primaryUser and
+  # nix-homebrew's user.
   user ? "matteo",
   # Home Manager users, each imported from hosts/<name>/users/<user>.
   homeUsers ? [ user ],
+  # Also the nixpkgs registry entry and nix-path (custom.nix-core.nixpkgs).
   nixpkgs ? inputs.nixpkgs,
   home-manager ? inputs.home-manager,
   # Modules placed before everything else.
@@ -65,6 +68,19 @@ let
   ];
 
   darwinApps = {
+    host = {
+      system.primaryUser = user;
+      users.users.${user} = {
+        home = "/Users/${user}";
+        # Required after home-manager commit a521eab added home.uid option.
+        # The nix-darwin integration unconditionally accesses users.users.<name>.uid
+        # which fails if not set. See: https://github.com/nix-community/home-manager/commit/a521eab
+        # 501 is the first account macOS creates, the main user on every Mac here.
+        uid = 501;
+      };
+      nixpkgs.hostPlatform = system;
+      system.configurationRevision = self.rev or self.dirtyRev or null;
+    };
     before = [ inputs.mac-app-util.darwinModules.default ];
     after = [
       inputs.nix-homebrew.darwinModules.nix-homebrew
@@ -86,8 +102,7 @@ in
   inherit system;
   specialArgs = {
     inherit inputs;
-  }
-  // lib.optionalAttrs isDarwin { flake = self; };
+  };
   modules =
     extraModules
     ++ [
@@ -102,9 +117,13 @@ in
       }
       ../modules/${class}
       hostDir
+    ]
+    ++ lib.optional isDarwin darwinApps.host
+    ++ [
       {
         imports = [ identity ];
         home-manager.sharedModules = [ identity ];
+        custom.nix-core.nixpkgs = nixpkgs;
       }
     ]
     ++ lib.optionals agenixFirst agenix

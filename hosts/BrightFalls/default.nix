@@ -27,18 +27,9 @@
   custom.nix-core = {
     enable = true;
     # Offload per command: nom build --builders @/etc/nix/machines -j0 ...
-    nexusBuilder = {
-      enable = true;
-      sshKey = "/home/matteo/.ssh/mesh";
-    };
-    nightspringsBuilder = {
-      enable = true;
-      sshKey = "/home/matteo/.ssh/mesh";
-    };
-    nightspringsNixosBuilder = {
-      enable = true;
-      sshKey = "/home/matteo/.ssh/mesh";
-    };
+    nexusBuilder.enable = true;
+    nightspringsBuilder.enable = true;
+    nightspringsNixosBuilder.enable = true;
     trustedUsers = [
       "matteo"
       "root"
