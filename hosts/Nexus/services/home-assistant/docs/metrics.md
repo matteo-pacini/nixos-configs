@@ -19,8 +19,8 @@ The recorder database has one operational trap, covered in `docs/nexus/postgres-
 HA's `influxdb` integration writes to VictoriaMetrics on the same host (the `influxdb` block in `../default.nix`).
 
 - **Metric names.** `measurement_attr` is `entity_id`, so a sensor's state becomes the metric `<entity_id>_value`.
-- **It writes on a state change only.** Series are sparse. A Grafana panel that shows a current value or a state timeline must wrap its selector in `last_over_time(...)`, with a window to suit the entity: about a day for a continuous measurement, longer for one that changes rarely.
-- **An entity that has not changed since the export started has no series at all** until its next change or an HA restart. Do not paper over that by setting a panel's "no value" text to a plausible state.
+- **It writes on a state change only.** Series are sparse. A query for a current value or a state timeline must wrap its selector in `last_over_time(...)`, with a window to suit the entity: about a day for a continuous measurement, longer for one that changes rarely.
+- **An entity that has not changed since the export started has no series at all** until its next change or an HA restart. Do not paper over that by showing a plausible state in its place.
 - **List-valued attributes must be ignored.** A sensor that carries chart data in its attributes needs those attribute names added to `ignore_attributes`. They are lists, not samples.
 - **Filters mirror the recorder's.** An entity excluded from the recorder is excluded from the export too.
 
