@@ -78,6 +78,9 @@ All hosts use agenix secrets: Nexus holds the bulk (services, disk keyfiles), an
   ```bash
   cd secrets && agenix --rekey -i /path/to/valid/identity
   ```
+- Most Nexus files are encrypted only to `nexusPq` (`secrets/secrets.nix`), a post-quantum age recipient. Its identity, `/etc/agenix/host-pq.key`, was generated on Nexus with `age-keygen -pq`, is not in the repo, and is backed up in 1Password; `hosts/Nexus/secrets.nix` adds it to `age.identityPaths`. Decrypting, editing or re-keying those files works only on Nexus, with `-i /etc/agenix/host-pq.key`; piping a new value into `agenix -e` needs no identity. If age cannot parse that file, every Nexus secret fails to decrypt.
+- age refuses to mix post-quantum and ssh recipients in one file, so a file moves to `nexusPq` whole. `agenix -c` checks only ssh recipients and reports every `nexusPq` file as failed.
+- Every ssh-recipient file is classical X25519, as was every secret committed before 2026-12, and old ciphertext stays in public git history: treat those values as public. Re-encrypting an old value to `nexusPq` does not protect it; only a new value does.
 
 ## Home Assistant (Nexus)
 

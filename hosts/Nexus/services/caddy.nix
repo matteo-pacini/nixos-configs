@@ -41,7 +41,10 @@ in
     environmentFile = config.age.secrets."nexus/route53-env".path;
 
     # Solve every cert via DNS-01 over Route53. Plugin reads the AWS
-    # credentials from the environment (SDK default chain).
+    # credentials from the environment (SDK default chain). The router
+    # user's IAM policy (router-route53-min) lets it UPSERT/DELETE TXT
+    # records only at the _acme-challenge.<vhost> names it lists: add a
+    # new vhost's name there, or its DNS-01 challenge fails.
     globalConfig = ''
       acme_dns route53
     '';

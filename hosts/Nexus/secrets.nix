@@ -1,5 +1,5 @@
 {
-  # Post-quantum identity for the disk keys; the ssh host key from mkHost still decrypts the rest.
+  # Post-quantum identity for the nexusPq files; the ssh host key from mkHost still decrypts the rest.
   age.identityPaths = [ "/etc/agenix/host-pq.key" ];
 
   age.secrets."nexus/disk0".file = ../../secrets/nexus/disk0.age;
