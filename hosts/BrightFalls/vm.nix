@@ -12,8 +12,9 @@
 {
   virtualisation.vmVariantWithDisko = {
     # qemu-vm.nix replaces fileSystems with virtualisation.fileSystems, so
-    # the flag impermanence asserts on has to be set there too.
+    # the neededForBoot flags from impermanence.nix have to be set there too.
     virtualisation.fileSystems."/persist".neededForBoot = true;
+    virtualisation.fileSystems."/home".neededForBoot = true;
 
     # The image builder VM and the VM itself; argon2id is formatted and
     # unlocked with its full 4 GiB.

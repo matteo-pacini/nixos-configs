@@ -2,6 +2,9 @@
 {
   # impermanence asserts it; disko does not set it for btrfs subvolumes.
   fileSystems."/persist".neededForBoot = true;
+  # Mounted in the initrd so the users activation creates /home/matteo on
+  # @home, not on the tmpfs root it would otherwise run against.
+  fileSystems."/home".neededForBoot = true;
   services.btrfs.autoScrub.enable = true;
 
   environment.persistence."/persist" = {
@@ -41,7 +44,11 @@
       }
       "/var/lib/libvirt"
     ];
-    files = [ "/etc/machine-id" ];
+    files = [
+      "/etc/machine-id"
+      # systemd-creds host key; libvirt's secret encryption refuses one on tmpfs.
+      "/var/lib/systemd/credential.secret"
+    ];
   };
 
   # Read straight from /persist: agenix decrypts before impermanence's binds
