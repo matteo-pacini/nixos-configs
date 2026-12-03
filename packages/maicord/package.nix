@@ -42,12 +42,12 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "maicord";
-  version = "0.8.3";
+  version = "0.8.5";
   src = fetchFromGitHub {
     owner = "maj113";
     repo = "MaiCord";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-pt+ToWK+xrq+yLH471TAPdq8RBQEghIvP12hGoLrTA4=";
+    hash = "sha256-WYyYtfwwSR8qjVjYP/5kh6MPuKWKQWyPevTJ4uQTNDU=";
   };
 
   strictDeps = true;
