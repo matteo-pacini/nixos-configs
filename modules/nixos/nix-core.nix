@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  inputs,
   ...
 }:
 let
@@ -77,7 +76,7 @@ in
       {
         nix = {
           settings = {
-            nix-path = [ "nixpkgs=${inputs.nixpkgs}" ];
+            nix-path = [ "nixpkgs=${cfg.nixpkgs}" ];
           };
         };
       }

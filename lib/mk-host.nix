@@ -17,6 +17,7 @@
   user ? "matteo",
   # Home Manager users, each imported from hosts/<name>/users/<user>.
   homeUsers ? [ user ],
+  # Also the nixpkgs registry entry and nix-path (custom.nix-core.nixpkgs).
   nixpkgs ? inputs.nixpkgs,
   home-manager ? inputs.home-manager,
   # Modules placed before everything else.
@@ -122,6 +123,7 @@ in
       {
         imports = [ identity ];
         home-manager.sharedModules = [ identity ];
+        custom.nix-core.nixpkgs = nixpkgs;
       }
     ]
     ++ lib.optionals agenixFirst agenix

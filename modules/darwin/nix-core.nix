@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  inputs,
   ...
 }:
 let
@@ -22,7 +21,7 @@ in
     lib.mkMerge [
       {
         nix = {
-          nixPath = [ "nixpkgs=${inputs.nixpkgs}" ];
+          nixPath = [ "nixpkgs=${cfg.nixpkgs}" ];
           extraOptions = ''
             extra-platforms = x86_64-darwin aarch64-darwin
           '';

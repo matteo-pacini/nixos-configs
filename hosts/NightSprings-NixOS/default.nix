@@ -1,6 +1,5 @@
 {
   config,
-  inputs,
   lib,
   pkgs,
   ...
@@ -44,11 +43,6 @@
       netrcFile = config.age.secrets."nightsprings-nixos/attic-netrc".path;
     };
   };
-
-  # custom.nix-core points these at this flake's nixpkgs; this host's
-  # packages come from Aurora's.
-  nix.registry.nixpkgs.flake = lib.mkForce inputs.aurora.inputs.nixpkgs;
-  nix.settings.nix-path = lib.mkForce [ "nixpkgs=${inputs.aurora.inputs.nixpkgs}" ];
 
   custom.locale.enable = true;
 
