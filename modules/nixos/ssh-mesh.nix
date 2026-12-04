@@ -62,8 +62,9 @@ in
         users.users.${self.user}.openssh.authorizedPrincipals = [ self.principal ];
       })
       # The initrd sshd (remote LUKS unlock) accepts the same certs as the main
-      # sshd, for root. The initrd has no /nix/store, so its files are copied to
-      # /etc/ssh and the config names them there.
+      # sshd, for root. Its files are placed at fixed /etc/ssh paths in the
+      # initrd (systemd stage 1, boot.initrd.systemd.contents), so the config
+      # names no store paths.
       (lib.mkIf (isDestination && config.boot.initrd.network.ssh.enable) {
         boot.initrd.systemd.contents = {
           "/etc/ssh/ssh-mesh-ca.pub".source = caKeysFile;
