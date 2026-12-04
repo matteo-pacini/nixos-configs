@@ -14,6 +14,12 @@ let
     (osConfig.custom.sshMesh.enable or false) && config.home.username == config.custom.host.user;
   lanOnly = mesh.hosts.${meshHost}.lanOnly or false;
   pqKex = lib.concatStringsSep "," mesh.pqKexAlgorithms;
+  hostKeyAlgs = lib.concatStringsSep "," (
+    if pkgs.stdenv.hostPlatform.isDarwin then
+      mesh.hostKeyAlgorithms.darwin
+    else
+      mesh.hostKeyAlgorithms.linux
+  );
   # Tailscale first, LAN fallback. The Match block is ordered before the Host
   # block and ssh keeps the first HostName it sees, so the Tailscale name wins
   # whenever its sshd port answers within 2 s; otherwise the LAN name applies.
@@ -26,6 +32,7 @@ let
         IdentityFile = "~/.ssh/mesh";
         Port = toString h.port;
         KexAlgorithms = pqKex;
+        HostKeyAlgorithms = hostKeyAlgs;
       };
     }
     // lib.optionalAttrs (!lanOnly && h ? tailscale) {
@@ -147,6 +154,7 @@ in
           User = "root";
           IdentityFile = "~/.ssh/mesh";
           Port = "2222";
+          HostKeyAlgorithms = hostKeyAlgs;
         };
         programs.ssh.settings."brightfalls-ts-stage1" = {
           HostName = "brightfalls.home.internal";
@@ -154,6 +162,7 @@ in
           IdentityFile = "~/.ssh/mesh";
           Port = "2222";
           ProxyJump = "nexus";
+          HostKeyAlgorithms = hostKeyAlgs;
         };
       })
       (lib.mkIf cfg.github.enable {

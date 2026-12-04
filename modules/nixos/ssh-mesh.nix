@@ -10,6 +10,11 @@ let
   inherit (config.custom.host) name;
   self = mesh.hosts.${name};
   isDestination = lib.any (src: lib.elem name mesh.allow.${src}) (lib.attrNames mesh.allow);
+  meshHostNames = lib.concatLists (
+    lib.mapAttrsToList (_: h: [ h.lan ] ++ lib.optional (h ? tailscale) h.tailscale) (
+      lib.filterAttrs (_: h: h ? lan) mesh.hosts
+    )
+  );
   caKeysFile = pkgs.writeText "ssh-mesh-ca.pub" (lib.concatLines mesh.trustedCaKeys);
   krl = pkgs.callPackage ../../lib/ssh-mesh-krl.nix { };
 in
@@ -57,6 +62,15 @@ in
           lib.listToAttrs (
             lib.concatLists (lib.mapAttrsToList hostPins (lib.filterAttrs (_: h: h ? lan) mesh.hosts))
           );
+        # root (nix-daemon reaching remote builders, modules/shared/mesh-builder.nix)
+        # uses mesh hosts' lan/tailscale names and has no Home Manager ssh
+        # config, so the system ssh_config restricts host key types for them.
+        programs.ssh.extraConfig = ''
+          Host ${lib.concatStringsSep " " meshHostNames}
+            HostKeyAlgorithms ${lib.concatStringsSep "," mesh.hostKeyAlgorithms.linux}
+          # Ends the Host block, so config appended after it stays unconditional.
+          Match all
+        '';
       }
       (lib.mkIf isDestination {
         services.openssh = {

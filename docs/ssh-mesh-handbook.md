@@ -29,8 +29,8 @@ WorkLaptop is a source only. Its work MDM (Kandji) runs a "Disable Remote Login"
 Every NixOS mesh host runs its firewall with `tailscale0` trusted and its sshd port open, so the LAN fallback still connects.
 
 A host joins with `custom.sshMesh.enable = true;` in its system configuration; its entry in `lib/ssh-mesh.nix` is the one named by `custom.host.name` (its configuration name, set by `lib/mk-host.nix`). That one switch covers:
-- `modules/nixos/ssh-mesh.nix` / `modules/darwin/ssh-mesh.nix`: pinned host keys for every mesh host, and on a destination, sshd trusting the CA and the KRL, with password and keyboard-interactive login off. On NixOS it also sets sshd's port from `lib/ssh-mesh.nix`, opens it in the firewall and turns off root login. Host-specific sshd settings stay in the host (CauldronLake's `AllowUsers`, Nexus's LAN password `Match` block and PAM override, NightSprings-NixOS' `aurora.openssh.startAtBoot`).
-- `modules/home-manager/ssh.nix`, for the main user (`custom.host.user`) when that user has `custom.ssh.enable`: the host blocks for the destinations this host may reach and `ssh-mesh-renew` with its timer or launchd agent.
+- `modules/nixos/ssh-mesh.nix` / `modules/darwin/ssh-mesh.nix`: pinned host keys for every mesh host and a system `ssh_config` block limiting `HostKeyAlgorithms` to them, and on a destination, sshd trusting the CA and the KRL, with password and keyboard-interactive login off. On NixOS it also sets sshd's port from `lib/ssh-mesh.nix`, opens it in the firewall and turns off root login. Host-specific sshd settings stay in the host (CauldronLake's `AllowUsers`, Nexus's LAN password `Match` block and PAM override, NightSprings-NixOS' `aurora.openssh.startAtBoot`).
+- `modules/home-manager/ssh.nix`, for the main user (`custom.host.user`) when that user has `custom.ssh.enable`: the host blocks (with `HostKeyAlgorithms`) for the destinations this host may reach and `ssh-mesh-renew` with its timer or launchd agent.
 
 Outside the mesh: the only static key left is the Pixel's.
 - The Pixel logs in with a static key, authorized for `matteo` on Nexus (`hosts/Nexus/users.nix`) and BrightFalls (`hosts/BrightFalls/services.nix`), and for the BrightFalls initrd unlock (`hosts/BrightFalls/hardware.nix`). Its key ("Pixel 9 Fold") is an ECDSA P-384 key generated in ConnectBot and held in the Android Keystore behind a biometric prompt; ConnectBot can do neither certificates nor ML-DSA, so the Pixel stays outside the mesh.
@@ -109,7 +109,13 @@ The CA and the client keys are ECDSA P-384, not ML-DSA (`ssh-mldsa44-ed25519`): 
 
 ## Host keys
 
-Mesh hosts pin every key in each other's `hostKeys` from `lib/ssh-mesh.nix`, for the host's `lan` and `tailscale` names on its `port` (`programs.ssh.knownHosts`, one entry per key, in `modules/{nixos,darwin}/ssh-mesh.nix`). BrightFalls' `initrd.hostKeys` are pinned for `[brightfalls.home.internal]:2222` only, the endpoint both `brightfalls-stage1` blocks reach (`modules/home-manager/ssh.nix`); the booted system's keys are not pinned there, nor the initrd's on port 1788. The move off Ed25519 host keys runs in three phases, like a CA rotation, so no client ever meets a host key it has no pin for:
+Mesh hosts pin every key in each other's `hostKeys` from `lib/ssh-mesh.nix`, for the host's `lan` and `tailscale` names on its `port` (`programs.ssh.knownHosts`, one entry per key, in `modules/{nixos,darwin}/ssh-mesh.nix`). BrightFalls' `initrd.hostKeys` are pinned for `[brightfalls.home.internal]:2222` only, the endpoint both `brightfalls-stage1` blocks reach (`modules/home-manager/ssh.nix`); the booted system's keys are not pinned there, nor the initrd's on port 1788. The pins are P-384 and, on the NixOS hosts, ML-DSA (`ssh-mldsa44-ed25519`); no Ed25519 host key is pinned.
+
+Mesh clients send `HostKeyAlgorithms` limited to those types (`hostKeyAlgorithms` in `lib/ssh-mesh.nix`), so a connection never settles on an unpinned Ed25519, P-256 or RSA key: the Home Manager mesh blocks and both `brightfalls-stage1` blocks (`modules/home-manager/ssh.nix`), and a system `ssh_config` `Host` block for every mesh host's `lan` and `tailscale` names (`modules/{nixos,darwin}/ssh-mesh.nix`), which root's ssh reads when nix-daemon reaches a remote builder. NixOS lists `ssh-mldsa44-ed25519,ecdsa-sha2-nistp384`. The Macs list `ecdsa-sha2-nistp384` only: Apple's OpenSSH 10.5 rejects the whole option (`Bad key types`) if it names ML-DSA, so nothing Apple's ssh reads (`~/.ssh/config`, `/etc/ssh/ssh_config.d`) may name it. NightSprings has no ML-DSA key, so NixOS clients get its P-384 key.
+
+Every sshd still has and offers its Ed25519 host key: `/etc/ssh/ssh_host_ed25519_key` is an agenix identity (`lib/mk-host.nix`), and `hostKey` in `lib/ssh-mesh.nix` is a host's agenix recipient when it has no `ageKey`. Clients other than the mesh's (ConnectBot) may still be offered it.
+
+The move off Ed25519 host keys ran in three phases, like a CA rotation, so no client ever met a host key it had no pin for:
 
 **A. Offer P-384.** Every sshd offers an ECDSA P-384 host key next to its current ones; pins and `HostKeyAlgorithms` are unchanged.
 - NixOS destinations (`modules/nixos/ssh-mesh.nix`): `services.openssh.hostKeys` lists nixpkgs' default keys (RSA 4096, Ed25519, `mldsa44-ed25519`) plus `/etc/ssh/ssh_host_ecdsa384_key`. The deploy restarts sshd, and `sshd-keygen` creates the missing key first.
@@ -130,14 +136,25 @@ ssh-keyscan -t ecdsa,ssh-mldsa44-ed25519 -p <port> <host>
 ```
 with the port from `lib/ssh-mesh.nix` (22 for NightSprings; 2222 for the BrightFalls initrd, which is up only while BrightFalls waits for its unlock). Check each against `ssh-keygen -lf` of the `.pub` on the host itself, then pin them next to the Ed25519 key. Apple's ssh skips a known_hosts line with an ML-DSA key, so those pins do not break the Macs, which verify the P-384 key.
 
-**C. Drop Ed25519.** Remove the Ed25519 pins, then stop offering Ed25519 host keys. ConnectBot (the Pixel) keeps its own known hosts and may ask once per host to accept the new key: check the fingerprint against `ssh-keygen -lf` on the host.
+**C. Drop Ed25519.** Done 2026-12-04: the Ed25519 pins are gone (main sshd and BrightFalls' initrd), and mesh clients send `HostKeyAlgorithms` (above). The hosts keep their Ed25519 host keys, an agenix identity, and sshd still offers them.
+
+ConnectBot (the Pixel) keeps its own known hosts and is not bound by these settings. It may ask once per host to accept the P-384 key; accept only if the fingerprint matches (`ssh-keygen -lf` of the P-384 key in `lib/ssh-mesh.nix`, or of `/etc/ssh/ssh_host_ecdsa384_key.pub` on the host, `/etc/secrets/initrd/ssh_host_ecdsa384_key.pub` for the initrd):
+
+| Host | P-384 host key fingerprint |
+|------|----------------------------|
+| Nexus | `SHA256:szIZ8+B6/EJm/oxsNbV/S1BQo/xk06EL0ix//lCqCac` |
+| BrightFalls | `SHA256:2qRNgKB36IplRDpDQuh82mrCuJk21BOgv6yLpvfF/KY` |
+| BrightFalls initrd (port 2222) | `SHA256:wVnBnP0huXAiRGlZHQG51cJAKX92Z2xaifBOLN1plGU` |
+| NightSprings | `SHA256:HqP6X3g4dDboUlEeB8YrCkpOAiK5WCoKLfmqfihV0n8` |
+| NightSprings-NixOS | `SHA256:P7jmAlHG2uLplv4we0fYoS/UjS5eG389HQRM/S89Eio` |
+| CauldronLake | `SHA256:IEwiGUQzQEqYBfYFjFXiWbB2unt4vTCRj4uAbEbq73g` |
 
 ## Adding a host
 
 1. Add it to `hosts` in `lib/ssh-mesh.nix`:
    - `principal`: lowercase host name. It's both the cert key ID when the host connects out and the principal other hosts need to log into it.
-   - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host. For a host without `ageKey`, `secrets/secrets.nix` uses it as the host's agenix recipient.
-   - `hostKeys`: only if the host runs sshd. Every host key mesh hosts pin in `known_hosts`: `hostKey`, the P-384 key and, on NixOS, the ML-DSA key (see "Host keys").
+   - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host. It is not pinned; for a host without `ageKey`, it is the host's agenix recipient in `secrets/secrets.nix`.
+   - `hostKeys`: only if the host runs sshd. Every host key mesh hosts pin in `known_hosts`: the P-384 key (`/etc/ssh/ssh_host_ecdsa384_key.pub`) and, on NixOS, the ML-DSA key (see "Host keys").
    - `user`, `lan`, `tailscale`, `port`: only if the host runs sshd (accepts mesh logins). On NixOS sshd listens on `port`; on macOS the port is 22, because launchd owns the socket and ignores `Port`.
    - `lanOnly = true`: only if the host has no Tailscale. Its outbound mesh connections then use `lan` instead of `tailscale`.
 2. Add it to `allow`: as a source with its destinations, and/or in other hosts' destination lists.
