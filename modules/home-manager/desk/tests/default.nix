@@ -714,6 +714,11 @@ pkgs.lib.fix (self: {
   # Manager configuration at evaluation; builds nothing of the system.
   desk-config-links = import ./desk-config-links.nix { inherit pkgs homes; };
 
+  # xdph's share-picker drop-in restarts xdph when it changes, read from every
+  # desk host's Home Manager configuration at evaluation, and the xdph.conf it
+  # points at sets the picker.
+  xdph-restart = import ./xdph-restart.nix { inherit pkgs homes; };
+
   quickshell-lint = import ./quickshell-lint {
     inherit pkgs;
     hostLua = bfHostLua;

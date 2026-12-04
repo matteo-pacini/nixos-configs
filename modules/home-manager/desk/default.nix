@@ -968,7 +968,23 @@ in
             Environment=XDG_CONFIG_HOME=${xdphConfigHome}
             Environment=DESK_SHARE_PICKER_CONFIG_HOME=%E
           '';
+          onChange = "deskRestartXdph=1";
         };
+    # xdph reads its environment only when it starts, and sd-switch restarts
+    # only units whose unit file is in ~/.config/systemd/user, never a unit
+    # that has only a drop-in there. xdph.conf is in the store path the
+    # drop-in names, so a change to either changes the drop-in. try-restart
+    # leaves an xdph that is not running alone.
+    home.activation.deskRestartXdph = lib.mkIf cfg.panels.recording (
+      lib.hm.dag.entryAfter [ "onFilesChange" "reloadSystemd" ] ''
+        if [[ -v deskRestartXdph ]]; then
+          run env XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
+            ${config.systemd.user.systemctlPath} --user daemon-reload || true
+          run env XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
+            ${config.systemd.user.systemctlPath} --user try-restart xdg-desktop-portal-hyprland.service || true
+        fi
+      ''
+    );
     xdg.dataFile."desk/recording/locked.json" = lib.mkIf cfg.panels.recording {
       text = builtins.toJSON recordingRows;
     };

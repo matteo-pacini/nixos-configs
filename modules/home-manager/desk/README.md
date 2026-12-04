@@ -2129,6 +2129,17 @@ gsr-ui.
   (`~/.config/systemd/user/xdg-desktop-portal-hyprland.service.d/desk-share-picker.conf`)
   gives the portal service alone an `XDG_CONFIG_HOME` in the store holding
   that one setting; the picker hands the user's own back to the dialog.
+  xdph reads that environment only when it starts, and Home Manager's
+  sd-switch restarts only units whose unit file it installs, so a switch
+  that changes the drop-in (a change to `xdph.conf` is one, as its store
+  path is in it) runs `systemctl --user daemon-reload` and `try-restart`s
+  xdph itself (`home.activation.deskRestartXdph`, after `reloadSystemd`).
+  A switch that changes neither leaves xdph alone. The restart ends every
+  portal share that is running: another application's share stops and has
+  to be started again; gsr sees its stream stop and sets the portal up
+  again after 3 s, which `desk-replay` answers as above, or exits, and the
+  buffer is then off with gsr's reason (expected from the source, not
+  seen).
 - **Direct scanout.** While a window is captured through the portal,
   Hyprland keeps direct scanout off on that window's monitor (the
   screenshare's `RECORD` blocker) and renders the window a second time each
@@ -2167,7 +2178,8 @@ gsr-ui.
 - **By hand**, on BrightFalls after a switch: `systemctl --user status
   desk-replay`; `desk-replay status`; `systemctl --user show
   xdg-desktop-portal-hyprland -p Environment` names the drop-in's
-  `XDG_CONFIG_HOME` (restart that service, or log out and in, if not). Start
+  `XDG_CONFIG_HOME` (the switch restarts it when the drop-in changed; if it
+  does not name it, restart that service by hand). Start
   a game with `gamemoderun`: `desk-replay status` goes `waiting`, then `on`
   with the game's window; `hyprctl -i 0 monitors -j` lists `RECORD` in
   DP-1's `directScanoutBlockedBy` while it runs. Super+Alt+S: the sound at
@@ -2919,6 +2931,14 @@ config on GitHub's runners, cause not known.
   `quickshell` and `desk` only; no other file is linked inside them;
   `deskReloadShell` runs after `onFilesChange`. Builds nothing of the
   system (`tests/desk-config-links.nix`).
+- `nix build .#checks.x86_64-linux.xdph-restart`: evaluation, from each desk
+  host's Home Manager configuration, of xdph's share-picker drop-in: with
+  `panels.recording` its `onChange` sets the restart flag, and
+  `deskRestartXdph` runs after `onFilesChange` and `reloadSystemd`, reloads
+  the user manager, then `try-restart`s xdph; without it, neither exists.
+  Then the build reads the `xdph.conf` under the `XDG_CONFIG_HOME` the
+  drop-in names and checks it sets the picker (`tests/xdph-restart.nix`).
+  Under 1 s.
 - `nix build .#checks.x86_64-linux.calendar-export`: exports
   `tests/calendar/fixtures/` (five calendars: a weekly series with an
   EXDATE, a moved and a cancelled occurrence; New York; all-day, multi-day
