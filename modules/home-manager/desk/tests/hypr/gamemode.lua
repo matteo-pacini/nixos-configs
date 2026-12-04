@@ -66,7 +66,7 @@ local function check(name, want, got)
     end
 end
 
-local on = "monitor DP-2 disabled=true; config animations=false blur=false"
+local on = "config animations=false blur=false"
 local bf = hosts.BrightFalls
 check("load, active: Game mode on", on,
     run(bf, '{"active": true, "since": 1764880000, "clients": 2, "pids": [11, 12]}\n'))
@@ -78,11 +78,14 @@ run(bf, nil)
 check("gaming: desk_game_mode defined", "table", type(desk_game_mode))
 local calls = {}
 hl.monitor = function(t) calls[#calls + 1] = "monitor " .. t.output .. " disabled=" .. tostring(t.disabled) end
-hl.config = function() calls[#calls + 1] = "config" end
+hl.config = function(t)
+    calls[#calls + 1] = "config animations=" .. tostring(t.animations.enabled)
+        .. " blur=" .. tostring(t.decoration.blur.enabled)
+end
 hl.notification.create = function(t) calls[#calls + 1] = "notification " .. t.text end
 desk_game_mode.on()
-check("desk_game_mode.on(): DP-2 off, config, a frame",
-    "monitor DP-2 disabled=true; config; notification Game mode: DP-2 off", table.concat(calls, "; "))
+check("desk_game_mode.on(): animations and blur off, no monitor, no notification",
+    "config animations=false blur=false", table.concat(calls, "; "))
 
 local ns = hosts["NightSprings-NixOS"]
 check("not gaming, active file: nothing", "", run(ns, '{"active": true, "since": 5}'))

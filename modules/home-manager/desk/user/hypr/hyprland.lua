@@ -9,8 +9,7 @@ require("monitors")
 require("input")
 require("looknfeel")
 require("rules")
--- After monitors and looknfeel: Game mode overrides their DP-2, animations
--- and blur.
+-- After looknfeel: Game mode overrides its animations and blur.
 require("gamemode")
 require("bindings")
 require("autostart")

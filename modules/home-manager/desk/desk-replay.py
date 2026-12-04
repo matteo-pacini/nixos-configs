@@ -51,7 +51,7 @@ Rules:
     else one whose class the games window rule matches (steam_app_<id> or
     <name>.exe); a fullscreen one first, then the most recently focused.
     When none of those finds a window, it is the focused window if it is
-    fullscreen (mode 2) on DP-1, the monitor Game mode keeps on, and is not
+    fullscreen (mode 2) on DP-1, the monitor games run on, and is not
     one of the desk's own (class org.quickshell).
   - Stopped by hand during a session: offUntilNextGame until it ends.
   - The session ends: a buffer it started stops (after a save in progress
@@ -100,7 +100,7 @@ SOUND_SAVED = "@soundSaved@"
 SOUND_FAILED = "@soundFailed@"
 
 GAME_CLASS = re.compile(r"steam_app_\d+|.+\.exe")
-# The one monitor Game mode leaves on (hypr/gamemode.lua turns DP-2 off).
+# The monitor games run on (hypr/rules.lua puts games there).
 GAME_MONITOR = "DP-1"
 # Quickshell's default app id; the desk's layers are not Hyprland clients.
 DESK_CLASS = "org.quickshell"

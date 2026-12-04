@@ -516,7 +516,7 @@ in
       };
     };
 
-    gaming = lib.mkEnableOption "the Steam bind, the games window rule, and Game mode (DP-2, animations and blur off) while Feral GameMode has a session, through the `desk-gamemode` user service (README.md, \"Game mode\")";
+    gaming = lib.mkEnableOption "the Steam bind, the games window rule, and Game mode (animations and blur off) while Feral GameMode has a session, through the `desk-gamemode` user service (README.md, \"Game mode\")";
     powerKeyMenu = lib.mkEnableOption "the session menu on the power key (logind must ignore a short press)";
     screenshotKeys = lib.mkEnableOption "Super+Ctrl+3 to 6 as the screenshot binds, beside the Print keys, for a keyboard without Print";
     naturalScroll = lib.mkEnableOption "natural (macOS-style) scrolling on touchpads: the content follows the fingers. Mice keep the traditional direction";
