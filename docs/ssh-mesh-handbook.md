@@ -33,7 +33,7 @@ A host joins with `custom.sshMesh.enable = true;` in its system configuration; i
 
 Outside the mesh:
 - The BrightFalls initrd unlock (`brightfalls-stage1`, `~/.ssh/brightfalls`) keeps static keys.
-- Pixel keeps a static `authorized_keys` entry on Nexus.
+- The Pixel logs in with static keys, authorized for `matteo` on Nexus (`hosts/Nexus/users.nix`) and BrightFalls (`hosts/BrightFalls/services.nix`), and for the BrightFalls initrd unlock (`hosts/BrightFalls/hardware.nix`). Its key ("Pixel 9 Fold") is an ECDSA P-384 key generated in ConnectBot and held in the Android Keystore behind a biometric prompt; ConnectBot can do neither certificates nor ML-DSA, so the Pixel stays outside the mesh. Its old ed25519 key ("Pixel") is still listed next to it while it is being retired.
 
 ## Changing who can reach what
 
