@@ -1,0 +1,25 @@
+# Fake gpu-screen-recorder: logs its arguments, then acts as $FAKE/gsr-mode
+# says: "run" (default) until SIGINT, "fail:<code>" exits at once with an
+# error line, "again" logs gsr's portal-again line after 1 s and runs on.
+echo "gsr $*" >>"$FAKE/log"
+echo $$ >"$FAKE/gsr.pid"
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    if [ "${args[i]}" = -o ]; then echo "${args[i + 1]}" >"$FAKE/outdir"; fi
+done
+mode=$(cat "$FAKE/gsr-mode" 2>/dev/null || echo run)
+case $mode in
+fail:*)
+    echo "gsr error: fake failure" >&2
+    exit "${mode#fail:}"
+    ;;
+esac
+trap 'echo "gsr stopped" >>"$FAKE/log"; exit 0' INT
+n=0
+while :; do
+    sleep 0.1
+    n=$((n + 1))
+    if [ "$mode" = again ] && [ $n = 10 ]; then
+        echo "gsr info: gsr_capture_portal_pre_capture: pipewire capture was paused, trying to start capture again" >&2
+    fi
+done

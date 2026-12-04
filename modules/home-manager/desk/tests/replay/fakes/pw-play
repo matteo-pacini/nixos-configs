@@ -1,0 +1,2 @@
+# Fake pw-play: logs its arguments.
+echo "pw-play $*" >>"$FAKE/log"

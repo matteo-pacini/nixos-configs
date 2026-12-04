@@ -2,7 +2,7 @@
 -- custom.desk (modules/home-manager/desk/default.nix in nixos-configs).
 -- Read by monitors.lua, bindings.lua, rules.lua and rescue.lua.
 return {
-    panels = { audio = true, calendar = true, office = true, system = true, weather = true },
+    panels = { audio = true, calendar = true, office = true, recording = true, system = true, weather = true },
     gaming = true,
     powerKeyMenu = true,
     maicord = true,

@@ -1,0 +1,22 @@
+# Fake gsr-cli: save-replay writes a clip into gsr's -o directory and prints
+# its path, or fails while $FAKE/save-fail exists. While $FAKE/save-slow
+# exists it takes 3 s, and fails if gsr is gone by then.
+echo "gsr-cli $*" >>"$FAKE/log"
+if [ -e "$FAKE/save-slow" ]; then
+    sleep 3
+    if ! kill -0 "$(cat "$FAKE/gsr.pid")" 2>/dev/null; then
+        echo "gsr error: gsr is not running" >&2
+        exit 1
+    fi
+fi
+if [ -e "$FAKE/save-fail" ]; then
+    echo "gsr error: fake save failure" >&2
+    exit 1
+fi
+dir=$(cat "$FAKE/outdir")
+n=$(cat "$FAKE/saves" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo $n >"$FAKE/saves"
+f="$dir/Replay_2026-12-04_21-40-$(printf %02d $n).mkv"
+echo clip >"$f"
+echo "$f"

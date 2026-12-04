@@ -34,6 +34,30 @@ let
     workDir = "@workDir@";
     timeZone = "Europe/London";
   };
+  # desk-replay and desk-share-picker built against the fakes in
+  # replay/fakes/ (their protocol is at the top of each).
+  replayFakes = pkgs.symlinkJoin {
+    name = "desk-replay-fakes";
+    paths =
+      map (name: pkgs.writeShellScriptBin name (builtins.readFile (./replay/fakes + "/${name}")))
+        [
+          "gpu-screen-recorder"
+          "gsr-cli"
+          "hyprctl"
+          "pw-play"
+          "busctl"
+          "qs"
+          "hyprland-share-picker"
+        ];
+  };
+  replayTools = pkgs.callPackage ../desk-replay.nix {
+    gpu-screen-recorder = replayFakes;
+    hyprland = replayFakes;
+    pipewire = replayFakes;
+    systemd = replayFakes;
+    quickshell = replayFakes;
+    xdg-desktop-portal-hyprland = replayFakes;
+  };
 in
 pkgs.lib.fix (self: {
   # Every check in this set but hypr-config (and itself). hypr-config is run
@@ -233,6 +257,31 @@ pkgs.lib.fix (self: {
         touch $out
       '';
 
+  # desk-replay (the replay buffer): its pure functions, then the daemon and
+  # its command line against the fakes, with the test playing desk-gamemode's
+  # file and Hyprland's event socket: once per session, off until the next
+  # game, the stop at a session's end (after a save in progress), the wait
+  # for the game's window, the window closing (waiting again mid-session),
+  # saves and their held notification, gsr failing, a restart mid-session.
+  # About 30 s.
+  replay-helper = pkgs.runCommand "replay-helper-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+    mkdir work
+    python3 -I ${./replay/test-desk-replay.py} \
+      ${pkgs.lib.getExe' replayTools.desk-replay "desk-replay"} ${../desk-replay.py} "$PWD/work"
+    touch $out
+  '';
+
+  # desk-share-picker (xdph's picker on a host with recording) against xdph's
+  # window list format and desk-replay's files: a pending request, none (the
+  # fake dialog), the desk's window gone, a malformed list.
+  share-picker = pkgs.runCommand "share-picker-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+    mkdir work
+    python3 -I ${./replay/test-desk-share-picker.py} \
+      ${pkgs.lib.getExe' replayTools.desk-share-picker "desk-share-picker"} ${../desk-share-picker.py} \
+      "$PWD/work"
+    touch $out
+  '';
+
   # The tray menu's library (quickshell/tray/menu.js): the header's name and
   # the entries' marks, by the installed Quickshell's button-type values.
   # The bar's workspaces per monitor (quickshell/common/workspaces.js): by
@@ -307,6 +356,18 @@ pkgs.lib.fix (self: {
     pkgs.runCommand "tailscale-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; }
       ''
         node ${./tailscale-panel}/test-tailscale-panel.js ${../user/quickshell/tailscale}
+        touch $out
+      '';
+
+  # The recording panel's library (quickshell/recording/recording.js)
+  # against hand-written replay.json and gamemode.json files in
+  # recording-panel/fixtures/, and its chords against the binds in
+  # hypr/bindings.lua.
+  recording-panel =
+    pkgs.runCommand "recording-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; }
+      ''
+        node ${./recording-panel}/test-recording-panel.js ${../user/quickshell/recording} \
+          ${../user/hypr/bindings.lua}
         touch $out
       '';
 

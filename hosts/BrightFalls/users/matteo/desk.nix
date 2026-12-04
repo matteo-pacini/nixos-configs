@@ -34,6 +34,7 @@ in
       audio = true;
       calendar = true;
       office = true;
+      recording = true;
       system = true;
       weather = true;
     };

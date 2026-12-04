@@ -114,6 +114,14 @@ screenshot("SUPER + Print", 5, "Edit region in Satty", hl.dsp.exec_cmd(slurped .
 screenshot("SUPER + SHIFT + Print", 6, "Edit monitor in Satty", function()
     hl.dispatch(hl.dsp.exec_cmd("grim -o " .. hl.get_active_monitor().name .. " - | " .. satty))
 end)
+-- The replay buffer (desk-replay). dont_inhibit: they fire even while a
+-- fullscreen game holds a keyboard-shortcuts inhibitor.
+if panels.recording then
+    bind("Capture and dictation", "SUPER + CTRL + R", "Replay buffer on/off", hl.dsp.exec_cmd("desk-replay toggle"),
+        { dont_inhibit = true })
+    bind("Capture and dictation", "SUPER + ALT + S", "Save replay", hl.dsp.exec_cmd("desk-replay save"),
+        { dont_inhibit = true })
+end
 -- Hyprland gives the portal shortcuts Hex registers no key, so these run
 -- Hex's commands instead. Dictation records while the chord is held: the
 -- release bind matches the modifiers held at press, so letting go of Ctrl or
