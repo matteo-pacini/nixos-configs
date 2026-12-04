@@ -20,7 +20,6 @@ Locally (bootstrap, run as sshca): --host names the source host.
 # WAIT-FOR manual: none (checked 2026-12-03)
 const KEY_CHECKS = {
     "ecdsa-sha2-nistp384": { bits: 384, label: "(ECDSA)" }
-    "ssh-ed25519": { bits: 256, label: "(ED25519)" }
 }
 
 # Exits 1. Removes tmp first when given, since exit skips any later cleanup.
