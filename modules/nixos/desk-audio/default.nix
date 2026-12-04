@@ -10,14 +10,14 @@ in
 {
   imports = [
     ./surround.nix
-    ./voice-mic.nix
+    ./noise-filter.nix
   ];
 
-  options.custom.desk.audio.voiceMic = lib.mkEnableOption ''
-    a noise-suppressed copy of the default input, "Voice (noise suppressed)"
-    (voice-mic.nix): RNNoise in a PipeWire filter-chain. It ranks below
-    every hardware input, so a program records from it when picked in that
-    program's own input setting
+  options.custom.desk.audio.noiseFilter = lib.mkEnableOption ''
+    RNNoise noise suppression in front of the default input (noise-filter.nix):
+    a WirePlumber smart filter, so programs recording from the default input
+    get it with nothing to pick. The desk switches it on and off at run time;
+    it starts on
   '';
 
   options.custom.desk.audio.dock = {

@@ -811,7 +811,11 @@ in
         # reminders, and the lock screen's watch for sleep (quickshell/Lockscreen.qml).
         glib.bin
       ]
-      ++ lib.optional cfg.panels.audio (callPackage ../../nixos/desk-audio/audio-output-cycle.nix { })
+      ++ lib.optionals cfg.panels.audio [
+        (callPackage ../../nixos/desk-audio/audio-output-cycle.nix { })
+        # The audio panel's N; does nothing on a host without the noise filter.
+        (callPackage ./desk-noise-filter.nix { })
+      ]
       ++ [ (callPackage ./bt-agent.nix { }) ]
       ++ lib.optional cfg.power.enable (callPackage ./desk-power.nix { })
       ++ lib.optional (cfg.backlight != null) brightnessctl

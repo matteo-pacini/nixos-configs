@@ -110,3 +110,9 @@ power 11-call-refused every command refused, as polkit would
 
 notifications sample inside three cards, normal, critical and long
 notifications critical inside one critical card
+
+audio mics-3-on place three microphones, the first the default, noise filter on
+audio mics-3-off place three microphones, noise filter off
+audio mics-3-second place three microphones, the second the default (as after S)
+audio mic-1 place one microphone, noise filter on
+audio mic-0 place no microphone, noise filter on

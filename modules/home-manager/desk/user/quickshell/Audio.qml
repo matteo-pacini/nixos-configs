@@ -11,8 +11,9 @@ import qs.common
 // Toggled over IPC (on the focused monitor) or from the bar:
 //   qs ipc call audio toggle
 // The Magni 2 / Modi 2 stack with the Modi's state, the path to it, one row
-// per playback stream, every input with a live level, then the settings Nix
-// fixes (from ~/.local/share/desk/audio/locked.json, absent with no file).
+// per playback stream, the default microphone (Mic) with a live level and the
+// noise filter in front of it, then the settings Nix fixes (from
+// ~/.local/share/desk/audio/locked.json, absent with no file).
 // Nothing here polls or captures while the panel is closed: no pw-dump, no
 // pw-top, no level capture.
 Scope {
@@ -33,7 +34,13 @@ Scope {
     // Filter-chain halves (the surround sinks' outputs) are streams too;
     // node.link-group marks them.
     readonly property var programs: nodes.filter(n => n.type === PwNodeType.AudioOutStream && n.ready && !n.properties["node.link-group"]).sort((a, b) => a.id - b.id)
-    readonly property var inputs: nodes.filter(n => n.type === PwNodeType.AudioSource).sort((a, b) => root.inputName(a).localeCompare(root.inputName(b)))
+    // The microphones, without a filter's own source (the noise filter's,
+    // which programs reach through the default; node.link-group marks it
+    // once bound, its name before).
+    readonly property var inputs: nodes.filter(n => n.type === PwNodeType.AudioSource && !n.properties["node.link-group"] && n !== NoiseFilter.output).sort((a, b) => root.inputName(a).localeCompare(root.inputName(b)))
+    // INPUTS is one row, Mic: the default microphone. S moves the default
+    // on to the next one.
+    readonly property PwNode micNode: inputs.includes(Pipewire.defaultAudioSource) ? Pipewire.defaultAudioSource : null
     readonly property PwNode modiNode: nodes.find(n => n.type === PwNodeType.AudioSink && n.name.startsWith("alsa_output.usb-Schiit_Audio_USB_Modi")) ?? null
     readonly property PwNode sink: Pipewire.defaultAudioSink
     // "Atmos" while the default output is one of the surround sinks.
@@ -61,11 +68,13 @@ Scope {
                 kind: "program",
                 key: "p" + p.id,
                 node: p
-            })).concat(inputs.map(i => ({
+            })).concat(inputs.length > 0 || NoiseFilter.present ? [
+                {
                     kind: "input",
-                    key: "i" + i.id,
-                    node: i
-                }))).concat(lockedPresent ? locked.map((l, n) => ({
+                    key: "mic",
+                    node: micNode
+                }
+            ] : []).concat(lockedPresent ? locked.map((l, n) => ({
                     kind: "nix",
                     key: "n" + n,
                     entry: l
@@ -106,6 +115,7 @@ Scope {
         lastIndex = 0;
         currentKey = "";
         lockedFile.reload();
+        NoiseFilter.refresh();
         AudioPanel.screen = window.screen.name;
         refresh();
     }
@@ -300,7 +310,7 @@ Scope {
 
     function step(delta: real): void {
         const row = currentRow;
-        if (!row || row.kind === "nix" || !row.node.audio)
+        if (!row || row.kind === "nix" || !row.node?.audio)
             return;
         const audio = row.node.audio;
         audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + delta) * 100) / 100));
@@ -320,10 +330,24 @@ Scope {
             }
         } else if (NoSignal.has(row.node)) {
             say(`${inputName(row.node)} is attached but sends nothing. Unplug its cable for a few seconds.`);
-        } else if (Pipewire.defaultAudioSource !== row.node) {
-            Pipewire.preferredDefaultAudioSource = row.node;
-            say(`${inputName(row.node)} is the default input now, until another is chosen.`);
         }
+    }
+
+    // S on the Mic row: the next microphone, in the list's order, becomes
+    // the default; the noise filter follows the default.
+    function nextMic(): void {
+        if (currentRow?.kind !== "input" || inputs.length < 2)
+            return;
+        const next = inputs[(inputs.indexOf(micNode) + 1) % inputs.length];
+        Pipewire.preferredDefaultAudioSource = next;
+        say(`${inputName(next)} is the default input now, until another is chosen.`);
+    }
+
+    function toggleNoiseFilter(): void {
+        if (currentRow?.kind !== "input" || !NoiseFilter.present)
+            return;
+        NoiseFilter.toggle();
+        say(NoiseFilter.on === false ? "Noise filter on." : "Noise filter off.");
     }
 
     // Returns true when the key was used.
@@ -346,6 +370,10 @@ Scope {
             const node = currentRow?.node;
             if (node?.audio)
                 node.audio.muted = !node.audio.muted;
+        } else if (k === Qt.Key_N && plain) {
+            toggleNoiseFilter();
+        } else if (k === Qt.Key_S && plain) {
+            nextMic();
         } else if (enter) {
             activate();
         } else {
@@ -492,7 +520,8 @@ Scope {
         }
     }
 
-    // The facts line under a row's name: [text, colour, boxed] triples.
+    // The facts line under a row's name: [text, colour, boxed] triples;
+    // boxed "chip" draws the box in the text's colour, tinted.
     component Facts: Flow {
         property var items: []
         property bool selected
@@ -508,10 +537,12 @@ Scope {
 
                 width: factText.implicitWidth + (modelData[2] ? 8 : 0)
                 height: factText.implicitHeight
+                readonly property color ink: modelData[1] ?? Theme.comment
+
                 radius: 4
-                color: "transparent"
+                color: modelData[2] === "chip" ? Qt.rgba(ink.r, ink.g, ink.b, 0.12) : "transparent"
                 border.width: modelData[2] ? 1 : 0
-                border.color: Theme.comment
+                border.color: modelData[2] === "chip" ? ink : Theme.comment
 
                 Text {
                     id: factText
@@ -939,130 +970,213 @@ Scope {
                 }
 
                 SectionHeader {
-                    visible: root.inputs.length > 0
+                    visible: root.rows.some(r => r.kind === "input")
                     bottomPadding: 4
                     text: "INPUTS"
                 }
 
+                // One row, Mic: the default microphone, with the noise filter
+                // in front of it where the host has one. A program that
+                // records the default reaches it through the filter.
                 Column {
-                    visible: root.inputs.length > 0
+                    visible: root.rows.some(r => r.kind === "input")
                     width: parent.width
                     leftPadding: 6
                     rightPadding: 6
                     bottomPadding: 2
-                    spacing: 2
 
-                    Repeater {
-                        model: root.inputs
+                    Rectangle {
+                        id: mic
 
-                        Rectangle {
-                            id: input
+                        readonly property PwNode node: root.micNode
+                        readonly property bool selected: root.currentRow?.key === "mic"
+                        readonly property bool muted: node?.audio?.muted ?? false
+                        readonly property real gain: node?.audio?.volume ?? 0
+                        readonly property bool noSignal: NoSignal.has(node)
+                        readonly property var others: root.inputs.filter(n => n !== node)
+                        // A recording from the default microphone goes through
+                        // the noise filter, which is stereo, and Quickshell's
+                        // meter reads nothing when the stream's channels differ
+                        // from the microphone's: with the filter, only a stereo
+                        // microphone gets a level.
+                        readonly property bool meterable: !NoiseFilter.present || [PwAudioChannel.FrontLeft, PwAudioChannel.FrontRight].join() === (node?.audio?.channels ?? []).join()
+                        // Capture streams on the microphone, straight or
+                        // through the filter; the filter's own capture half
+                        // and level monitors are not listeners.
+                        readonly property var listeners: (micLinks.count > 0 ? (micLinks.objectAt(0) as PwNodeLinkTracker)?.linkGroups ?? [] : []).concat(filterLinks.count > 0 ? (filterLinks.objectAt(0) as PwNodeLinkTracker)?.linkGroups ?? [] : []).map(g => g.target).filter(t => t && t.type === PwNodeType.AudioInStream && !t.properties["node.link-group"] && t.properties["media.category"] !== "Monitor").map(t => t.properties["application.name"] || t.description || t.name).filter((name, i, all) => all.indexOf(name) === i)
 
-                            required property PwNode modelData
-                            readonly property string key: "i" + modelData.id
-                            readonly property bool selected: root.currentRow?.key === key
-                            readonly property bool muted: modelData.audio?.muted ?? false
-                            readonly property real gain: modelData.audio?.volume ?? 0
-                            readonly property bool noSignal: NoSignal.has(modelData)
-                            readonly property var listeners: tracker.linkGroups.map(g => g.target).filter(t => t && t.type === PwNodeType.AudioInStream).map(t => t.properties["application.name"] || t.description || t.name)
+                        width: parent.width - 12
+                        height: micBody.implicitHeight + 12
+                        radius: 6
+                        color: selected ? Theme.currentLine : "transparent"
 
-                            width: parent.width - 12
-                            height: inputBody.implicitHeight + 12
-                            radius: 6
-                            color: selected ? Theme.currentLine : "transparent"
+                        // The link trackers of the microphone and of the
+                        // filter's source, one object per node, so each goes
+                        // with its node when it leaves (a PipeWire restart
+                        // replaces the filter's) instead of being pointed at
+                        // the next one.
+                        Instantiator {
+                            id: micLinks
+
+                            model: root.inputs.filter(n => n === mic.node)
 
                             PwNodeLinkTracker {
-                                id: tracker
+                                required property PwNode modelData
 
-                                node: input.modelData
+                                node: modelData
                             }
+                        }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: root.select(root.rows.findIndex(r => r.key === input.key))
+                        Instantiator {
+                            id: filterLinks
+
+                            model: root.nodes.filter(n => n === NoiseFilter.output)
+
+                            PwNodeLinkTracker {
+                                required property PwNode modelData
+
+                                node: modelData
                             }
+                        }
 
-                            Initial {
-                                name: root.inputName(input.modelData)
-                            }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: root.select(root.rows.findIndex(r => r.key === "mic"))
+                        }
 
-                            Column {
-                                id: inputBody
+                        Initial {
+                            name: "Mic"
+                        }
 
-                                x: 40
-                                y: 6
-                                width: parent.width - 48
-                                spacing: 3
+                        Column {
+                            id: micBody
 
-                                Item {
-                                    width: parent.width
-                                    height: inputName.implicitHeight
+                            x: 40
+                            y: 6
+                            width: parent.width - 48
+                            spacing: 3
 
-                                    Text {
-                                        id: inputName
+                            Item {
+                                width: parent.width
+                                height: micName.implicitHeight
 
-                                        width: parent.width - 48
-                                        elide: Text.ElideRight
-                                        text: root.inputName(input.modelData)
-                                        textFormat: Text.PlainText
-                                        color: Theme.foreground
-                                        font.family: Theme.fontUi
-                                        font.pixelSize: 15
-                                        font.weight: Font.Medium
-                                    }
+                                Text {
+                                    id: micName
 
-                                    Text {
-                                        anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: input.muted ? "mute" : `${Math.round(input.gain * 100)}%`
-                                        color: input.muted ? Theme.red : root.soft
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 12
-                                    }
+                                    width: parent.width - 48
+                                    elide: Text.ElideRight
+                                    text: "Mic"
+                                    color: Theme.foreground
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 15
+                                    font.weight: Font.Medium
                                 }
 
-                                Facts {
-                                    readonly property var own: graph.nodes[input.modelData.id] ?? {}
+                                Text {
+                                    visible: mic.node !== null
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: mic.muted ? "mute" : `${Math.round(mic.gain * 100)}%`
+                                    color: mic.muted ? Theme.red : root.soft
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 12
+                                }
+                            }
 
-                                    visible: items.length > 0
-                                    selected: input.selected
-                                    items: {
-                                        const tone = input.selected ? root.soft : Theme.comment;
-                                        const list = [];
-                                        if (Pipewire.defaultAudioSource === input.modelData)
-                                            list.push(["default", Theme.cyan]);
-                                        if ((own.rate ?? 0) > 0)
-                                            list.push([`${root.khz(own.rate)} kHz ${root.channelName(own.channels)}`, tone]);
-                                        if (input.noSignal)
-                                            list.push(["no signal · replug the cable", Theme.red]);
-                                        if (input.listeners.length > 0)
-                                            list.push([`heard by ${input.listeners.join(", ")}`, Theme.orange]);
-                                        if (inputLevel.clipping)
-                                            list.push(["clipping", Theme.red]);
-                                        return list;
-                                    }
+                            Facts {
+                                readonly property var own: mic.node ? graph.nodes[mic.node.id] ?? {} : {}
+
+                                selected: mic.selected
+                                items: {
+                                    const tone = mic.selected ? root.soft : Theme.comment;
+                                    const list = [];
+                                    if (mic.node)
+                                        list.push([`via ${root.inputName(mic.node)}`, tone]);
+                                    else
+                                        list.push(["no microphone", Theme.comment]);
+                                    if ((own.rate ?? 0) > 0)
+                                        list.push([`${root.khz(own.rate)} kHz ${root.channelName(own.channels)}`, tone]);
+                                    if (NoiseFilter.present && NoiseFilter.on === true)
+                                        list.push(["noise filter", Theme.green, "chip"]);
+                                    else if (NoiseFilter.present && NoiseFilter.on === false)
+                                        list.push(["noise filter off", Theme.comment, true]);
+                                    if (mic.noSignal)
+                                        list.push(["no signal · replug the cable", Theme.red]);
+                                    if (mic.listeners.length > 0)
+                                        list.push([`heard by ${mic.listeners.join(", ")}`, Theme.orange]);
+                                    if (micMeter.count > 0 && (micMeter.itemAt(0) as Level)?.clipping)
+                                        list.push(["clipping", Theme.red]);
+                                    return list;
+                                }
+                            }
+
+                            // The other microphones, which S steps through.
+                            Row {
+                                visible: mic.selected && mic.others.length > 0
+                                width: parent.width
+                                spacing: 6
+
+                                Text {
+                                    id: alsoKey
+
+                                    text: "S"
+                                    color: Theme.cyan
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
                                 }
 
-                                Item {
-                                    width: parent.width
-                                    height: 6
-
-                                    Slider {
-                                        y: 2
-                                        value: input.gain
-                                        selected: input.selected
-                                        muted: input.muted
-                                    }
+                                Text {
+                                    width: parent.width - alsoKey.width - 6
+                                    elide: Text.ElideRight
+                                    text: "also: " + mic.others.map(n => root.inputName(n)).join(" · ")
+                                    textFormat: Text.PlainText
+                                    color: Theme.comment
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
                                 }
+                            }
 
-                                // Flat while flagged: there is nothing to
-                                // measure, and no capture is opened for it.
+                            Item {
+                                width: parent.width
+                                height: 6
+
+                                Slider {
+                                    y: 2
+                                    value: mic.gain
+                                    selected: mic.selected
+                                    muted: mic.muted || mic.node === null
+                                }
+                            }
+
+                            // The microphone's own level, before the filter:
+                            // Quickshell 0.3.2 cannot meter the filter's source,
+                            // which reports no channels. One delegate per node,
+                            // so its monitor goes with the node when it leaves,
+                            // as a list's delegates do; one monitor kept and
+                            // pointed at the next node crashed the shell when
+                            // the old node went. Flat while flagged: no capture
+                            // is opened then.
+                            Repeater {
+                                id: micMeter
+
+                                model: root.inputs.filter(n => n === mic.node && mic.meterable)
+
                                 Level {
-                                    id: inputLevel
+                                    id: meter
 
-                                    node: input.modelData
-                                    active: root.open && !input.noSignal
+                                    required property PwNode modelData
+
+                                    node: meter.modelData
+                                    active: root.open && !mic.noSignal
                                 }
+                            }
+
+                            Rectangle {
+                                visible: micMeter.count === 0
+                                width: parent.width
+                                height: 3
+                                radius: 2
+                                color: root.track
                             }
                         }
                     }
@@ -1143,10 +1257,8 @@ Scope {
                             return move.concat([["Esc", "close"]]);
                         if (row.kind === "nix")
                             return move.concat([["Enter", "show file"], ["Esc", "close"]]);
-                        if (row.kind === "input" && NoSignal.has(row.node))
-                            return move.concat([["←→", "gain"], ["M", "mute"], ["Enter", "why"], ["Esc", "close"]]);
                         if (row.kind === "input")
-                            return move.concat([["←→", "gain"], ["M", "mute"]], Pipewire.defaultAudioSource === row.node ? [] : [["Enter", "make default"]], [["Esc", "close"]]);
+                            return move.concat(row.node ? [["←→", "gain"], ["M", "mute"]] : [], NoiseFilter.present ? [["N", NoiseFilter.on === false ? "noise filter on" : "noise filter off"]] : [], root.inputs.length > 1 ? [["S", "next mic"]] : [], NoSignal.has(row.node) ? [["Enter", "why"]] : [], [["Esc", "close"]]);
                         if (root.expanded === row.key)
                             return move.concat([["Enter", "close details"], ["←→", "volume"], ["M", "mute"], ["Esc", "back"]]);
                         return move.concat([["←→", "volume"], ["M", "mute"], ["Enter", "details"], ["Esc", "close"]]);

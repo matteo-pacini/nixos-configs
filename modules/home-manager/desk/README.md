@@ -940,14 +940,24 @@ check.
     default output change, plus once 6 s later to see the device suspend
     (`audio/Graph.qml`). Volume, mute, links and link state are Quickshell's
     (`Quickshell.Services.Pipewire`).
-- **Inputs**: every capture device with its gain, a level bar (Quickshell's
-  `PwNodePeakMonitor`, cube-root scale, one capture stream per input while
-  the panel is open, none after) with a yellow mark for the peak of the last
-  1.5 s, `default`, its rate, "heard by <program>" for each capture stream
-  linked to it, and `clipping` (red) at 0.99 on that scale, kept for 2 s.
-  Selection runs on from the programs; Left/Right set the gain, M mutes,
-  Enter makes it the default input, which WirePlumber keeps until another is
-  chosen, over the Nix priority.
+- **Inputs**: one row, **Mic**: the default microphone. "via <device>", its
+  rate, its gain, a level bar (Quickshell's `PwNodePeakMonitor`, cube-root
+  scale, one capture stream while the panel is open, none after) with a
+  yellow mark for the peak of the last 1.5 s, "heard by <program>" for each
+  capture stream on it (straight, or through the noise filter), and
+  `clipping` (red) at 0.99 on that scale, kept for 2 s. With the noise filter
+  (below), a green `noise filter` chip while it is on, a boxed `noise filter
+  off` while it is off, and the level as programs get it, through the
+  filter: WirePlumber routes the meter through it too. The filter is
+  stereo, and Quickshell's meter reads nothing when the channels differ,
+  so a microphone that is not stereo (Asahi's internal one) has no level
+  bar while the filter is there. The other
+  microphones are not rows: with more than one, the selected Mic row lists
+  them on an "S also: …" line. Selection runs on from the programs;
+  Left/Right set the default microphone's gain, M mutes it, N switches the
+  noise filter, S makes the next microphone (in name order) the default,
+  which WirePlumber keeps until another is chosen, over the Nix priority.
+  With no microphone and a noise filter, the row says "no microphone".
 - **No signal** (`audio/NoSignal.qml`, a singleton that runs whether the
   panel is open or not): an ALSA input whose capture PCM is `RUNNING` while
   `hw_ptr` stays put between two reads 750 ms apart
@@ -989,13 +999,25 @@ NightSprings-NixOS would stay on a surround sink that feeds nothing instead
 of its speakers. Super+Shift+O skips sinks that are not there, and without
 the Modi only says so.
 
-**The voice source** (`voice-mic.nix`, `custom.desk.audio.voiceMic`,
-BrightFalls only): "Voice (noise suppressed)", RNNoise in a filter-chain on
-whatever the default input is. maicord has no noise suppression of its own on
-Linux; pick this source in its Settings > Voice > Microphone. It ranks below
-every hardware input, so it becomes the default only by hand or with no
-other input, and other programs keep the raw microphone. The panel lists it
-under Inputs; the no-signal check leaves it out (it has no ALSA card).
+**The noise filter** (`noise-filter.nix`, `custom.desk.audio.noiseFilter`,
+BrightFalls and NightSprings-NixOS): RNNoise in front of the default
+microphone, as a WirePlumber smart filter, so a program that records the
+default input gets it with nothing to pick; it follows a change of default
+and is never the default itself. A program set to the default microphone
+by name gets it too; one set to another microphone gets that one raw.
+maicord's earlier pick, the voice source `effect_output.voice-mic`, is gone:
+set its microphone to "Default".
+Pulse clients list the filter's own source, "Noise suppression", beside the
+microphones; the panel leaves it out. On and off is a 30 ms crossfade inside
+the filter (its `sw:Add` control), so a recording carries on. N runs
+`desk-noise-filter on|off` (`desk-noise-filter.sh`), which keeps the choice
+in `~/.local/state/desk/mic.json` (on when there is none) and sets it on the
+filter. A PipeWire restart puts the filter back on, so the shell runs
+`desk-noise-filter apply` each time the filter's capture node appears
+(`audio/NoiseFilter.qml`, whether the panel is open or not), and reads the
+filter's state again when the panel opens. The chip shows what the filter
+reports, not what was asked. It is stereo, the mono RNNoise graph run once
+per channel, to match the desk's stereo microphones for the panel's meter.
 
 **Default devices on NightSprings-NixOS** (`hosts/NightSprings-NixOS/audio.nix`):
 WirePlumber 0.5 makes the current pick by hand the default while it exists
@@ -2565,7 +2587,13 @@ with the `fixture` command while it runs. The choice is written to the
 run's shared directory; a running fake re-reads it twice a second.
 `calendar` and `limits` fixtures write the calendar export and the plan
 limit file in the guest; `notifications` fixtures send their
-notifications once. The docked VM starts with `power=05-limited` (on AC).
+notifications once. `audio` fixtures act on the guest's real PipeWire,
+which runs the host's noise filter (`custom.desk.audio.noiseFilter` is
+copied too): they create zero to three PipeWire test tones (`audiotestsrc`,
+mapped in the guest only) with invented names as microphones, set the
+default, and switch the filter with the real
+`desk-noise-filter`, before the shell starts and at each `fixture` command.
+The docked VM starts with `power=05-limited` (on AC).
 
 **Running it.** Headless always: no display variables, QEMU with
 `-nographic -display none`, the whole VM under `nice -n 19`, 4 vCPUs and
@@ -2602,7 +2630,8 @@ at the bottom of each head. The network panel has no backend
 (`quickshell.network: no backend`: no NetworkManager in the guest; the
 `network` fixture feeds only `nmcli` and `ip`) and the Bluetooth panel no
 BlueZ. Nothing host-level outside the desk modules: no audio devices (the
-audio panel's "Set in Nix" rows are empty), sensors, GPU, backlight, lid,
+audio panel's "Set in Nix" rows are empty; the `audio` fixtures' microphones
+are test tones, which RNNoise treats as noise), sensors, GPU, backlight, lid,
 logind keys or KVM switch. The lock and login screens are not set up for
 it (no VM password). NightSprings-NixOS' VM runs this flake's Hyprland and
 Mesa, not Aurora's.
@@ -3042,6 +3071,14 @@ config on GitHub's runners, cause not known.
   surround B and back, a default outside the cycle, a missing surround sink
   skipped, only stereo, no DAC, and the notification replacing the last
   one. Under 1 s.
+- `nix build .#checks.x86_64-linux.desk-noise-filter`: builds
+  `desk-noise-filter` (the audio panel's N) against a fake `pw-dump` and
+  `pw-cli` that keep an invented graph in a file
+  (`tests/desk-noise-filter/`), and runs it (`run.sh`): status changing
+  nothing, off and on setting `sw:Add` and saving, the state file not
+  rewritten when unchanged, apply after a PipeWire restart, no filter,
+  a filter with no readable value or one that does not take the value, an
+  unreadable state file, and the usage exit. Under 1 s.
 - `nix build .#checks.x86_64-linux.desk-maicord`: builds `desk-maicord`
   (Super+Ctrl+M and Super+Ctrl+D) against a fake `busctl`
   (`tests/desk-maicord/busctl.sh`) and runs it beside a process whose

@@ -495,6 +495,26 @@ pkgs.lib.fix (self: {
       touch $out
     '';
 
+  # desk-noise-filter (the audio panel's N) against a fake pw-dump and pw-cli
+  # (desk-noise-filter/pw-dump.sh, pw-cli.sh) that keep the graph in $FAKE;
+  # the cases are in run.sh.
+  desk-noise-filter =
+    let
+      helper = pkgs.callPackage ../desk-noise-filter.nix {
+        pipewire = pkgs.symlinkJoin {
+          name = "fake-pipewire";
+          paths = [
+            (pkgs.writeShellScriptBin "pw-dump" (builtins.readFile ./desk-noise-filter/pw-dump.sh))
+            (pkgs.writeShellScriptBin "pw-cli" (builtins.readFile ./desk-noise-filter/pw-cli.sh))
+          ];
+        };
+      };
+    in
+    pkgs.runCommand "desk-noise-filter-tests" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      bash ${./desk-noise-filter/run.sh} ${pkgs.lib.getExe helper}
+      touch $out
+    '';
+
   # desk-mqtt (the office panel's helper) against a Mosquitto on loopback,
   # with the test playing Zigbee2MQTT under invented device names. Takes
   # about 45 s: it waits out the 5 s confirmation and two 10 s reconnects.

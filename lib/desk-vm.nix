@@ -201,7 +201,8 @@ let
       };
 
       # Before the shell starts: the fakes' control/ is the run's, and the
-      # place fixtures' files are written.
+      # place fixtures' files are written. The audio fixture's microphones go
+      # into the guest's PipeWire; a failure there must not stop the shell.
       shellPre = pkgs.writeShellScript "desk-vm-shell-pre" ''
         set -eu
         export DESK_VM_STATE=$HOME/.local/state/desk-vm
@@ -210,6 +211,7 @@ let
         ${lib.concatMapStrings (p: "${fakes}/bin/desk-vm-place ${p}\n") (
           lib.intersectLists [ "calendar" "limits" ] panels
         )}
+        ${lib.optionalString (lib.elem "audio" panels) "${fakes}/bin/desk-vm-place audio || true"}
       '';
     in
     pkgs.testers.runNixOSTest {
@@ -266,6 +268,13 @@ let
           };
 
           custom.desk.enable = true;
+          # The audio panel's noise filter runs in the guest's PipeWire as on
+          # the host; the audio fixtures give it silent microphones.
+          custom.desk.audio.noiseFilter = hostCfg.custom.desk.audio.noiseFilter;
+          # The audio fixtures' microphones are test tones (vm/fakes.py).
+          services.pipewire.extraConfig.pipewire."90-desk-vm-testsrc"."context.spa-libs" = {
+            audiotestsrc = "audiotestsrc/libspa-audiotestsrc";
+          };
           custom.fonts.enable = true;
           home-manager = {
             useGlobalPkgs = true;

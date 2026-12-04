@@ -11,6 +11,7 @@
 # The headphone jack (1009) counts only while something is plugged in.
 {
   custom.desk.audio.dock.enable = true;
+  custom.desk.audio.noiseFilter = true;
 
   # module-x11-bell crashes PipeWire when Xwayland exits at session end
   # (https://gitlab.freedesktop.org/pipewire/pipewire/-/issues/2834). Only
