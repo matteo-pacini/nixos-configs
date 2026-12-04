@@ -89,7 +89,7 @@
     port = 2222;
     authorizedKeys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILQiM93t9mXjpqdtY12ohNAELZNg1SOdE47bWNRb4HC0 matteo@MacBookPr"
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINm/ozPgRTmYmOVgkdNOw2deEOzBjoA4gGWLjWzrEC+u Pixel"
+      "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBDOGWjEq3LkvIpljDs6atxMd+hj2ZZW2j4fxGh9JH25dzYowZpWzv7/5t3x2Vvd/DkHruIuGlF7xEYnGBnaAqTrLGK0pyzhcKIWk9ujiSjAtSUcp1YR1zb4LwHBRKE594w== Pixel 9 Fold"
     ];
     hostKeys = [ "/etc/secrets/initrd/ssh_host_ed25519_key" ];
     extraConfig = "StrictModes no";
