@@ -30,6 +30,7 @@ work) is in [AGENTS.md](AGENTS.md).
 - [Lock screen](#lock-screen)
 - [Login screen](#login-screen)
 - [single-monitor](#single-monitor)
+- [maicord](#maicord) (its mute and deafen on Super+Ctrl+M and Super+Ctrl+D)
 - [Calendar events](#calendar-events) (the sync behind the calendar)
 - [Office: desk-mqtt](#office-desk-mqtt) (the helper behind the office panel)
 - [Fleet: desk-fleet](#fleet-desk-fleet) (the helper behind the fleet panel)
@@ -140,6 +141,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
 | `screenshotKeys` | Super+Ctrl+3, 4, 5 and 6 beside Shift+Print, Print, Super+Print and Super+Shift+Print: screenshot the monitor, a region, edit a region and edit the monitor in Satty, each on its Print key's cheat-sheet row. The Print binds stay on every host | off | on (no Print key on the MacBook or the ALT keyboard) |
 | `naturalScroll` | Natural (macOS-style) scrolling on touchpads (`input.touchpad.natural_scroll`): the content follows the fingers. Mice keep `input.natural_scroll` at Hyprland's default, off | off | on (the built-in trackpad) |
+| `maicord` | Super+Ctrl+M and Super+Ctrl+D toggle maicord's own mute and deafen through its tray menu (`desk-maicord`, installed with it), on one cheat-sheet row in "Audio and media"; not while locked ([maicord](#maicord)). Does not install maicord; off by default | on | off |
 | `rescueBindings` | Lua run at the end of `rescue.lua` with its `rescue()` helper | Super+Shift+D | none |
 | `drmDevices` | `AQ_DRM_DEVICES`, or nothing when null | `/dev/dri/dgpu`, `/dev/dri/igpu` | null |
 | `secrets.*` | agenix secret names: `officeMqtt` (no default), `weather` (`shared/weather`), `caldavUrl`, `caldavUser`, `caldavPassword` (`shared/caldav-*`); a path is read only while its panel is on | `officeMqtt = "brightfalls/office-mqtt"` | the defaults |
@@ -168,6 +170,7 @@ the dock's Modi and Blue (`modules/nixos/desk-audio/`).
   `power = true` (only with `power.enable`),
   `screenshotKeys = true` (only when set),
   `naturalScroll = true` (only when set),
+  `maicord = true` (only when set),
   `monitors()` (the `hl.monitor` and
   `hl.workspace_rule` calls) and `rescue(rescue)`. `monitors.lua`,
   `bindings.lua`, `rules.lua`, `input.lua` and `rescue.lua` each load it by absolute path
@@ -175,7 +178,7 @@ the dock's Modi and Blue (`modules/nixos/desk-audio/`).
   Hyprland's `require` turns into an empty table and a config error): every
   monitor at its preferred mode, the binds every host has plus rescue's, no
   optional panel's binds, no gaming bind or rule, no Super+Ctrl+digit
-  screenshot bind, no brightness bind, traditional scrolling on touchpads. Hyprland reads it at its next reload, never on its own.
+  screenshot bind, no brightness bind, no maicord bind, traditional scrolling on touchpads. Hyprland reads it at its next reload, never on its own.
 - **`~/.local/share/desk/host.json`** is read by `quickshell/Host.qml`
   (singleton): `panels`, `workspaceMonitors` (keyed by each monitor's
   `output`: a connector name or `desc:…`), `internalOutput` (only when set),
@@ -1945,6 +1948,23 @@ layout back when it ends, by exit, crash or signal (`display-layout`,
 `HDMI-A-1` in BrightFalls' `custom.desk.monitors` is a 4K dummy plug on the eGPU, declared disabled
 so it never takes part in the layout.
 
+## maicord
+
+With `custom.desk.maicord` (BrightFalls), Super+Ctrl+M and Super+Ctrl+D
+run `desk-maicord mute` and `desk-maicord deafen`. These click the Mute
+and Deafen entries of maicord's tray menu over D-Bus
+(`com.canonical.dbusmenu` `Event` at `/MenuBar`), which run the toggles
+maicord's own buttons run. They need no focus and also work while the
+window is hidden to the tray. maicord offers no other way to reach them:
+its portal shortcut is push-to-talk only, and it has no command or RPC for
+voice. The helper finds maicord's tray name by its owner's executable and
+the item's `Id`, and finds the entries by label on each call.
+`desk-maicord status` prints each entry's id, label and checked state
+without clicking (maicord checks Mute while deafened too). With maicord not running, nothing happens. The binds are
+not `locked`, unlike the media keys. maicord plays no sound for either
+toggle, and its tray icon changes only during a call. The OSD does not
+show the result.
+
 ## Calendar events
 
 The calendar panel reads one file that a user service refreshes from the
@@ -3014,3 +3034,13 @@ config on GitHub's runners, cause not known.
   surround B and back, a default outside the cycle, a missing surround sink
   skipped, only stereo, no DAC, and the notification replacing the last
   one. Under 1 s.
+- `nix build .#checks.x86_64-linux.desk-maicord`: builds `desk-maicord`
+  (Super+Ctrl+M and Super+Ctrl+D) against a fake `busctl`
+  (`tests/desk-maicord/busctl.sh`) and runs it beside a process whose
+  executable is named `MaiCord` (`tests/desk-maicord/run.sh`), with menus
+  hand-written in busctl's JSON in `tests/desk-maicord/fixtures/`: the
+  usage exit, maicord not running, another app's tray name never asked, a
+  `MaiCord` item whose `Id` is not `maicord` never clicked, mute and deafen
+  clicking ids 3 and 4, `status` clicking nothing, an entry found by its
+  label at another id, and a missing entry (exit 1). The fixtures follow
+  maicord 0.8.5's menu; nothing here talks to a real maicord. Under 1 s.

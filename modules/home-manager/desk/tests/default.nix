@@ -482,6 +482,19 @@ pkgs.lib.fix (self: {
       touch $out
     '';
 
+  # desk-maicord against a fake busctl (desk-maicord/busctl.sh, answering from
+  # $FAKE) and a process whose exe is named MaiCord; the cases are in run.sh.
+  desk-maicord =
+    let
+      helper = pkgs.callPackage ../desk-maicord.nix {
+        systemd = pkgs.writeShellScriptBin "busctl" (builtins.readFile ./desk-maicord/busctl.sh);
+      };
+    in
+    pkgs.runCommand "desk-maicord-tests" { } ''
+      bash ${./desk-maicord/run.sh} ${pkgs.lib.getExe helper} ${pkgs.lib.getExe pkgs.bash} ${./desk-maicord/fixtures}
+      touch $out
+    '';
+
   # desk-mqtt (the office panel's helper) against a Mosquitto on loopback,
   # with the test playing Zigbee2MQTT under invented device names. Takes
   # about 45 s: it waits out the 5 s confirmation and two 10 s reconnects.

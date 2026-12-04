@@ -147,7 +147,7 @@ let
         "    kvm = { ${lib.concatMapStringsSep ", " luaValue kvmOutputs} },\n"
     }${
       lib.optionalString (cfg.backlight != null) "    backlight = ${luaValue cfg.backlight},\n"
-    }${lib.optionalString cfg.power.enable "    power = true,\n"}${lib.optionalString cfg.screenshotKeys "    screenshotKeys = true,\n"}${lib.optionalString cfg.naturalScroll "    naturalScroll = true,\n"}    monitors = function()
+    }${lib.optionalString cfg.power.enable "    power = true,\n"}${lib.optionalString cfg.screenshotKeys "    screenshotKeys = true,\n"}${lib.optionalString cfg.naturalScroll "    naturalScroll = true,\n"}${lib.optionalString cfg.maicord "    maicord = true,\n"}    monitors = function()
     ${
       lib.concatMapStrings (l: "        ${l}\n") (
         map monitorRule cfg.monitors ++ lib.concatMap workspaceRules cfg.monitors
@@ -463,6 +463,7 @@ in
     powerKeyMenu = lib.mkEnableOption "the session menu on the power key (logind must ignore a short press)";
     screenshotKeys = lib.mkEnableOption "Super+Ctrl+3 to 6 as the screenshot binds, beside the Print keys, for a keyboard without Print";
     naturalScroll = lib.mkEnableOption "natural (macOS-style) scrolling on touchpads: the content follows the fingers. Mice keep the traditional direction";
+    maicord = lib.mkEnableOption "Super+Ctrl+M and Super+Ctrl+D, maicord's own mute and deafen, through its tray menu (desk-maicord); for a host whose user runs maicord. Does not install maicord";
 
     rescueBindings = lib.mkOption {
       type = lib.types.lines;
@@ -814,6 +815,7 @@ in
       ++ [ (callPackage ./bt-agent.nix { }) ]
       ++ lib.optional cfg.power.enable (callPackage ./desk-power.nix { })
       ++ lib.optional (cfg.backlight != null) brightnessctl
+      ++ lib.optional cfg.maicord (callPackage ./desk-maicord.nix { })
       ++ lib.optional cfg.panels.office (
         callPackage ./desk-mqtt.nix { configFile = secretPath cfg.secrets.officeMqtt; }
       )

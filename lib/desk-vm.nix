@@ -142,6 +142,7 @@ let
           powerKeyMenu
           screenshotKeys
           naturalScroll
+          maicord
           rescueBindings
           lidSwitch
           lidLock

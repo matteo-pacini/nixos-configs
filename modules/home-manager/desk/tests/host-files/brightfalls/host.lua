@@ -5,6 +5,7 @@ return {
     panels = { audio = true, calendar = true, office = true, system = true, weather = true },
     gaming = true,
     powerKeyMenu = true,
+    maicord = true,
     monitors = function()
         hl.monitor({ output = "DP-1", mode = "2560x1440@144", position = "0x0", scale = 1 })
         hl.monitor({ output = "DP-2", mode = "2560x1440@60", position = "2560x0", scale = 1 })
