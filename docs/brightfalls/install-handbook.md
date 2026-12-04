@@ -83,7 +83,9 @@ rsync -a nexus:/diskpool/pc-backups/brightfalls/ /mnt/home/matteo/restore/
   - `cryptsetup luksDump /dev/nvme0n1p2` shows LUKS2, `aes-xts-plain64`,
     key 512 bits, `argon2id`
   - hibernate/resume round-trip
-  - remote unlock: reboot, `ssh -p 2222 root@brightfalls`, answer the
+  - remote unlock: reboot, `ssh brightfalls-stage1` from a Mac (its mesh
+    certificate; see `docs/ssh-mesh-handbook.md`) or ConnectBot on the Pixel
+    (its static key, `root`, port 2222), answer the
     prompt via `systemd-tty-ask-password-agent`
 
 ## Resizing volumes later
