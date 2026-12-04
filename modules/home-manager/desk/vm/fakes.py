@@ -589,7 +589,12 @@ def place_audio(name):
 # The moment tests/recording-panel/fixtures' times were written for.
 RECORDING_NOW = 1764880300
 # Fixtures that are a replay.json under another name; "down" removes it.
-RECORDING_FILES = {"picker": "off"}
+RECORDING_FILES = {"picker": "off", "picker-long": "off"}
+# The windows each picker fixture opens.
+PICKER_TITLES = {
+    "picker": ("Some Game", "Patch notes"),
+    "picker-long": tuple(f"Window {n}" for n in range(1, 15)),
+}
 
 
 def place_recording(name):
@@ -617,16 +622,17 @@ def place_recording(name):
         {"active": False, "since": None, "clients": 0, "pids": []}
     put(os.path.join(run, "gamemode.json"), json.dumps(gm) + "\n")
     put(replay, json.dumps(d) + "\n")
-    if name == "picker":
-        # Two windows for the picker's list, from a second Quickshell (it
-        # draws on the guest's llvmpipe, as the shell does).
+    if name in PICKER_TITLES:
+        # Windows for the picker's list, from a second Quickshell (it draws
+        # on the guest's llvmpipe, as the shell does), with an app id of its
+        # own: the picker leaves out the desk's org.quickshell.
         sock = next((s for s in sorted(os.listdir(os.environ["XDG_RUNTIME_DIR"])) if re.fullmatch(r"wayland-\d+", s)), None)
         conf = os.path.join(STATE, "picker-windows")
         os.makedirs(conf, exist_ok=True)
         wins = "".join(f'    FloatingWindow {{ title: "{t}"; implicitWidth: 800; implicitHeight: 450; color: "#1d2a2a" }}\n'
-                       for t in ("Some Game", "Patch notes"))
+                       for t in PICKER_TITLES[name])
         put(os.path.join(conf, "shell.qml"), "import QtQuick\nimport Quickshell\nShellRoot {\n" + wins + "}\n")
-        subprocess.Popen(["qs", "-n", "-p", conf], env=dict(os.environ, WAYLAND_DISPLAY=sock or "wayland-1"),
+        subprocess.Popen(["qs", "-n", "-p", conf], env=dict(os.environ, WAYLAND_DISPLAY=sock or "wayland-1", QS_APP_ID="picker-window"),
                          start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
 

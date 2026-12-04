@@ -1832,16 +1832,26 @@ anything in the desk. What runs behind it is under [Recording](#recording).
   runs. A well with the buffer's fill (seconds held of the length, from
   `since`), and the capture (`portal · DP-1 · fullscreen` or `KMS DP-2`).
   `SHORTCUTS`: the two binds as keycaps. `CAPTURE`, the target picker:
-  Hyprland's monitors (KMS, `keeps direct scanout`) and windows (portal,
-  class, title, monitor, `fullscreen`; selected, it says its monitor loses
-  direct scanout), the one being recorded marked `recording`; Enter runs
+  Hyprland's monitors first (KMS, `keeps direct scanout`), then its windows
+  (portal; class, title, monitor, `fullscreen`, or the title alone for a
+  window with no class; selected, it says its monitor loses direct
+  scanout), the one being recorded marked `recording`. Only real windows
+  are listed: mapped, not hidden, with a size, on a monitor, with a class or
+  a title; not the desk's own (`org.quickshell`) nor the helper windows
+  Steam, SteamVR and Wine/Proton leave around (`Default IME`, `Input`,
+  `OpenGL 4.5`, `VRStream`, `SteamVR Status`, `rundll32`, `Untitled`, and
+  `Steam` with no class); of a game's several windows (one pid, a games
+  rule class), the focused one, else the largest. Enter runs
   `desk-replay start monitor:<connector>` or `start window:<address>`,
   which while a buffer runs restarts gsr there and drops what it held (the
   row says so). `CLIPS`: the newest `Replay_*` files (size, age); Enter
   opens one with `uwsm app -- xdg-open` (mpv). `SET IN NIX`: the rows of
   `~/.local/share/desk/recording/locked.json`, each with its file, or the
   length and folder from `replay.json` while that file is missing. There
-  is no manual recording mode.
+  is no manual recording mode. The card grows to `Style.panelMaxHeight`
+  at most: past that, `CAPTURE`, `CLIPS` and `SET IN NIX` scroll between
+  the fixed top (title, strips, well, `SHORTCUTS`) and the footer, and a
+  selection moved with the keys is scrolled into view.
 - **Keys**: ↑↓ (J K, Home End) select; Enter picks a target or opens a
   clip; B: off while it runs, on the game's window during a gamemode
   session, else to the picker; S saves while on; Esc closes. A held key
@@ -2838,7 +2848,7 @@ run's shared directory; a running fake re-reads it twice a second.
 limit file in the guest, and `recording` fixtures the recorder's
 `replay.json` and `gamemode.json` (`recording-panel`'s, times moved to now;
 `down` removes `replay.json`, `picker` also opens two windows from a
-second Quickshell); `notifications` fixtures send their
+second Quickshell, with an app id of its own, and `picker-long` fourteen); `notifications` fixtures send their
 notifications once. `audio` fixtures act on the guest's real PipeWire,
 which has the host's noise filter unit (`custom.desk.audio.noiseFilter` is
 copied too, with the patched plugin): they create three PipeWire test tones
@@ -3088,6 +3098,9 @@ config on GitHub's runners, cause not known.
   `replay.json` and `gamemode.json` files in `tests/recording-panel/fixtures/`
   (invented windows, clips and times): the recorder not running, every state
   line and strip, the well, the picker's monitor and window rows, the clip
+  rows, which windows the picker lists, from invented windows in the shape
+  of `hyprctl clients -j` (`fixtures/clients.json`: helper windows, hidden
+  and unmapped ones, the desk's, a game's two windows), the clip
   rows, the bar item's look and the blink on a new save (never on the first
   reading), every key's command, and the two chords against the binds in
   `user/hypr/bindings.lua`.

@@ -102,6 +102,7 @@ recording window-closed place off, the captured window closed
 recording failed place off, gsr failed to start
 recording down place desk-replay not running (no replay.json)
 recording picker place off, with two windows opened for the picker
+recording picker-long place off, with fourteen windows opened for the picker
 
 calendar today place the export, dates moved so its day is today
 calendar fixed place the export as written (November 2026)

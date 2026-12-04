@@ -29,9 +29,9 @@ const MONITORS = [
     { name: "HDMI-A-1", width: 1920, height: 1080, refresh: 60, disabled: true }
 ];
 const WINDOWS = [
-    { address: "0x55d0c0ffee10", class: "steam_app_1234", title: "Some Game", monitor: "DP-1", fullscreen: true },
-    { address: "0x55d0c0ffee20", class: "firefox", title: "Patch notes — Mozilla Firefox", monitor: "DP-2", fullscreen: false },
-    { address: "", class: "half-known", title: "no address yet", monitor: "DP-2", fullscreen: false }
+    { address: "0x55d0c0ffee10", class: "steam_app_1234", title: "Some Game", monitor: "DP-1", fullscreen: true, mapped: true, hidden: false, width: 2560, height: 1440, pid: 4242, focus: 0 },
+    { address: "0x55d0c0ffee20", class: "firefox", title: "Patch notes — Mozilla Firefox", monitor: "DP-2", fullscreen: false, mapped: true, hidden: false, width: 1800, height: 1300, pid: 3500, focus: 1 },
+    { address: "", class: "half-known", title: "no address yet", monitor: "DP-2", fullscreen: false, mapped: true, hidden: false, width: 500, height: 400, pid: 3600, focus: 2 }
 ];
 const input = (r, extra) => Object.assign({ replay: r, gamemode: { active: false, since: null }, monitors: MONITORS, windows: WINDOWS, locked: null, now: NOW }, extra || {});
 const view = (r, ui, extra) => R.view(input(r, extra), ui || R.initialUi());
@@ -190,6 +190,28 @@ t("picker rows: monitors through KMS, windows through the portal, from Hyprland'
     const d = R.decide(w, w, "Enter", false);
     assert.deepEqual(d.command, ["desk-replay", "start", "window:0x55d0c0ffee20"]);
     assert.equal(d.ui.picking, false);
+});
+
+t("picker windows: only real ones, one per game, class and title, from hyprctl's clients", () => {
+    // Invented windows in the shape of `hyprctl clients -j` (only the fields
+    // windowOf reads), with the helper windows Steam and Proton leave around.
+    const ids = { 0: "DP-1", 1: "DP-2" };
+    const windows = JSON.parse(text("clients")).map(c => R.windowOf(c, { address: c.address, title: c.title, monitor: ids[c.monitor] ?? "", appId: "" }));
+    const v = view(replay("off"), null, { windows });
+    assert.deepEqual(v.groups[0].rows.map(r => [r.id, r.name, r.line]), [
+        ["monitor:DP-1", "DP-1", "2560×1440 @ 144 Hz · keeps direct scanout"],
+        ["monitor:DP-2", "DP-2", "2560×1440 @ 60 Hz · keeps direct scanout"],
+        ["window:0x55d0c0ff0001", "steam_app_1234", "Some Game · DP-1 · fullscreen"],
+        ["window:0x55d0c0ff0006", "steam", "Steam · DP-2"],
+        ["window:0x55d0c0ff000d", "firefox", "Patch notes — Mozilla Firefox · DP-2"],
+        ["window:0x55d0c0ff0010", "steam_app_99", "Other Game · DP-2"],
+        ["window:0x55d0c0ff0012", "firefox", "Release notes — Mozilla Firefox · DP-2"],
+        ["window:0x55d0c0ff0013", "Map Editor", "DP-2"]
+    ]);
+    assert.ok(v.groups[0].rows.every(r => !/^0x/.test(r.name)));
+    // No Hyprland object yet (a window Quickshell has only from an event):
+    // nothing known about it, so it is not listed.
+    assert.equal(R.windowOf(undefined, { address: "0x1", title: "x", monitor: "DP-1", appId: "x" }).mapped, false);
 });
 
 t("picker while recording: the current target is marked; another restarts gsr there", () => {

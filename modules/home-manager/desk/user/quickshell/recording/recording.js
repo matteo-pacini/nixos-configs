@@ -31,11 +31,17 @@
 // }
 //   input: { replay, gamemode, monitors, windows, locked, now }
 //     monitors: [{ name, width, height, refresh, disabled }]
-//     windows: [{ address ("0x…"), class, title, monitor, fullscreen }]
+//     windows: [windowOf(…)], in Hyprland's order
 //     locked: [{ label, file }] from recording/locked.json, or null
 //   row: { id, kind: "monitor"|"window"|"clip", glyph, name, chip: null |
 //     { label, colour }, current, line, warn, keys: [{ key, label }],
 //     selected }
+// windowOf(ipc, known) -> { address, class, title, monitor, fullscreen,
+//   mapped, hidden, width, height, pid, focus }
+//   ipc: the window's object from `hyprctl clients -j` (Quickshell's
+//   lastIpcObject), or undefined while Hyprland has not been asked; known:
+//   { address ("0x…" or ""), title, monitor (name or ""), appId }. A window
+//   with no ipc counts as unmapped.
 // initialUi() -> { selected: "", picking: false }
 // picking(ui, v) -> ui: the picker's first row selected, `picking` on
 // decide(v, ui, key, repeat) -> { kind, ui, command, text }
@@ -269,6 +275,51 @@ function sameTarget(t, row) {
     return row.kind === "monitor" ? t.kind === "monitor" && t.name === row.name : t.kind === "window" && t.address === row.address;
 }
 
+// Titles of windows Steam, SteamVR and Wine/Proton leave around that are no
+// capture target.
+const HELPER_TITLES = new Set(["Default IME", "Input", "OpenGL 4.5", "VRStream", "SteamVR Status", "rundll32", "Untitled"]);
+// The games window rule's classes (user/hypr/rules.lua).
+const GAME_CLASS = /^(steam_app_\d+|.+\.exe)$/;
+// Quickshell's app id: the desk's own windows.
+const DESK_CLASS = "org.quickshell";
+
+function windowOf(ipc, known) {
+    const o = ipc || {};
+    const size = o.size && o.size.length >= 2 ? o.size : [0, 0];
+    return {
+        address: known.address,
+        class: o.class || known.appId || "",
+        title: known.title || o.title || "",
+        monitor: known.monitor,
+        fullscreen: (o.fullscreen ?? 0) > 0,
+        mapped: ipc !== undefined && ipc !== null && o.mapped !== false,
+        hidden: o.hidden === true,
+        width: size[0] || 0,
+        height: size[1] || 0,
+        pid: o.pid ?? -1,
+        focus: o.focusHistoryID ?? -1
+    };
+}
+
+// The windows worth offering: mapped, shown, with a size, on a monitor, named,
+// not a helper's or the desk's; of a game's several windows (one pid), the
+// focused one, else the largest.
+function realWindows(windows) {
+    const real = windows.filter(w => w.address && w.mapped && !w.hidden && w.width > 0 && w.height > 0 && w.monitor
+        && (w.class || w.title) && w.class !== DESK_CLASS
+        && !HELPER_TITLES.has(w.title) && !(w.title === "Steam" && !w.class));
+    const best = new Map();
+    for (const w of real) {
+        if (!GAME_CLASS.test(w.class) || w.pid < 0)
+            continue;
+        const b = best.get(w.pid);
+        const better = b === undefined || (w.focus === 0) || (b.focus !== 0 && w.width * w.height > b.width * b.height);
+        if (better)
+            best.set(w.pid, w);
+    }
+    return real.filter(w => !GAME_CLASS.test(w.class) || w.pid < 0 || best.get(w.pid) === w);
+}
+
 function pickerRows(input) {
     const replay = input.replay;
     const s = state(replay);
@@ -292,19 +343,17 @@ function pickerRows(input) {
             keys: []
         });
     }
-    for (const w of input.windows || []) {
-        if (!w.address)
-            continue;
+    for (const w of realWindows(input.windows || [])) {
         const current = sameTarget(cur, { kind: "window", address: w.address });
         rows.push({
             id: "window:" + w.address,
             kind: "window",
             target: "window:" + w.address,
             glyph: GLYPH.window,
-            name: w.class || w.address,
+            name: w.class || w.title,
             chip: { label: "portal", colour: "orange" },
             current,
-            line: [w.title, w.monitor, w.fullscreen ? "fullscreen" : ""].filter(Boolean).join(" · "),
+            line: [w.class ? w.title : "", w.monitor, w.fullscreen ? "fullscreen" : ""].filter(Boolean).join(" · "),
             warn: `Through the portal: ${w.monitor || "its monitor"} has no direct scanout while it records.`,
             keys: []
         });
@@ -467,4 +516,4 @@ function decide(v, ui, key, repeat) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { CHORDS, GLYPH, read, readGamemode, state, seq, blinks, bar, view, initialUi, picking, decide, targetText, size, ago };
+    module.exports = { CHORDS, GLYPH, read, readGamemode, state, seq, blinks, bar, view, windowOf, initialUi, picking, decide, targetText, size, ago };

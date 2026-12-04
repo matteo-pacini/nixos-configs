@@ -1,0 +1,21 @@
+[
+{"address": "0x55d0c0ff0001", "mapped": true, "hidden": false, "size": [2560, 1440], "monitor": 0, "class": "steam_app_1234", "title": "Some Game", "pid": 5001, "fullscreen": 2, "focusHistoryID": 0},
+{"address": "0x55d0c0ff0002", "mapped": true, "hidden": false, "size": [800, 600], "monitor": 0, "class": "steam_app_1234", "title": "Some Game", "pid": 5001, "fullscreen": 0, "focusHistoryID": 4},
+{"address": "0x55d0c0ff0003", "mapped": false, "hidden": true, "size": [1, 1], "monitor": 0, "class": "", "title": "Default IME", "pid": 5001, "fullscreen": 0, "focusHistoryID": 9},
+{"address": "0x55d0c0ff0004", "mapped": true, "hidden": true, "size": [1, 1], "monitor": 0, "class": "", "title": "Input", "pid": 5001, "fullscreen": 0, "focusHistoryID": 10},
+{"address": "0x55d0c0ff0005", "mapped": true, "hidden": false, "size": [1, 1], "monitor": 0, "class": "", "title": "OpenGL 4.5", "pid": 5001, "fullscreen": 0, "focusHistoryID": 11},
+{"address": "0x55d0c0ff0006", "mapped": true, "hidden": false, "size": [1280, 800], "monitor": 1, "class": "steam", "title": "Steam", "pid": 4001, "fullscreen": 0, "focusHistoryID": 2},
+{"address": "0x55d0c0ff0007", "mapped": true, "hidden": false, "size": [300, 200], "monitor": 1, "class": "", "title": "Steam", "pid": 4001, "fullscreen": 0, "focusHistoryID": 12},
+{"address": "0x55d0c0ff0008", "mapped": true, "hidden": false, "size": [400, 300], "monitor": 1, "class": "", "title": "VRStream", "pid": 4100, "fullscreen": 0, "focusHistoryID": 13},
+{"address": "0x55d0c0ff0009", "mapped": true, "hidden": false, "size": [400, 300], "monitor": 1, "class": "", "title": "SteamVR Status", "pid": 4100, "fullscreen": 0, "focusHistoryID": 14},
+{"address": "0x55d0c0ff000a", "mapped": true, "hidden": false, "size": [200, 100], "monitor": 0, "class": "rundll32.exe", "title": "rundll32", "pid": 5002, "fullscreen": 0, "focusHistoryID": 15},
+{"address": "0x55d0c0ff000b", "mapped": true, "hidden": false, "size": [0, 0], "monitor": 0, "class": "", "title": "Untitled", "pid": 5003, "fullscreen": 0, "focusHistoryID": 16},
+{"address": "0x55d0c0ff000c", "mapped": true, "hidden": false, "size": [600, 400], "monitor": 1, "class": "org.quickshell", "title": "desk", "pid": 3001, "fullscreen": 0, "focusHistoryID": 17},
+{"address": "0x55d0c0ff000d", "mapped": true, "hidden": false, "size": [1800, 1300], "monitor": 1, "class": "firefox", "title": "Patch notes — Mozilla Firefox", "pid": 3500, "fullscreen": 0, "focusHistoryID": 1},
+{"address": "0x55d0c0ff000e", "mapped": true, "hidden": false, "size": [500, 400], "monitor": 1, "class": "", "title": "", "pid": 3600, "fullscreen": 0, "focusHistoryID": 18},
+{"address": "0x55d0c0ff000f", "mapped": true, "hidden": false, "size": [500, 400], "monitor": -1, "class": "offscreen", "title": "Nowhere", "pid": 3700, "fullscreen": 0, "focusHistoryID": 19},
+{"address": "0x55d0c0ff0010", "mapped": true, "hidden": false, "size": [1920, 1080], "monitor": 1, "class": "steam_app_99", "title": "Other Game", "pid": 6001, "fullscreen": 0, "focusHistoryID": 6},
+{"address": "0x55d0c0ff0011", "mapped": true, "hidden": false, "size": [640, 480], "monitor": 1, "class": "steam_app_99", "title": "Other Game Launcher", "pid": 6001, "fullscreen": 0, "focusHistoryID": 5},
+{"address": "0x55d0c0ff0012", "mapped": true, "hidden": false, "size": [1200, 900], "monitor": 1, "class": "firefox", "title": "Release notes — Mozilla Firefox", "pid": 3500, "fullscreen": 0, "focusHistoryID": 3},
+{"address": "0x55d0c0ff0013", "mapped": true, "hidden": false, "size": [900, 700], "monitor": 1, "class": "", "title": "Map Editor", "pid": 3800, "fullscreen": 0, "focusHistoryID": 7}
+]

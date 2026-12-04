@@ -36,12 +36,11 @@ Scope {
                 refresh: m.lastIpcObject.refreshRate ?? 0,
                 disabled: m.lastIpcObject.disabled === true
             })) : []
-    readonly property var windows: open ? Hyprland.toplevels.values.map(t => ({
+    readonly property var windows: open ? Hyprland.toplevels.values.map(t => R.windowOf(t.lastIpcObject, {
                 address: t.address !== "" && t.address !== "0" ? "0x" + t.address : "",
-                class: t.lastIpcObject.class ?? t.wayland?.appId ?? "",
                 title: t.title,
                 monitor: t.monitor?.name ?? "",
-                fullscreen: (t.lastIpcObject.fullscreen ?? 0) > 0
+                appId: t.wayland?.appId ?? ""
             })) : []
 
     readonly property var v: R.view({
@@ -78,6 +77,7 @@ Scope {
             window.screen = Array.from(Quickshell.screens).find(s => s.name === screen) ?? Quickshell.screens[0];
             flash = "";
             ui = R.initialUi();
+            scroller.contentY = 0;
             locked.reload();
             RecordingShared.screen = window.screen.name;
         }
@@ -94,6 +94,17 @@ Scope {
             close();
         else
             show(screen, false);
+    }
+
+    // Scrolls the list just enough to show a row of it.
+    function reveal(item: Item): void {
+        if (!item)
+            return;
+        const top = item.mapToItem(scrollBody, 0, 0).y;
+        if (top < scroller.contentY)
+            scroller.contentY = top;
+        else if (top + item.height > scroller.contentY + scroller.height)
+            scroller.contentY = Math.min(top + item.height - scroller.height, scroller.contentHeight - scroller.height);
     }
 
     function close(): void {
@@ -486,95 +497,125 @@ Scope {
                     }
                 }
 
-                Repeater {
-                    model: root.v.groups
+                // The targets, clips and Nix rows scroll; what is above and the
+                // footer stay. The card grows to Style.panelMaxHeight at most.
+                Flickable {
+                    id: scroller
+
+                    width: parent.width
+                    height: Math.min(scrollBody.implicitHeight, Math.max(0, Style.panelMaxHeight - 2 - y - body.spacing - hints.height))
+                    contentWidth: width
+                    contentHeight: scrollBody.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
 
                     Column {
-                        id: group
+                        id: scrollBody
 
-                        required property var modelData
-
-                        width: body.width
-                        spacing: 3
-
-                        GroupTitle {
-                            text: group.modelData.title
-                            note: group.modelData.note
-                        }
+                        width: parent.width
+                        spacing: body.spacing
 
                         Repeater {
-                            model: group.modelData.rows
-
-                            TargetRow {
-                                required property var modelData
-
-                                x: 8
-                                width: group.width - 16
-                                row: modelData
-                            }
-                        }
-                    }
-                }
-
-                Column {
-                    visible: root.v.nix.length > 0
-                    width: parent.width
-                    spacing: 3
-
-                    GroupTitle {
-                        text: "SET IN NIX"
-                        note: ""
-                    }
-
-                    Repeater {
-                        model: root.v.nix
-
-                        Item {
-                            id: nixRow
-
-                            required property var modelData
-
-                            x: 15
-                            width: body.width - 30
-                            height: nixColumn.implicitHeight + 4
+                            model: root.v.groups
 
                             Column {
-                                id: nixColumn
+                                id: group
 
-                                width: parent.width - tag.width - 10
-                                spacing: 1
+                                required property var modelData
 
-                                Text {
-                                    width: parent.width
-                                    text: nixRow.modelData.label
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                                    color: Theme.comment
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 13
+                                width: body.width
+                                spacing: 3
+
+                                GroupTitle {
+                                    text: group.modelData.title
+                                    note: group.modelData.note
                                 }
 
-                                Mono {
-                                    visible: text !== ""
-                                    width: parent.width
-                                    text: nixRow.modelData.file ?? ""
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.WrapAnywhere
-                                    font.pixelSize: 10
+                                Repeater {
+                                    model: group.modelData.rows
+
+                                    TargetRow {
+                                        id: listed
+
+                                        required property var modelData
+                                        readonly property bool chosen: modelData.selected
+
+                                        x: 8
+                                        width: group.width - 16
+                                        row: modelData
+
+                                        onChosenChanged: if (chosen)
+                                            Qt.callLater(root.reveal, listed)
+                                        Component.onCompleted: if (chosen)
+                                            Qt.callLater(root.reveal, listed)
+                                    }
                                 }
                             }
+                        }
 
-                            NixTag {
-                                id: tag
+                        Column {
+                            visible: root.v.nix.length > 0
+                            width: parent.width
+                            spacing: 3
 
-                                anchors.right: parent.right
-                                y: 2
+                            GroupTitle {
+                                text: "SET IN NIX"
+                                note: ""
+                            }
+
+                            Repeater {
+                                model: root.v.nix
+
+                                Item {
+                                    id: nixRow
+
+                                    required property var modelData
+
+                                    x: 15
+                                    width: body.width - 30
+                                    height: nixColumn.implicitHeight + 4
+
+                                    Column {
+                                        id: nixColumn
+
+                                        width: parent.width - tag.width - 10
+                                        spacing: 1
+
+                                        Text {
+                                            width: parent.width
+                                            text: nixRow.modelData.label
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                            color: Theme.comment
+                                            font.family: Theme.fontUi
+                                            font.pixelSize: 13
+                                        }
+
+                                        Mono {
+                                            visible: text !== ""
+                                            width: parent.width
+                                            text: nixRow.modelData.file ?? ""
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.WrapAnywhere
+                                            font.pixelSize: 10
+                                        }
+                                    }
+
+                                    NixTag {
+                                        id: tag
+
+                                        anchors.right: parent.right
+                                        y: 2
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
                 KeyHints {
+                    id: hints
+
                     keys: root.v.hints
                     message: root.flash
                     messageColor: root.flashColour
