@@ -53,7 +53,7 @@ in
       default = "";
       description = "Extra SSH config lines";
     };
-    brightfalls.initrd = lib.mkEnableOption "BrightFalls initrd (LUKS unlock) SSH blocks, using ~/.ssh/brightfalls";
+    brightfalls.initrd = lib.mkEnableOption "BrightFalls initrd (LUKS unlock) SSH blocks, using the mesh key and certificate";
     github = {
       enable = lib.mkEnableOption "GitHub SSH host block";
       identityFile = lib.mkOption {
@@ -145,13 +145,13 @@ in
         programs.ssh.settings."brightfalls-stage1" = {
           HostName = "brightfalls.home.internal";
           User = "root";
-          IdentityFile = "~/.ssh/brightfalls";
+          IdentityFile = "~/.ssh/mesh";
           Port = "2222";
         };
         programs.ssh.settings."brightfalls-ts-stage1" = {
           HostName = "brightfalls.home.internal";
           User = "root";
-          IdentityFile = "~/.ssh/brightfalls";
+          IdentityFile = "~/.ssh/mesh";
           Port = "2222";
           ProxyJump = "nexus";
         };

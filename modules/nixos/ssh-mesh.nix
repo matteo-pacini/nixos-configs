@@ -10,6 +10,8 @@ let
   inherit (config.custom.host) name;
   self = mesh.hosts.${name};
   isDestination = lib.any (src: lib.elem name mesh.allow.${src}) (lib.attrNames mesh.allow);
+  caKeysFile = pkgs.writeText "ssh-mesh-ca.pub" (lib.concatLines mesh.trustedCaKeys);
+  krl = pkgs.callPackage ../../lib/ssh-mesh-krl.nix { };
 in
 {
   options.custom.sshMesh.enable = lib.mkEnableOption "SSH mesh for custom.host.name: user CA trust, pinned mesh host keys, sshd on a mesh destination, and the main user's host blocks and certificate renewal (modules/home-manager/ssh.nix)";
@@ -50,14 +52,29 @@ in
             # NixOS defaults this to true, which lets PAM prompt for a password.
             # A host's initrd sshd (BrightFalls' LUKS unlock) has its own config.
             KbdInteractiveAuthentication = false;
-            TrustedUserCAKeys = "${pkgs.writeText "ssh-mesh-ca.pub" (lib.concatLines mesh.trustedCaKeys)}";
+            TrustedUserCAKeys = "${caKeysFile}";
             # The path users.users.<u>.openssh.authorizedPrincipals writes to.
             AuthorizedPrincipalsFile = "/etc/ssh/authorized_principals.d/%u";
-            RevokedKeys = "${pkgs.callPackage ../../lib/ssh-mesh-krl.nix { }}";
+            RevokedKeys = "${krl}";
             KexAlgorithms = lib.mkIf cfg.pqOnlyKex mesh.pqKexAlgorithms;
           };
         };
         users.users.${self.user}.openssh.authorizedPrincipals = [ self.principal ];
+      })
+      # The initrd sshd (remote LUKS unlock) accepts the same certs as the main
+      # sshd, for root. The initrd has no /nix/store, so its files are copied to
+      # /etc/ssh and the config names them there.
+      (lib.mkIf (isDestination && config.boot.initrd.network.ssh.enable) {
+        boot.initrd.systemd.contents = {
+          "/etc/ssh/ssh-mesh-ca.pub".source = caKeysFile;
+          "/etc/ssh/authorized_principals.d/root".text = self.principal + "\n";
+          "/etc/ssh/ssh-mesh-revoked.krl".source = krl;
+        };
+        boot.initrd.network.ssh.extraConfig = ''
+          TrustedUserCAKeys /etc/ssh/ssh-mesh-ca.pub
+          AuthorizedPrincipalsFile /etc/ssh/authorized_principals.d/%u
+          RevokedKeys /etc/ssh/ssh-mesh-revoked.krl
+        '';
       })
     ]
   );
