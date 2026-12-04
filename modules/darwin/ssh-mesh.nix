@@ -26,13 +26,33 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        programs.ssh.knownHosts = lib.mapAttrs (_: h: {
-          # known_hosts writes port 22 as a bare name and others as [name]:port.
-          hostNames = map (n: if h.port == 22 then n else "[${n}]:${toString h.port}") (
-            [ h.lan ] ++ lib.optional (h ? tailscale) h.tailscale
+        programs.ssh.knownHosts =
+          let
+            # known_hosts writes port 22 as a bare name and others as [name]:port.
+            endpoint = port: n: if port == 22 then n else "[${n}]:${toString port}";
+            # One entry per key, as an entry's publicKey holds a single key.
+            pins =
+              entry: hostNames:
+              map (
+                k:
+                lib.nameValuePair "${entry}-${lib.head (lib.splitString " " k)}" {
+                  inherit hostNames;
+                  publicKey = k;
+                }
+              );
+            hostPins =
+              name: h:
+              pins name (map (endpoint h.port) ([ h.lan ] ++ lib.optional (h ? tailscale) h.tailscale)) h.hostKeys
+              # The initrd sshd is reached on the lan name only (ProxyJump for
+              # the tailnet), on its own port, so its keys never match the
+              # booted system's endpoints.
+              ++ lib.optionals (h ? initrd) (
+                pins "${name}-initrd" [ (endpoint h.initrd.port h.lan) ] h.initrd.hostKeys
+              );
+          in
+          lib.listToAttrs (
+            lib.concatLists (lib.mapAttrsToList hostPins (lib.filterAttrs (_: h: h ? lan) mesh.hosts))
           );
-          publicKey = h.hostKey;
-        }) (lib.filterAttrs (_: h: h ? lan) mesh.hosts);
       }
       (lib.mkIf isDestination {
         services.openssh.enable = true;

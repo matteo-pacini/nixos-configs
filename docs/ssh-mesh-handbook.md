@@ -109,7 +109,7 @@ The CA and the client keys are ECDSA P-384, not ML-DSA (`ssh-mldsa44-ed25519`): 
 
 ## Host keys
 
-Mesh hosts pin each other's `hostKey` (ssh-ed25519) from `lib/ssh-mesh.nix`. The move off Ed25519 host keys runs in three phases, like a CA rotation, so no client ever meets a host key it has no pin for:
+Mesh hosts pin every key in each other's `hostKeys` from `lib/ssh-mesh.nix`, for the host's `lan` and `tailscale` names on its `port` (`programs.ssh.knownHosts`, one entry per key, in `modules/{nixos,darwin}/ssh-mesh.nix`). BrightFalls' `initrd.hostKeys` are pinned for `[brightfalls.home.internal]:2222` only, the endpoint both `brightfalls-stage1` blocks reach (`modules/home-manager/ssh.nix`); the booted system's keys are not pinned there, nor the initrd's on port 1788. The move off Ed25519 host keys runs in three phases, like a CA rotation, so no client ever meets a host key it has no pin for:
 
 **A. Offer P-384.** Every sshd offers an ECDSA P-384 host key next to its current ones; pins and `HostKeyAlgorithms` are unchanged.
 - NixOS destinations (`modules/nixos/ssh-mesh.nix`): `services.openssh.hostKeys` lists nixpkgs' default keys (RSA 4096, Ed25519, `mldsa44-ed25519`) plus `/etc/ssh/ssh_host_ecdsa384_key`. The deploy restarts sshd, and `sshd-keygen` creates the missing key first.
@@ -124,11 +124,25 @@ Mesh hosts pin each other's `hostKey` (ssh-ed25519) from `lib/ssh-mesh.nix`. The
   ```
   The initrd offers it from the next boot.
 
-**B. Pin P-384 (and ML-DSA).** Once every host from A is deployed, collect the keys with nixpkgs' ssh-keyscan (OpenSSH 10.6 or later; Apple's 10.5 cannot parse ML-DSA keys):
+**B. Pin P-384 (and ML-DSA).** Done 2026-12-04 for Nexus, BrightFalls, CauldronLake (Ed25519, P-384, ML-DSA), NightSprings (Ed25519, P-384) and BrightFalls' initrd (Ed25519, P-384). **NightSprings-NixOS is pending**: it was offline, so it still has only its Ed25519 pin. Once every host from A is deployed, collect the keys with nixpkgs' ssh-keyscan (OpenSSH 10.6 or later; Apple's 10.5 cannot parse ML-DSA keys):
 ```bash
 ssh-keyscan -t ecdsa,ssh-mldsa44-ed25519 -p <port> <host>
 ```
 with the port from `lib/ssh-mesh.nix` (22 for NightSprings; 2222 for the BrightFalls initrd, which is up only while BrightFalls waits for its unlock). Check each against `ssh-keygen -lf` of the `.pub` on the host itself, then pin them next to the Ed25519 key. Apple's ssh skips a known_hosts line with an ML-DSA key, so those pins do not break the Macs, which verify the P-384 key.
+
+To pin NightSprings-NixOS, boot it into NixOS and deploy phase A there first if it has not had it (its sshd then offers `/etc/ssh/ssh_host_ecdsa384_key`). Then:
+1. From another mesh host, with nixpkgs' OpenSSH:
+   ```bash
+   nix shell nixpkgs#openssh -c ssh-keyscan -t ecdsa,ssh-mldsa44-ed25519 -p 1788 nightsprings-nixos.home.internal
+   ```
+2. On NightSprings-NixOS, `ssh-keygen -lf` each of `/etc/ssh/ssh_host_ecdsa384_key.pub` and `/etc/ssh/ssh_host_mldsa44_ed25519_key.pub`, and compare with `ssh-keygen -lf -` of the scanned lines. A mismatch means you did not reach the host you think: stop.
+3. In `lib/ssh-mesh.nix`, add the two keys (`<type> <base64>`, no comment) to `"NightSprings-NixOS".hostKeys` after `hostKey`, and drop the comment above it that says they are pending.
+4. Rebuild every mesh host; each pins the new keys for `[nightsprings-nixos.home.internal]:1788` and `[nightsprings-nixos-ts.walrus-draconis.ts.net]:1788`. Check each new pin from one of them; the ML-DSA check needs nixpkgs' OpenSSH, as Apple's cannot use that key:
+   ```bash
+   ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ecdsa-sha2-nistp384 nightsprings-nixos true
+   nix shell nixpkgs#openssh -c ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-mldsa44-ed25519 nightsprings-nixos true
+   ```
+5. In this handbook, change phase B's "NightSprings-NixOS is pending" sentence to list NightSprings-NixOS (Ed25519, P-384, ML-DSA) among the pinned hosts, and remove these steps.
 
 **C. Drop Ed25519.** Remove the Ed25519 pins, then stop offering Ed25519 host keys. ConnectBot (the Pixel) keeps its own known hosts and may ask once per host to accept the new key: check the fingerprint against `ssh-keygen -lf` on the host.
 
@@ -136,7 +150,8 @@ with the port from `lib/ssh-mesh.nix` (22 for NightSprings; 2222 for the BrightF
 
 1. Add it to `hosts` in `lib/ssh-mesh.nix`:
    - `principal`: lowercase host name. It's both the cert key ID when the host connects out and the principal other hosts need to log into it.
-   - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host. Mesh hosts pin it in `known_hosts`. For a host without `ageKey`, `secrets/secrets.nix` uses it as the host's agenix recipient.
+   - `hostKey`: the contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the new host. For a host without `ageKey`, `secrets/secrets.nix` uses it as the host's agenix recipient.
+   - `hostKeys`: only if the host runs sshd. Every host key mesh hosts pin in `known_hosts`: `hostKey`, the P-384 key and, on NixOS, the ML-DSA key (see "Host keys").
    - `user`, `lan`, `tailscale`, `port`: only if the host runs sshd (accepts mesh logins). On NixOS sshd listens on `port`; on macOS the port is 22, because launchd owns the socket and ignores `Port`.
    - `lanOnly = true`: only if the host has no Tailscale. Its outbound mesh connections then use `lan` instead of `tailscale`.
 2. Add it to `allow`: as a source with its destinations, and/or in other hosts' destination lists.
