@@ -40,5 +40,9 @@
   # comin's own user service; notifies when a staged deployment needs a reboot.
   services.comin.desktop.enable = true;
 
+  # ssh sessions from other hosts' terminals (xterm-ghostty et al.) need
+  # their terminfo here to resolve TERM.
+  environment.enableAllTerminfo = true;
+
   system.stateVersion = "26.05";
 }
