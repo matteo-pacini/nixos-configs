@@ -142,9 +142,12 @@ jobs:
       - name: Check Xcode archives are in attic
         if: ${{ matrix.system_attr == 'darwinConfigurations' }}
         run: |
+          # cache. accepts only the X25519MLKEM768 TLS group, which the runner's
+          # /usr/bin/curl (LibreSSL) lacks; nixpkgs' curl has it.
+          curl=$(nix build --no-link --print-out-paths nixpkgs#curl.bin)/bin/curl
           for path in $(nix eval --json ".#darwinConfigurations.${{ matrix.host }}.config.custom.xcode.xipPaths" | jq -r '.[]'); do
             hash=$(basename "$path" | cut -d- -f1)
-            curl -fsS -o /dev/null -H "Authorization: Bearer $ATTIC_TOKEN" \
+            "$curl" -fsS -o /dev/null -H "Authorization: Bearer $ATTIC_TOKEN" \
               "${ATTIC_CACHE_URL%/}/main/$hash.narinfo" \
               || { echo "::error::$path is not in attic, run xcode-fetch"; exit 1; }
           done
