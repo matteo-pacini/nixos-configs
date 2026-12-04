@@ -92,8 +92,9 @@ in
     maicord = true;
 
     # DP-1 and DP-2 back as declared if single-monitor left DP-2 off
-    # (hosts/BrightFalls/display-layout.sh). Works while locked too, since the
-    # lock may be on a monitor nobody can see.
+    # (hosts/BrightFalls/display-layout.sh); while Game mode is on, DP-2 stays
+    # off. Works while locked too, since the lock may be on a monitor nobody
+    # can see.
     rescueBindings = ''
       rescue("Session", "SUPER + SHIFT + D", "Restore monitors", hl.dsp.exec_cmd("display-layout restore"),
           { locked = true })

@@ -29,6 +29,7 @@ work) is in [AGENTS.md](AGENTS.md).
 - [Wallpaper](#wallpaper)
 - [Lock screen](#lock-screen)
 - [Login screen](#login-screen)
+- [Game mode](#game-mode) (following Feral GameMode, through `desk-gamemode`)
 - [single-monitor](#single-monitor)
 - [maicord](#maicord) (its mute and deafen on Super+Ctrl+M and Super+Ctrl+D)
 - [Calendar events](#calendar-events) (the sync behind the calendar)
@@ -78,8 +79,10 @@ in `desktop.nix`, on every desk host.
   rules in `host.lua`, and the bar's `workspaceMonitors` from `host.json`); Super+1 … Super+0
   focus them, Super+Shift+1 … 0 move a window there. A config reload does not
   move existing workspaces; a login or a monitor reconnect does.
-- Game mode, Super+Ctrl+G (`custom.desk.gaming`, BrightFalls only): DP-2 off, no animations or blur; again to undo
-  (that reloads the config). Workspaces 6 to 10 sit on DP-1 meanwhile.
+- Game mode (`custom.desk.gaming`, BrightFalls only): DP-2 off, no
+  animations or blur, while Feral GameMode has a session (a game started
+  with `gamemoderun`); see [Game mode](#game-mode). There is no bind for it.
+  Workspaces 6 to 10 sit on DP-1 meanwhile.
 - Games (`steam_app_<id>` or `*.exe` classes, `hypr/rules.lua`, with
   `custom.desk.gaming`) go real
   fullscreen on DP-1 with tearing allowed, the game content type (direct
@@ -137,7 +140,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `lidLock` | The AC supply's sysfs `online` file: on battery (the file does not read `1`, missing or unreadable included), closing the lid starts the [lock screen](#lock-screen), and so does unplugging the AC with the lid closed ([Built-in panel](#built-in-panel), "Lock on the lid"). Needs `lidSwitch` and `power.enable`. null: the lid never locks | null | `/sys/class/power_supply/macsmc-ac/online` |
 | `panels.{audio,calendar,office,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
 | `power.{enable,low,critical,efficientRefresh,sysfsCapacity,presets}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)); `presets` the power-profiles profiles the panel offers as presets (default all three). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on, `power-saver` and `balanced` |
-| `gaming` | Steam (Super+Shift+S), game mode (Super+Ctrl+G) and the games window rule | on | off |
+| `gaming` | Steam (Super+Shift+S), the games window rule, and [Game mode](#game-mode) while Feral GameMode has a session (the `desk-gamemode` user service) | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
 | `screenshotKeys` | Super+Ctrl+3, 4, 5 and 6 beside Shift+Print, Print, Super+Print and Super+Shift+Print: screenshot the monitor, a region, edit a region and edit the monitor in Satty, each on its Print key's cheat-sheet row. The Print binds stay on every host | off | on (no Print key on the MacBook or the ALT keyboard) |
 | `naturalScroll` | Natural (macOS-style) scrolling on touchpads (`input.touchpad.natural_scroll`): the content follows the fingers. Mice keep `input.natural_scroll` at Hyprland's default, off | off | on (the built-in trackpad) |
@@ -504,10 +507,10 @@ goes is moved aside to `<path>.backup` first (`home-manager.backupFileExtension`
 linking anything and names the path, and the fix is to move that `.backup`
 away and switch again. Nothing deletes a `.backup`.
 
-Activation never reloads Hyprland: a reload ends game mode and
-`single-monitor`'s rule (see [single-monitor](#single-monitor)), and comin
-can switch in the middle of a game. After a deploy that changes `hypr/`, run
-`hyprctl reload`, then `hyprctl configerrors`. On a host with a [KVM
+Activation never reloads Hyprland: a reload ends `single-monitor`'s rule
+(see [single-monitor](#single-monitor)), and comin can switch in the middle
+of a game ([Game mode](#game-mode) survives a reload). After a deploy that
+changes `hypr/`, run `hyprctl reload`, then `hyprctl configerrors`. On a host with a [KVM
 switch](#kvm-switch), a Hyprland that has not loaded `kvm.lua` is
 reloaded by `desk-kvm` at the switch's next event.
 
@@ -649,8 +652,8 @@ fullscreen window.
 From left to right: a menu button (opens the launcher); the monitor's
 workspaces (its five, plus any other that exists there; click or scroll to
 switch); the focused window's title on that monitor; the clock (see
-[Calendar panel](#calendar-panel)); then a gamepad while game mode is on
-(read from Hyprland's `animations:enabled`), the tray (left click activates,
+[Calendar panel](#calendar-panel)); then a green gamepad while [Game
+mode](#game-mode) is on (`active` in `desk-gamemode`'s state file), the tray (left click activates,
 right click opens the item's menu, see [Tray menu](#tray-menu)), the
 weather item (a triangle while a warning is in force, the condition and the
 outdoor temperature, see [Weather panel](#weather-panel)), the token
@@ -1841,7 +1844,7 @@ pictures on the same monitors (`modules/home-manager/darwin/desk-wallpaper/READM
   its entry in `custom.desk.monitors` ([Per-host data](#per-host-data)).
 - **At login** the first frames show `misc.background_color` (Dracula
   background, `looknfeel.lua`) until hyprpaper starts with the graphical
-  session and draws the pictures. Game mode and `single-monitor` turn DP-2
+  session and draws the pictures. [Game mode](#game-mode) and `single-monitor` turn DP-2
   off; hyprpaper drops that monitor and draws it again when it returns.
 - The lock screen covers the wallpaper; it is not shown while locked.
 
@@ -1962,6 +1965,52 @@ second press; the session menu's box, `common/MenuBox.qml`).
   consoles on tty2 and up are untouched. Logs: `journalctl -t desk-greeter
   -t desk-greeter-hyprland -t desk-greeter-qs`.
 
+## Game mode
+
+The desk has no game mode of its own: its Game mode (DP-2 off, animations
+and blur off) mirrors Feral GameMode's session, on BrightFalls only
+(`custom.desk.gaming`). Games that should have it are started with
+`gamemoderun` (`gamemoderun %command%` in Steam); a game started without it
+gets neither GameMode nor the desk's Game mode, and there is no bind to turn
+it on by hand.
+
+- **`desk-gamemode`** (`desk-gamemode.py`, built by `desk-gamemode.nix`), a
+  user service in the graphical session, watches gamemoded on the session
+  bus (`com.feralinteractive.GameMode`: its `GameRegistered` and
+  `GameUnregistered` signals, then `ListGames` for the clients' pids). It
+  never starts gamemoded. It is idle between gamemoded's signals.
+- **Debounced**: on once gamemoded has had clients for 2 s without a break,
+  off once it has had none for 10 s. A launch registers and drops several
+  processes within a second (a wrapper, Steam runtime helpers), and a
+  launcher handing over to its game, or a game started again at once, leaves
+  gamemoded briefly with none; neither turns DP-2 off and on.
+- **State file** `$XDG_RUNTIME_DIR/desk/gamemode.json`, written atomically and
+  only on change: `active` (the debounced session), `since` (unix seconds
+  when it turned on; it names the session and survives a restart of the
+  service while gamemoded still has clients), `clients` and `pids`
+  (gamemoded's, as they are, not debounced). Its docstring is the protocol.
+- **In Hyprland** `hypr/gamemode.lua` reads that file whenever the config
+  loads, so a config reload (Super+Shift+R, `display-layout restore`) keeps
+  Game mode on. `desk-gamemode` turns it on with `hyprctl eval
+  'desk_game_mode.on()'` (with a short Hyprland notification, which makes
+  DP-2 draw the frame that applies its rule), or with a reload when the
+  running config has no `desk_game_mode` yet (a config loaded before this
+  file existed); it turns it off with a reload, which brings back DP-2,
+  animations and blur from the other files.
+- **The bar's gamepad** shows `active` from the file (a file watch, nothing
+  polled).
+- **With `single-monitor`** both turn DP-2 off. `display-layout restore` (at
+  `single-monitor`'s end, and Super+Shift+D) restores Game mode's layout,
+  DP-2 off, while the file says Game mode is on; Game mode's end brings DP-2
+  back. A `single-monitor` command still running when Game mode ends gets
+  DP-2 back with that reload, as with any reload.
+- **A client that outlives its game** keeps Game mode on: gamemoded drops a
+  client when it unregisters or when its process is gone (it checks every
+  5 s), so a hung game or a helper process left running holds it.
+- Checks: `gamemode-helper` (the debounce, and the helper against a fake
+  gamemoded and `hyprctl`), `hypr-gamemode` (`gamemode.lua`),
+  `display-layout`.
+
 ## single-monitor
 
 `single-monitor <command>`, for example as a Steam launch option
@@ -1976,7 +2025,8 @@ layout back when it ends, by exit, crash or signal (`display-layout`,
   workspaces 6 to 10 to it (including any created meanwhile, by their rule in
   `host.lua`); then `hyprctl reload`, which drops the rule
   `single-monitor` set. Each monitor then shows the workspace it showed
-  before. The reload also ends game mode.
+  before. While [Game mode](#game-mode) is on, the restore keeps DP-2 off
+  instead (Game mode's layout); Game mode's own end brings it back.
 - A second `single-monitor` started inside the first only runs its command.
 - Every rule the script sets states `disabled`: `hl.monitor` in a running
   session starts from the output's existing rule and changes only the fields
@@ -1989,6 +2039,7 @@ layout back when it ends, by exit, crash or signal (`display-layout`,
   `custom.desk.rescueBindings`, run by `rescue.lua`, out
   of reach of a broken `bindings.lua`, and works while locked. With nothing to restore it
   changes nothing; if the config reload fails, it sets the layout directly.
+  While Game mode is on, the layout it restores has DP-2 off.
 - **Super+Shift+R** (reload) applies the monitor rules in `host.lua`, as long
   as the config parses.
 - A new session always starts with `host.lua`'s layout.
@@ -2772,6 +2823,16 @@ config on GitHub's runners, cause not known.
   a fake `hyprctl` and Hyprland event socket for the refresh rate in
   Efficient (its restore's Lua run under Lua 5.5). See
   [Power: desk-power](#power-desk-power).
+- `nix build .#checks.x86_64-linux.gamemode-helper`: runs
+  `tests/gamemode/test-desk-gamemode.py`: `desk-gamemode.py`'s debounce
+  (`Session`: a launch that flickers to zero, a client for 1.5 s, a
+  relaunch within the off delay, a lingering client, the end, a restart
+  with and without clients keeping `since`) and its reading of the state
+  file, then the built `desk-gamemode` against a private D-Bus daemon on
+  which the test plays gamemoded and a fake `hyprctl`: the file and the
+  `hyprctl` calls through a launch, a relaunch, its own restart into a
+  config without `desk_game_mode` (a reload), the end, and gamemoded
+  leaving the bus. See [Game mode](#game-mode). About 30 s.
 - `nix build .#checks.x86_64-linux.office-panel`: runs
   `user/quickshell/office/office.js` under node
   (`tests/office-panel/test-office-panel.js`) against invented helper events,
@@ -2926,8 +2987,10 @@ config on GitHub's runners, cause not known.
   when nothing comes back (exit 1, layout kept), an eval error, and
   `single`: the command's arguments and status, DP-2 off while it runs, the
   restore and the workspaces put back when it ends, is killed or
-  single-monitor itself is terminated, a nested call, and no Hyprland.
-  About 1 s.
+  single-monitor itself is terminated, a nested call, and no Hyprland; with
+  [Game mode](#game-mode) on, the restore keeping DP-2 off (nothing to do,
+  after `single`, a reload that does not parse) and Game mode ending during
+  a restore. About 1 s.
 - `nix build .#checks.x86_64-linux.hypr-config`: lays `user/hypr/`,
   `user/desk/`, `defaults/hypr/` and BrightFalls' generated `host.lua` out
   as installed, then again with NightSprings-NixOS' (which loads
@@ -3019,6 +3082,11 @@ config on GitHub's runners, cause not known.
   under node: workspaces by connector, by `desc:` prefix, a connector key
   first, none without a description, all of them on the built-in panel
   (`tests/bar-workspaces/`). Under 1 s.
+- `nix build .#checks.x86_64-linux.hypr-gamemode`: runs `hypr/gamemode.lua`
+  under Lua 5.5 against a recording `hl`, with BrightFalls' and
+  NightSprings-NixOS' `host.lua`: what a config load does with an active,
+  inactive, missing and broken state file, `desk_game_mode.on()`, and
+  nothing on a host without `gaming` (`tests/hypr/gamemode.lua`). Under 1 s.
 - `nix build .#checks.x86_64-linux.hypr-theme`: runs `theme.lua` under Lua
   5.5, with no Hyprland, against the shipped `theme.json` and broken ones
   (alpha, short and named colours, blank fonts, unknown keys, an escaped

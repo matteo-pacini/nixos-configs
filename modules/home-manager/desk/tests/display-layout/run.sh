@@ -8,8 +8,9 @@
 # The fake keeps the active monitors in $fake/monitors, one
 # "<name> <workspace> <focused>" line each, applies hl.monitor rules from
 # `eval` at once, logs every call to $fake/log, and does on `reload` what
-# $fake/reload says: "good" (host.lua: DP-1 and DP-2) or "noop" (a
-# config that does not parse).
+# $fake/reload says: "good" (host.lua: DP-1 and DP-2, then DP-2 off again
+# while gamemode.json says Game mode is on, as hypr/gamemode.lua does) or
+# "noop" (a config that does not parse).
 set -euo pipefail
 
 script=$(realpath "$1")
@@ -65,10 +66,17 @@ eval)
   ;;
 reload)
   echo reload >>"$FAKE/log"
+  if [ -e "$FAKE/game-mode-ends" ]; then
+    echo '{"active": false, "since": null, "clients": 0, "pids": []}' >"$XDG_RUNTIME_DIR/desk/gamemode.json"
+  fi
   if [ "$(cat "$FAKE/reload")" = good ] && [ ! -e "$FAKE/frozen" ]; then
     grep -E '^DP-1 ' "$FAKE/monitors" >"$FAKE/m.tmp" || echo "DP-1 1 true" >"$FAKE/m.tmp"
     grep -q '^DP-2 ' "$FAKE/monitors" && grep -E '^DP-2 ' "$FAKE/monitors" >>"$FAKE/m.tmp" ||
       echo "DP-2 6 false" >>"$FAKE/m.tmp"
+    if grep -q '"active": true' "$XDG_RUNTIME_DIR/desk/gamemode.json" 2>/dev/null; then
+      grep -v '^DP-2 ' "$FAKE/m.tmp" >"$FAKE/m2.tmp" || true
+      mv "$FAKE/m2.tmp" "$FAKE/m.tmp"
+    fi
     mv "$FAKE/m.tmp" "$FAKE/monitors"
   fi
   echo ok
@@ -99,7 +107,7 @@ dl() { # args...; output (stdout and stderr) in $out, status in $rc
   out=$(bash -euo pipefail "$script" "$@" 2>&1) || rc=$?
 }
 setup() { # running|stopped, reload behaviour, monitor lines...
-  rm -rf "${fake:?}"/* "$XDG_RUNTIME_DIR/display-layout"
+  rm -rf "${fake:?}"/* "$XDG_RUNTIME_DIR/display-layout" "$XDG_RUNTIME_DIR/desk"
   [ "$1" = running ] && touch "$fake/running"
   echo "$2" >"$fake/reload"
   shift 2
@@ -176,6 +184,53 @@ echo '[]' >"$state"
 dl restore
 check "an eval error is reported, not taken for ok" \
   "display-layout: hyprctl eval: lua: attempt to call a nil value" "$(head -1 <<<"$out")"
+
+# Game mode on (gamemode.json from desk-gamemode): its layout, DP-2 off, is
+# the declared one.
+game_mode() {
+  mkdir -p "$XDG_RUNTIME_DIR/desk"
+  echo '{"active": true, "since": 1764880000, "clients": 1, "pids": [4242]}' \
+    >"$XDG_RUNTIME_DIR/desk/gamemode.json"
+}
+dp2off='hl.monitor({ output = "DP-2", disabled = true })'
+
+setup running good "DP-1 3 true"
+game_mode
+dl restore
+check "Game mode, DP-2 off: normal, nothing done" "0  " "$rc $out $(log)"
+
+setup running good "DP-1 3 true"
+game_mode
+mkdir -p "${state%/*}"
+echo '[{"name":"DP-1","focused":true,"activeWorkspace":{"id":3}}]' >"$state"
+dl restore
+check "Game mode, after single-monitor: exits 0" "0 " "$rc $out"
+check "Game mode, after single-monitor: DP-2 kept off, reload, refocus" \
+  "eval $dp1 $dp2off hl.notification.create({ text = \"Restoring monitors: Game mode keeps DP-2 off\", duration = 2000 })
+reload
+eval hl.dispatch(hl.dsp.focus({ workspace = 3 }))" "$(log)"
+check "Game mode, after single-monitor: DP-1 only" "DP-1 " "$(monitors)"
+check "Game mode, after single-monitor: state removed" absent "$(present "$state")"
+
+setup running noop "DP-1 3 true" "DP-2 7 false" "HDMI-A-1 9 false"
+game_mode
+dl restore
+check "Game mode, broken reload: exits 0" "0 " "$rc $out"
+check "Game mode, broken reload: direct rules keep DP-2 off" \
+  "eval $dp1 $dp2off hl.monitor({ output = \"HDMI-A-1\", disabled = true }) hl.notification.create({ text = \"Config reload failed: monitors set directly\", duration = 2000 })" \
+  "$(sed -n 3p "$fake/log")"
+check "Game mode, broken reload: DP-1 only" "DP-1 " "$(monitors)"
+
+# Game mode ends during the restore (the fake writes the file off as its
+# reload starts): what counts as normal follows the file as it is then.
+setup running good "DP-1 3 true"
+game_mode
+touch "$fake/game-mode-ends"
+mkdir -p "${state%/*}"
+echo '[]' >"$state"
+dl restore
+check "Game mode ends during a restore: exits 0, both monitors" "0 DP-1 DP-2 " "$rc $out$(monitors)"
+check "Game mode ends during a restore: no direct rules" 0 "$(grep -c 'set directly' "$fake/log" || true)"
 
 setup running good "DP-1 3 true" "DP-2 7 false"
 probe=$work/probe

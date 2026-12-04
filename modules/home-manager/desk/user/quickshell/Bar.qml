@@ -70,36 +70,47 @@ Scope {
     readonly property var workspaceMonitors: Host.workspaceMonitors
     readonly property color soft: Style.soft
 
-    // Game mode (Super+Ctrl+G in hypr/bindings.lua) is the only thing that
-    // turns animations off, and it always removes or re-adds DP-2 or reloads
-    // the config, so the option is re-read on those events only.
+    // Game mode: on while Feral GameMode has a session, debounced by
+    // desk-gamemode into this file (a missing or unreadable file: off).
+    readonly property string gameModePath: {
+        const dir = Quickshell.env("XDG_RUNTIME_DIR") || "";
+        return dir !== "" ? dir + "/desk/gamemode.json" : "";
+    }
     property bool gameMode: false
+    property bool gameModeLoaded: false
 
-    Process {
-        id: gameModeQuery
+    // desk-gamemode replaces the file by rename; the watch follows the path.
+    FileView {
+        id: gameModeFile
 
-        command: ["hyprctl", "-j", "getoption", "animations:enabled"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.gameMode = JSON.parse(text).bool === false;
-                } catch (e) {
-                    console.warn("bar: hyprctl getoption:", e.message);
-                }
+        path: root.gameModePath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            root.gameModeLoaded = true;
+            try {
+                root.gameMode = JSON.parse(text()).active === true;
+            } catch (e) {
+                root.gameMode = false;
             }
         }
-    }
-
-    Connections {
-        target: Hyprland
-
-        function onRawEvent(event) {
-            if (["configreloaded", "monitorremoved", "monitoraddedv2"].includes(event.name))
-                gameModeQuery.running = true;
+        onLoadFailed: {
+            root.gameModeLoaded = false;
+            root.gameMode = false;
         }
     }
 
-    Component.onCompleted: gameModeQuery.running = true
+    // FileView watches its file and that file's directory, and neither can
+    // be watched before it exists: until the file has loaded, the
+    // directory's parent is watched for it.
+    FileView {
+        path: root.gameModePath !== "" ? root.gameModePath.slice(0, root.gameModePath.lastIndexOf("/")) : ""
+        preload: false
+        watchChanges: !root.gameModeLoaded
+        printErrors: false
+        onFileChanged: gameModeFile.reload()
+    }
 
     readonly property PwNode sink: Pipewire.defaultAudioSink
 

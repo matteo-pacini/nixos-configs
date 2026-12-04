@@ -459,7 +459,7 @@ in
       sysfsCapacity = lib.mkEnableOption "showing the battery driver's `capacity` in /sys/class/power_supply instead of UPower's Percentage, for a driver whose figure is the one its charge limit acts on (macsmc-battery: UPower computes MacBooks' percent from energy, which can read 79 while the battery is held at 80)";
     };
 
-    gaming = lib.mkEnableOption "the gaming binds (Steam, game mode) and the games window rule";
+    gaming = lib.mkEnableOption "the Steam bind, the games window rule, and Game mode (DP-2, animations and blur off) while Feral GameMode has a session, through the `desk-gamemode` user service (README.md, \"Game mode\")";
     powerKeyMenu = lib.mkEnableOption "the session menu on the power key (logind must ignore a short press)";
     screenshotKeys = lib.mkEnableOption "Super+Ctrl+3 to 6 as the screenshot binds, beside the Print keys, for a keyboard without Print";
     naturalScroll = lib.mkEnableOption "natural (macOS-style) scrolling on touchpads: the content follows the fingers. Mice keep the traditional direction";
@@ -848,6 +848,24 @@ in
       };
       Service = {
         ExecStart = lib.getExe' pkgs.quickshell "qs";
+        Restart = "on-failure";
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
+
+    # Game mode follows Feral GameMode (README.md, "Game mode"): this writes
+    # $XDG_RUNTIME_DIR/desk/gamemode.json, which hypr/gamemode.lua and the
+    # bar read.
+    systemd.user.services.desk-gamemode = lib.mkIf cfg.gaming {
+      Unit = {
+        Description = "Game mode, following Feral GameMode";
+        PartOf = [ "graphical-session.target" ];
+        After = [ "graphical-session.target" ];
+      };
+      Service = {
+        ExecStart = "${
+          lib.getExe (pkgs.callPackage ./desk-gamemode.nix { })
+        } --hyprctl ${lib.getExe' pkgs.hyprland "hyprctl"}";
         Restart = "on-failure";
       };
       Install.WantedBy = [ "graphical-session.target" ];

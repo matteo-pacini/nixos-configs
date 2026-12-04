@@ -215,6 +215,24 @@ pkgs.lib.fix (self: {
         touch $out
       '';
 
+  # desk-gamemode (Game mode following Feral GameMode): its debounce and its
+  # reading of the state file on their own, then the helper against a
+  # private D-Bus daemon, with the test playing gamemoded and a fake hyprctl:
+  # the file it writes and the calls it makes through a launch, a relaunch,
+  # its own restart mid-session and the session's end.
+  gamemode-helper =
+    pkgs.runCommand "gamemode-helper-tests"
+      {
+        nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.dbus-fast ])) ];
+      }
+      ''
+        mkdir work
+        python3 -I ${./gamemode/test-desk-gamemode.py} ${../desk-gamemode.py} \
+          ${pkgs.lib.getExe (pkgs.callPackage ../desk-gamemode.nix { })} \
+          ${pkgs.lib.getExe' pkgs.dbus "dbus-daemon"} "$PWD/work"
+        touch $out
+      '';
+
   # The tray menu's library (quickshell/tray/menu.js): the header's name and
   # the entries' marks, by the installed Quickshell's button-type values.
   # The bar's workspaces per monitor (quickshell/common/workspaces.js): by
@@ -401,6 +419,14 @@ pkgs.lib.fix (self: {
   # BrightFalls' and NightSprings-NixOS' host.lua and with none.
   hypr-input = pkgs.runCommand "hypr-input-tests" { } ''
     ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/input.lua} ${../user/hypr} ${bfHostLua} ${nsHostLua}
+    touch $out
+  '';
+
+  # gamemode.lua's Game mode at a config load, from each gamemode.json, with
+  # BrightFalls' and NightSprings-NixOS' host.lua, and desk_game_mode.on().
+  hypr-gamemode = pkgs.runCommand "hypr-gamemode-tests" { } ''
+    mkdir -p run/desk
+    ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/gamemode.lua} ${../user/hypr} ${bfHostLua} ${nsHostLua} "$PWD/run"
     touch $out
   '';
 

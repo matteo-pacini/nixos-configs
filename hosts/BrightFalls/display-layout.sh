@@ -2,8 +2,13 @@
 #
 #   display-layout single CMD...  run CMD with DP-2 off, then restore
 #   display-layout restore        DP-1 and DP-2 as declared; safe at any time
+#
+# While Game mode is on (the desk's desk-gamemode says so in gamemode.json),
+# the declared layout is Game mode's, DP-2 off: hypr/gamemode.lua turns it off
+# again at every reload, and the reload at Game mode's end brings it back.
 
 state="${XDG_RUNTIME_DIR:?}/display-layout/single.json"
+gamemode_state="$XDG_RUNTIME_DIR/desk/gamemode.json"
 
 # The layout of users/matteo/hyprland/user/hypr/monitors.lua, repeated here
 # so a restore does not depend on that live file loading. hl.monitor starts
@@ -11,6 +16,7 @@ state="${XDG_RUNTIME_DIR:?}/display-layout/single.json"
 # every rule here states `disabled`.
 dp1='hl.monitor({ output = "DP-1", disabled = false, mode = "2560x1440@144", position = "0x0", scale = 1 })'
 dp2='hl.monitor({ output = "DP-2", disabled = false, mode = "2560x1440@60", position = "2560x0", scale = 1 })'
+dp2_off='hl.monitor({ output = "DP-2", disabled = true })'
 
 usage() {
   echo "usage: display-layout single CMD... | restore" >&2
@@ -48,8 +54,20 @@ active() {
   hypr -j monitors | jq -e --arg name "$1" 'any(.[]; .name == $name)' >/dev/null
 }
 
+# Read at each use: Game mode can end during a restore.
+game_mode() {
+  jq -e '.active == true' "$gamemode_state" >/dev/null 2>&1
+}
+
+# DP-2's rule in the declared layout.
+dp2_rule() {
+  if game_mode; then echo "$dp2_off"; else echo "$dp2"; fi
+}
+
 normal() {
-  active DP-1 && active DP-2 && ! active HDMI-A-1
+  local dp2_on=true
+  game_mode && dp2_on=false
+  active DP-1 && [ "$(active DP-2 && echo true || echo false)" = "$dp2_on" ] && ! active HDMI-A-1
 }
 
 # Up to 10 s.
@@ -83,16 +101,25 @@ restore() {
   if [ -e "$state" ] || ! normal; then
     # The real monitors first, then a reload, which drops every rule set
     # here and applies monitors.lua.
-    set_rules "$dp1 $dp2" "Restoring monitors" || true
-    wait_until active DP-2 || true
+    if game_mode; then
+      set_rules "$dp1 $dp2_off" "Restoring monitors: Game mode keeps DP-2 off" || true
+      wait_until active DP-1 || true
+    else
+      set_rules "$dp1 $dp2" "Restoring monitors" || true
+      wait_until active DP-2 || true
+    fi
     hypr reload >/dev/null || true
     # A reload that cannot parse the config changes nothing; one that fails
     # inside monitors.lua leaves its rules half applied.
     if ! wait_until normal; then
-      set_rules "$dp1 $dp2 hl.monitor({ output = \"HDMI-A-1\", disabled = true })" \
+      set_rules "$dp1 $(dp2_rule) hl.monitor({ output = \"HDMI-A-1\", disabled = true })" \
         "Config reload failed: monitors set directly" || true
       if ! wait_until normal; then
-        echo "display-layout: DP-1 and DP-2 did not come back" >&2
+        if game_mode; then
+          echo "display-layout: DP-1 did not come back" >&2
+        else
+          echo "display-layout: DP-1 and DP-2 did not come back" >&2
+        fi
         return 1
       fi
     fi
