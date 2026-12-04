@@ -124,25 +124,11 @@ Mesh hosts pin every key in each other's `hostKeys` from `lib/ssh-mesh.nix`, for
   ```
   The initrd offers it from the next boot.
 
-**B. Pin P-384 (and ML-DSA).** Done 2026-12-04 for Nexus, BrightFalls, CauldronLake (Ed25519, P-384, ML-DSA), NightSprings (Ed25519, P-384) and BrightFalls' initrd (Ed25519, P-384). **NightSprings-NixOS is pending**: it was offline, so it still has only its Ed25519 pin. Once every host from A is deployed, collect the keys with nixpkgs' ssh-keyscan (OpenSSH 10.6 or later; Apple's 10.5 cannot parse ML-DSA keys):
+**B. Pin P-384 (and ML-DSA).** Done 2026-12-04 for Nexus, BrightFalls, CauldronLake, NightSprings-NixOS (Ed25519, P-384, ML-DSA), NightSprings (Ed25519, P-384) and BrightFalls' initrd (Ed25519, P-384). Once every host from A is deployed, collect the keys with nixpkgs' ssh-keyscan (OpenSSH 10.6 or later; Apple's 10.5 cannot parse ML-DSA keys):
 ```bash
 ssh-keyscan -t ecdsa,ssh-mldsa44-ed25519 -p <port> <host>
 ```
 with the port from `lib/ssh-mesh.nix` (22 for NightSprings; 2222 for the BrightFalls initrd, which is up only while BrightFalls waits for its unlock). Check each against `ssh-keygen -lf` of the `.pub` on the host itself, then pin them next to the Ed25519 key. Apple's ssh skips a known_hosts line with an ML-DSA key, so those pins do not break the Macs, which verify the P-384 key.
-
-To pin NightSprings-NixOS, boot it into NixOS and deploy phase A there first if it has not had it (its sshd then offers `/etc/ssh/ssh_host_ecdsa384_key`). Then:
-1. From another mesh host, with nixpkgs' OpenSSH:
-   ```bash
-   nix shell nixpkgs#openssh -c ssh-keyscan -t ecdsa,ssh-mldsa44-ed25519 -p 1788 nightsprings-nixos.home.internal
-   ```
-2. On NightSprings-NixOS, `ssh-keygen -lf` each of `/etc/ssh/ssh_host_ecdsa384_key.pub` and `/etc/ssh/ssh_host_mldsa44_ed25519_key.pub`, and compare with `ssh-keygen -lf -` of the scanned lines. A mismatch means you did not reach the host you think: stop.
-3. In `lib/ssh-mesh.nix`, add the two keys (`<type> <base64>`, no comment) to `"NightSprings-NixOS".hostKeys` after `hostKey`, and drop the comment above it that says they are pending.
-4. Rebuild every mesh host; each pins the new keys for `[nightsprings-nixos.home.internal]:1788` and `[nightsprings-nixos-ts.walrus-draconis.ts.net]:1788`. Check each new pin from one of them; the ML-DSA check needs nixpkgs' OpenSSH, as Apple's cannot use that key:
-   ```bash
-   ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ecdsa-sha2-nistp384 nightsprings-nixos true
-   nix shell nixpkgs#openssh -c ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-mldsa44-ed25519 nightsprings-nixos true
-   ```
-5. In this handbook, change phase B's "NightSprings-NixOS is pending" sentence to list NightSprings-NixOS (Ed25519, P-384, ML-DSA) among the pinned hosts, and remove these steps.
 
 **C. Drop Ed25519.** Remove the Ed25519 pins, then stop offering Ed25519 host keys. ConnectBot (the Pixel) keeps its own known hosts and may ask once per host to accept the new key: check the fingerprint against `ssh-keygen -lf` on the host.
 
