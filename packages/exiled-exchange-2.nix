@@ -2,7 +2,7 @@
   lib,
   buildNpmPackage,
   fetchFromGitHub,
-  electron,
+  electron_43,
   makeWrapper,
   jq,
   node-gyp,
@@ -14,6 +14,13 @@
   xorgproto,
 }:
 
+let
+  # On Electron 44 and 45 the price-check widget only flashes over the game
+  # (Hyprland, XWayland); 43 keeps it up, as the upstream AppImage's 40 does.
+  # The AppImage's own app code behaves the same on each, so it is Electron.
+  # WAIT-FOR manual: none (checked 2026-12-04)
+  electron = electron_43;
+in
 buildNpmPackage (finalAttrs: {
   pname = "exiled-exchange-2";
   version = "0.16.3";
