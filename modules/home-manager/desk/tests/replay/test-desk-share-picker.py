@@ -119,10 +119,39 @@ on(GAME)
 proc = subprocess.Popen([PICKER], env=dict(os.environ, XDG_RUNTIME_DIR=RT, XDPH_WINDOW_SHARING_LIST=LIST),
                         stdout=subprocess.PIPE, text=True)
 time.sleep(1.5)
-write(PICK + ".tmp", {"address": hex(GAME), "at": now})
+write(PICK + ".tmp", {"address": hex(GAME), "at": now, "kind": "again"})
 os.replace(PICK + ".tmp", PICK)
 out, _ = proc.communicate(timeout=30)
 check("a request written during the wait is answered", out == "[SELECTION]/window:4294967295\n", out)
+
+# A new gsr's request (a target switch, a restart) written while an earlier
+# request waits: xdph runs one picker at a time, so the new gsr's own picker
+# comes next and must find it.
+clear()
+on(GAME)
+proc = subprocess.Popen([PICKER], env=dict(os.environ, XDG_RUNTIME_DIR=RT, XDPH_WINDOW_SHARING_LIST=LIST),
+                        stdout=subprocess.PIPE, text=True)
+time.sleep(1.5)
+write(PICK + ".tmp", {"address": hex(OTHER), "at": now, "kind": "start"})
+os.replace(PICK + ".tmp", PICK)
+out, _ = proc.communicate(timeout=30)
+check("a new gsr's request is not taken by an earlier wait", out.startswith("dialog") and os.path.exists(PICK), out)
+r, took = run()
+check("the new gsr's own request gets it at once", r.stdout == "[SELECTION]/window:17\n" and took < 2.5, (r, took))
+
+# Repeated starts: each start replaces the request, and each picker run
+# takes the one there is.
+clear()
+for n, (address, handle) in enumerate([(GAME, 4294967295), (OTHER, 17), (GAME, 4294967295)]):
+    write(PICK, {"address": hex(address), "at": now, "kind": "start"})
+    r, took = run()
+    check(f"repeated start {n + 1}: shared at once", r.stdout == f"[SELECTION]/window:{handle}\n" and took < 2.5, (r, took))
+
+# A foreign application while nothing of the desk's is pending or running.
+clear()
+write(STATE, {"state": "waiting", "target": None})
+r, took = run()
+check("a foreign share while the desk waits for a game: the dialog at once", r.stdout.startswith("dialog") and took < 2.5, (r, took))
 
 clear()
 write(STATE, {"state": "off", "target": None})

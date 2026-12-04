@@ -11,9 +11,10 @@ Inputs (xdph 1.5.0, src/shared/ScreencopyShared.cpp):
       <handle>[HC>]<class>[HT>]<title>[HE>]<address>[HA>]
       where <handle> is what [SELECTION] names and <address> is Hyprland's
       window address in decimal (hyprctl prints the same number in hex).
-  $XDG_RUNTIME_DIR/desk/replay-pick.json  {"address", "at"}: desk-replay's
-      pending request, taken (removed) by the first picker that reads it,
-      and ignored once older than 30 s.
+  $XDG_RUNTIME_DIR/desk/replay-pick.json  {"address", "at", "kind"}:
+      desk-replay's pending request, taken (removed) by the first picker that
+      reads it, and ignored once older than 30 s. kind is "start" for a new
+      gsr, "again" when gsr sets the portal up again.
   $XDG_RUNTIME_DIR/desk/replay.json  desk-replay's state.
 
 Decisions, in order:
@@ -22,9 +23,11 @@ Decisions, in order:
   2. desk-replay is capturing a window that is no longer in the list: cancel,
      so gsr stops instead of sharing another window or showing the dialog.
   3. desk-replay is capturing a window that is still there: wait up to
-     3 s for a request (desk-replay writes one as soon as it reads that gsr
-     asks the portal again), then as 1; with none, the dialog, so another
-     application's share is still asked about.
+     3 s for an "again" request (desk-replay writes one as soon as it reads
+     that gsr asks the portal again), then as 1; with none, the dialog, so
+     another application's share is still asked about. A "start" request
+     written meanwhile is a new gsr's: xdph runs one picker at a time, so it
+     is left for the run that new gsr's request starts next.
   4. Otherwise the dialog.
 """
 
@@ -88,6 +91,12 @@ def take(path, now):
     return address_int(req.get("address"))
 
 
+def kind(path):
+    """The pending request's kind, without taking it; None if there is none."""
+    req = read_json(path)
+    return req.get("kind") if isinstance(req, dict) else None
+
+
 def decide(listing, desk, now=None, wait=3.0):
     """("share", handle) | ("cancel", None) | ("dialog", None)."""
     now = int(time.time()) if now is None else now
@@ -109,6 +118,8 @@ def decide(listing, desk, now=None, wait=3.0):
         end = time.monotonic() + wait
         while time.monotonic() < end:
             time.sleep(0.05)
+            if kind(pick) != "again":
+                continue
             address = take(pick, now)
             if address is not None:
                 return share(address)

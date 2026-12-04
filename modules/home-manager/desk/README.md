@@ -2133,7 +2133,21 @@ gsr-ui.
   `desk-replay` writes the request again as soon as it reads gsr's line, and
   the picker, seeing the buffer's window still listed, waits up to 3 s for
   it before it falls back to the dialog, so another application's share
-  started in that moment is still asked about.
+  started in that moment is still asked about. Each request says whether it
+  is for a new gsr (`start`) or for gsr asking again (`again`), and that
+  wait takes only `again`: xdph runs one picker at a time, so a new gsr's
+  request written meanwhile (a target switched, a restart) is left for the
+  picker run its own request starts next. Monitors never reach the portal.
+  Two narrow windows remain, since xdph tells the picker nothing about who
+  asks: another application's share started between `desk-replay` writing a
+  request and gsr asking would be answered with the desk's window, and gsr
+  asking again more than 3 s before `desk-replay` reads its line gets the
+  dialog.
+  Restore tokens are not used: the picker's answer has no `r` flag, so xdph
+  1.5.0 issues no restore data, and with it xdph would skip the picker and
+  share any window of the stored class once the stored window is gone
+  (`src/portals/Screencopy.cpp`, the restore data check), where the picker
+  cancels instead.
   xdph reads its config only from `$XDG_CONFIG_HOME/hypr/xdph.conf`, and
   `~/.config/hypr` is the shared tree, so a drop-in
   (`~/.config/systemd/user/xdg-desktop-portal-hyprland.service.d/desk-share-picker.conf`)
@@ -3061,7 +3075,10 @@ config on GitHub's runners, cause not known.
   stale or broken one ignored, a request for a window not listed cancelled,
   no request (the dialog, with xdph's arguments and the user's config
   home), the desk's window gone (cancel), still there (the dialog after a
-  3 s wait, or a request written 1.5 s into it). About 6 s.
+  3 s wait, or an `again` request written 1.5 s into it), a new gsr's
+  `start` request written into that wait left for the next run, repeated
+  starts, and a foreign share while the desk waits for a game (the dialog at
+  once). About 10 s.
 - `nix build .#checks.x86_64-linux.office-panel`: runs
   `user/quickshell/office/office.js` under node
   (`tests/office-panel/test-office-panel.js`) against invented helper events,

@@ -35,9 +35,10 @@ Files, all under $XDG_RUNTIME_DIR/desk/:
   replay-daemon.json  what survives a restart of the daemon: lastSave (so
                   its seq only grows), lastStop, lastTarget, session, and
                   whether a buffer was running or waiting and why.
-  replay-pick.json    {"address", "at"}: the window the next portal request
-                  is for, written just before gsr starts (and again when gsr
-                  sets the portal up again); desk-share-picker takes it once.
+  replay-pick.json    {"address", "at", "kind"}: the window the next portal
+                  request is for, written just before gsr starts (kind
+                  "start") and again when gsr sets the portal up again
+                  ("again"); desk-share-picker takes it once.
   replay.sock     the command socket: one JSON line in ({"cmd": "toggle" |
                   "stop" | "save" | "start", "target": str}), one out
                   ({"ok": bool, "say": str | null, "error": str | null}).
@@ -394,8 +395,8 @@ class Daemon:
         except OSError as e:
             log("sound failed:", e)
 
-    def write_pick(self, address):
-        write_atomic(self.p["pick"], json.dumps({"address": address, "at": int(time.time())}) + "\n")
+    def write_pick(self, address, kind):
+        write_atomic(self.p["pick"], json.dumps({"address": address, "at": int(time.time()), "kind": kind}) + "\n")
 
     def drop_pick(self):
         try:
@@ -414,7 +415,7 @@ class Daemon:
             if mon is None:
                 return "the window's monitor is unknown"
             size = (mon["width"], mon["height"])
-            self.write_pick(target["address"])
+            self.write_pick(target["address"], "start")
         args = gsr_args(target, size, self.seconds, self.directory, self.kbps, self.p["gsr"])
         try:
             self.gsr = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -500,7 +501,7 @@ class Daemon:
             # At once, from the target alone: the picker is already waiting.
             # If the window is gone, the picker cancels anyway.
             if PORTAL_AGAIN in line and self.s["target"] and self.s["target"]["kind"] == "window":
-                self.write_pick(self.s["target"]["address"])
+                self.write_pick(self.s["target"]["address"], "again")
 
     # --- saving -------------------------------------------------------
 

@@ -206,6 +206,16 @@ put("monitors.json", MON)
 events = Events()
 
 
+def pick_for(address):
+    """The pending request names this window, for a new gsr."""
+    try:
+        with open(os.path.join(DESK, "replay-pick.json")) as f:
+            p = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return p.get("address") == hex(address) and p.get("kind") == "start"
+
+
 def set_clients(cs, event="openwindow>>x"):
     put("clients.json", cs)
     events.send(event)
@@ -253,7 +263,7 @@ try:
     wait("gsr through the portal at the monitor's size, no cursor",
          lambda: "-w portal -restore-portal-session no -s 2560x1440" in log() and "-cursor no" in log())
     pick = json.load(open(os.path.join(DESK, "replay-pick.json")))
-    check("a pending request for the picker", pick["address"] == hex(GAME), pick)
+    check("a pending request for the picker, for a new gsr", pick["address"] == hex(GAME) and pick.get("kind") == "start", pick)
 
     # Save over the fullscreen game: the sound now, the card after.
     r = cli("save")
@@ -300,6 +310,7 @@ try:
     check("toggle in a session starts on the game", r.returncode == 0 and r.stdout.strip() == "on", r)
     s = state()
     check("started by hand", s["state"] == "on" and s["why"] == "manual" and not s["offUntilNextGame"], s)
+    check("the shortcut's start: a request for the game's window", pick_for(GAME))
     gamemode(False)
     time.sleep(2.5)
     check("a manual buffer outlives the session", state()["state"] == "on" and state()["why"] == "manual", state())
@@ -332,6 +343,7 @@ try:
     set_clients([editor, game2])
     wait("the next window starts a new gsr", lambda: state()["state"] == "on")
     check("on the new window", state()["target"]["address"] == hex(GAME2), state())
+    check("the reopened window: a request for the new gsr", pick_for(GAME2))
     wait("a second gsr", lambda: log().count("gsr -w") == runs + 1)
     # Started by hand, it stops when its window closes, session or not.
     cli("toggle")
@@ -391,6 +403,8 @@ try:
     open(os.path.join(FAKE, "hyprctl-down"), "w").close()
     wait("a new request when gsr asks the portal again",
          lambda: os.path.exists(os.path.join(DESK, "replay-pick.json")))
+    again = json.load(open(os.path.join(DESK, "replay-pick.json")))
+    check("that request is marked again", again["address"] == hex(GAME) and again.get("kind") == "again", again)
     os.unlink(os.path.join(FAKE, "hyprctl-down"))
     wait("a window started by hand keeps the cursor", lambda: log().split("gsr -w")[-1].split("\n")[0].endswith("-cursor yes"))
     cli("stop")
@@ -400,6 +414,7 @@ try:
     r = cli("start", "monitor:DP-1")
     check("start monitor", r.returncode == 0 and state()["target"] == {"kind": "monitor", "name": "DP-1"}, r)
     wait("KMS capture, no size", lambda: "gsr -w DP-1 -c mkv" in log())
+    check("a monitor: no portal request", not os.path.exists(os.path.join(DESK, "replay-pick.json")))
     r = cli("start", "monitor:HDMI-A-9")
     check("an unknown monitor is refused", r.returncode == 1 and "no monitor HDMI-A-9" in r.stderr, r)
     r = cli("start", "window:0x1234")
@@ -450,6 +465,7 @@ try:
     wait("the session's buffer comes back after a restart",
          lambda: state()["state"] == "on" and state()["why"] == "gamemode")
     wait("with a new gsr", lambda: log().count("gsr -w") == runs + 1)
+    check("after the daemon's restart: a request for the new gsr", pick_for(GAME))
 
     # The session ends during a save: the save finishes, then the buffer stops.
     open(os.path.join(FAKE, "save-slow"), "w").close()
