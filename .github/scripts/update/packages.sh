@@ -29,6 +29,7 @@ for name in "${updaters[@]}"; do
   case $name in
     reshade-linux) cmd=("$dir/reshade.sh") ;;
     hex) cmd=("$dir/hex.sh") ;;
+    exiled-exchange-2) cmd=("$dir/nix-update.sh" "$name" --subpackage renderer) ;;
     *) cmd=("$dir/nix-update.sh" "$name") ;;
   esac
   case $name in
