@@ -83,7 +83,9 @@
   };
 
   # Initrd SSH for remote LUKS unlock (port 2222 to avoid known_hosts conflict with main SSH on 1788)
-  # Host key must be pre-generated: ssh-keygen -t ed25519 -N "" -f /etc/secrets/initrd/ssh_host_ed25519_key
+  # Host keys must be pre-generated (the bootloader install fails on a missing one):
+  #   ssh-keygen -t ed25519 -N "" -f /etc/secrets/initrd/ssh_host_ed25519_key
+  #   ssh-keygen -t ecdsa -b 384 -N "" -f /etc/secrets/initrd/ssh_host_ecdsa384_key
   boot.initrd.network.ssh = {
     enable = true;
     port = 2222;
@@ -92,7 +94,10 @@
     authorizedKeys = [
       "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBDOGWjEq3LkvIpljDs6atxMd+hj2ZZW2j4fxGh9JH25dzYowZpWzv7/5t3x2Vvd/DkHruIuGlF7xEYnGBnaAqTrLGK0pyzhcKIWk9ujiSjAtSUcp1YR1zb4LwHBRKE594w== Pixel 9 Fold"
     ];
-    hostKeys = [ "/etc/secrets/initrd/ssh_host_ed25519_key" ];
+    hostKeys = [
+      "/etc/secrets/initrd/ssh_host_ed25519_key"
+      "/etc/secrets/initrd/ssh_host_ecdsa384_key"
+    ];
     extraConfig = "StrictModes no";
   };
 

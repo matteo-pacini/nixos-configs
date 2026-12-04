@@ -107,6 +107,31 @@ The daily renewal also re-signs a host under the new key, but only once its cert
 
 The CA and the client keys are ECDSA P-384, not ML-DSA (`ssh-mldsa44-ed25519`): Apple's OpenSSH 10.5, the sshd on NightSprings and the client on both Macs, does not support ML-DSA. The code to change once macOS ships OpenSSH 10.6 or later carries a `WAIT-FOR manual` tag (`lib/ssh-mesh.nix`, `packages/ssh-mesh-sign.nu`, `packages/ssh-mesh-renew.nu`).
 
+## Host keys
+
+Mesh hosts pin each other's `hostKey` (ssh-ed25519) from `lib/ssh-mesh.nix`. The move off Ed25519 host keys runs in three phases, like a CA rotation, so no client ever meets a host key it has no pin for:
+
+**A. Offer P-384.** Every sshd offers an ECDSA P-384 host key next to its current ones; pins and `HostKeyAlgorithms` are unchanged.
+- NixOS destinations (`modules/nixos/ssh-mesh.nix`): `services.openssh.hostKeys` lists nixpkgs' default keys (RSA 4096, Ed25519, `mldsa44-ed25519`) plus `/etc/ssh/ssh_host_ecdsa384_key`. The deploy restarts sshd, and `sshd-keygen` creates the missing key first.
+- NightSprings (`modules/darwin/ssh-mesh.nix`): `services.openssh.hostKeys` lists Apple's three keys plus `/etc/ssh/ssh_host_ecdsa384_key` (`099-host-keys.conf`). nix-darwin's activation generates a missing key as root, so the deploy creates it; launchd starts a fresh sshd per connection, which picks it up. To create it by hand instead, before or after the deploy:
+  ```bash
+  sudo ssh-keygen -t ecdsa -b 384 -N '' -C '' -f /etc/ssh/ssh_host_ecdsa384_key
+  ```
+  ssh-keygen writes the private key 0600 and the `.pub` 0644, owned by root. If the file is missing, Apple's sshd logs `Unable to load host key` and serves the other keys.
+- BrightFalls' initrd sshd (port 2222, `hosts/BrightFalls/hardware.nix`): offers `/etc/secrets/initrd/ssh_host_ecdsa384_key` next to the Ed25519 key. The key is copied into the initrd when the bootloader is installed, and a missing file fails that step (`failed to create initrd secrets!`) and with it the switch. So on BrightFalls, **before** the rebuild:
+  ```bash
+  sudo ssh-keygen -t ecdsa -b 384 -N '' -f /etc/secrets/initrd/ssh_host_ecdsa384_key
+  ```
+  The initrd offers it from the next boot.
+
+**B. Pin P-384 (and ML-DSA).** Once every host from A is deployed, collect the keys with nixpkgs' ssh-keyscan (OpenSSH 10.6 or later; Apple's 10.5 cannot parse ML-DSA keys):
+```bash
+ssh-keyscan -t ecdsa,ssh-mldsa44-ed25519 -p <port> <host>
+```
+with the port from `lib/ssh-mesh.nix` (22 for NightSprings; 2222 for the BrightFalls initrd, which is up only while BrightFalls waits for its unlock). Check each against `ssh-keygen -lf` of the `.pub` on the host itself, then pin them next to the Ed25519 key. Apple's ssh skips a known_hosts line with an ML-DSA key, so those pins do not break the Macs, which verify the P-384 key.
+
+**C. Drop Ed25519.** Remove the Ed25519 pins, then stop offering Ed25519 host keys. ConnectBot (the Pixel) keeps its own known hosts and may ask once per host to accept the new key: check the fingerprint against `ssh-keygen -lf` on the host.
+
 ## Adding a host
 
 1. Add it to `hosts` in `lib/ssh-mesh.nix`:
