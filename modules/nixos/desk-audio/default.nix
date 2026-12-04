@@ -8,7 +8,17 @@ let
   cfg = config.custom.desk.audio.dock;
 in
 {
-  imports = [ ./surround.nix ];
+  imports = [
+    ./surround.nix
+    ./noise-filter.nix
+  ];
+
+  options.custom.desk.audio.noiseFilter = lib.mkEnableOption ''
+    DeepFilterNet noise suppression in front of one input (noise-filter.nix):
+    a WirePlumber smart filter, so programs recording from that input get it
+    with nothing to pick. The desk picks the input, or none, at run time; it
+    is off for every input after a reboot
+  '';
 
   options.custom.desk.audio.dock = {
     enable = lib.mkEnableOption "the WirePlumber rules for the desk dock's Modi 2 DAC and Blue microphone";

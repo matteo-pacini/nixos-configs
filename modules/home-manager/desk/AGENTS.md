@@ -210,7 +210,7 @@ user as written.
 **Pure logic.** Decisions live in plain `.js` files that QML imports and node
 runs (see "Practices"). Run them with
 `nix shell nixpkgs#nodejs -c node <test.js> <library>`. Every check, what it
-covers and which run in CI: README, "Tests" (the 39 checks defined in
+covers and which run in CI: README, "Tests" (the 43 checks defined in
 `tests/default.nix`).
 One check: `nix build .#checks.x86_64-linux.<name>`; all but `hypr-config`:
 `nix build -L .#checks.x86_64-linux.brightfalls-tests`, which is what CI
@@ -368,7 +368,7 @@ Each was learned the hard way or is one mistake away.
   `user/hypr/bindings.lua`, so they appear on the cheat sheet. Check the key
   is free in `hyprctl binds` first. A bind only some hosts have stays at its
   place in the file inside `if <host.lua flag> then … end` (`panels.<name>`,
-  `gaming`, `powerKeyMenu`, `screenshotKeys`, `backlight`), so the cheat sheet's order
+  `gaming`, `powerKeyMenu`, `screenshotKeys`, `backlight`, `maicord`), so the cheat sheet's order
   is the same on every host that has it; a rescue bind goes in the host's
   `custom.desk.rescueBindings`.
 - **No host names in Lua or QML.** A value that differs between hosts is a
@@ -408,7 +408,10 @@ What working on this shell has taught: the rule, its reason, what taught it.
   (5 s), the Tailscale light call (30 s), `desk-fleet`'s probe (5 min),
   `desk-mqtt`, the Bluetooth agent, `NoSignal.qml`, `Reminders.qml`, the
   token item's minute tick, weather (`desk-weather`, radar only while its
-  page is open, and the bar item's minute tick).
+  page is open, and the bar item's minute tick). The noise filter's unit
+  is not the shell's: it runs while the user has put it on a microphone,
+  whether the panel is open or not; `NoiseFilter.qml` runs its helper only
+  when the audio panel opens and on N.
 - **Helpers speak JSON lines, protocol in the `.py`'s docstring.** The QML
   forwards stderr (unread, Quickshell closes it: 4c8dacf), restarts at 2 s
   doubling to 60 s, and resets the back-off only on a healthy line.
@@ -536,7 +539,7 @@ not.
 |------|------|
 | `../../nixos/desk.nix` | System side, the NixOS `custom.desk.enable`: Hyprland with UWSM and the hidden plain entry, greetd (in `../../nixos/desk-greeter/`), gnome-keyring and gcr-ssh-agent, gvfs, udisks2, upower, sushi, the portal config, the apps and thumbnailers, `desk-lock` PAM service, Fira Sans and Adwaita fonts, and every generated `locked.json` |
 | `../../../hosts/BrightFalls/desktop-hyprland.nix` | BrightFalls' hardware for the session: udev GPU links, logind keys; enables the system side, whose `user` and audio devices are the defaults |
-| `../../../hosts/BrightFalls/users/matteo/desk.nix` | BrightFalls' `custom.desk` values: monitors (the ASUS and the Dell from `lib/desk-monitors.nix`), panels, gaming, power key, rescue binds, DRM devices, the office secret |
+| `../../../hosts/BrightFalls/users/matteo/desk.nix` | BrightFalls' `custom.desk` values: monitors (the ASUS and the Dell from `lib/desk-monitors.nix`), panels, gaming, power key, maicord binds, rescue binds, DRM devices, the office secret |
 | `default.nix` | User side, the Home Manager `custom.desk` options (README, "Per-host data") and what they generate (`~/.local/share/desk/host.json` and `hypr/host.lua`, the hyprpaper config, `uwsm/env-hyprland`): the two layers, the shell's reload after a switch (`deskReloadShell`), the `desk-unlock` package, the commands binds and panels run, the `quickshell` and `hyprpaper` user services (the wallpaper's config), the Tailscale panel's mesh-host file (`~/.local/share/desk/tailscale/hosts.json`, from `lib/ssh-mesh.nix` and `lib/host-kinds.nix`), imports `calendar.nix` and `desktop.nix` |
 | `calendar.nix` | `pimsync.conf`, `source.json`, `calendar-sync.service` and `.timer` |
 | `desktop.nix` | The desk user's dark dconf colour scheme, Dracula cursor, GTK and Qt themes and `mimeApps` defaults |
@@ -547,19 +550,21 @@ not.
 | `desk-tokens.nix`, `desk-tokens.py`, `desk-tokens-prices.json` | `desk-tokens`, the token panel's helper (JSON lines on stdin/stdout): reads Claude Code's transcripts incrementally into a SQLite index of replies (counters, ids, model, time, working directory; never text), folds working directories into projects (`fold_cwd()`, pure) and answers the overview, projects, project and days pages; the price table is built in (README, "Tokens: desk-tokens") |
 | `desk-weather.nix`, `desk-weather.py` | `desk-weather`, the weather panel's helper (JSON lines on stdin/stdout): Open-Meteo forecast and air quality, Met Office warnings from the whole-UK feed filtered locally, RainViewer's past radar tiles of a fixed block (only while the radar page is open), the outdoor sensor over MQTT, subscribe only; the location, region and broker in the `shared/weather` secret, not declared yet (README, "Weather: desk-weather"). Run by `weather/WeatherShared.qml` |
 | `desk-power.nix`, `desk-power.py` | `desk-power`, the power panel's helper (JSON lines on stdin/stdout): UPower's battery and `OnBattery` and the power-profiles service on the system bus, sets `ActiveProfile` and `EnableChargeThreshold`, with `--efficient-refresh` the built-in panel's rate through `hyprctl`, and with `--sysfs-capacity` the battery driver's own percent (README, "Power: desk-power"). Run by `power/PowerShared.qml` |
+| `desk-noise-filter.nix`, `desk-noise-filter.sh` | `desk-noise-filter toggle\|on <node.name> \| off \| status`: which microphone the noise filter is on, in `$XDG_RUNTIME_DIR/desk/noise-filter.json` (target and its channel positions; no file is off), and `systemctl --user restart\|stop desk-noise-filter.service`; toggle decides by the running filter's `desk.noise-filter.target` from `pw-dump`, or by the file while the unit is active or activating and that source is not in the graph yet; one JSON line per call; run by `audio/NoiseFilter.qml` (README, "The noise filter") |
+| `desk-maicord.nix`, `desk-maicord.sh` | `desk-maicord mute\|deafen\|status`: maicord's tray menu entries over D-Bus (dbusmenu `Event`; ids by label); run by Super+Ctrl+M and Super+Ctrl+D with `custom.desk.maicord` (README, "maicord") |
 | `weather-coast.nix` | The radar map's British Isles outline from Natural Earth (pinned by hash), clipped and simplified; installed at `~/.local/share/desk/weather/coast.json` by `default.nix` |
 | `desk-reload.sh` | `desk-reload <quickshell-config-dir>`: asks the running shell for one reload over IPC (`qs ipc … call shell reload`), retrying while it refuses; run by activation after a switch that changed `quickshell/` or `desk/`, not on PATH (README, "Activation") |
 | `desk-unlock.sh` | Recovery from a text console when the lock screen dies |
 | `desk-kvm.sh` | `desk-kvm away\|back\|start`: the KVM switch's user units (`desk-kvm@`, `desk-kvm-start`) call `hypr/kvm.lua`'s `desk_kvm` over `hyprctl eval`, with the waits and the hub check; not on PATH (README, "KVM switch") |
 | `gen-emoji.py` | Generates `user/quickshell/launcher/emoji.txt` (not installed) |
-| `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-kvm/` (desk-kvm.sh against a fake `hyprctl`, `sleep` and sysfs), `desk-config-links.nix` (the config links and the reload hook, evaluated from each desk host's Home Manager configuration), `host-files/brightfalls/` (the frozen copies of BrightFalls' generated `host.lua`, `host.json` and hyprpaper config, the `host-files` check; `host-files/nightsprings-nixos/`, NightSprings-NixOS' `host.lua` and `host.json`), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `bar-workspaces/` (common/workspaces.js under node), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node; `test-mbp16.js`: mbp16.js, the `mbp16-machine` check; `test-profile.js`: profile.js, BrightFalls' recorded reads and NightSprings-NixOS' invented sysfs in `fixtures/`, the `system-profile` check), `display-layout/` (display-layout.sh against a fake hyprctl and BrightFalls' `host.lua`), `hypr/` (`run.sh verify`: the Lua with BrightFalls' and NightSprings-NixOS' `host.lua` through `Hyprland --verify-config`, the `hypr-config` check; `internal.lua`: `hypr/internal.lua` and `hypr/kvm.lua` against a model of Hyprland's monitor and workspace handling and lid switch binds, the `hypr-internal` check; `input.lua`: `hypr/input.lua` with each host.lua and none, the `hypr-input` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `greeter/` (`test-greeter.js`: greeter.js under node, the `greeter` check; `run.sh`: desk-greeter and desk-greeter-shell against fakes, the `desk-greeter` check; `hypr.sh`: the login screen's Hyprland config through `Hyprland --verify-config`, in the `hypr-config` check), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `power-panel/` (power.js under node, hand-written helper lines in `fixtures/`), `osd/` (osd/backlight.js under node, the `osd-brightness` check), `power-helper/` (desk-power against a private D-Bus daemon and a fake hyprctl), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `builtins.js` + `v4/`: calls to built-in methods Qt's JavaScript engine lacks, `allowlist`: accepted warnings with their causes) |
+| `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-kvm/` (desk-kvm.sh against a fake `hyprctl`, `sleep` and sysfs), `desk-config-links.nix` (the config links and the reload hook, evaluated from each desk host's Home Manager configuration), `host-files/brightfalls/` (the frozen copies of BrightFalls' generated `host.lua`, `host.json` and hyprpaper config, the `host-files` check; `host-files/nightsprings-nixos/`, NightSprings-NixOS' `host.lua` and `host.json`), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `bar-workspaces/` (common/workspaces.js under node), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node; `test-mbp16.js`: mbp16.js, the `mbp16-machine` check; `test-profile.js`: profile.js, BrightFalls' recorded reads and NightSprings-NixOS' invented sysfs in `fixtures/`, the `system-profile` check), `display-layout/` (display-layout.sh against a fake hyprctl and BrightFalls' `host.lua`), `hypr/` (`run.sh verify`: the Lua with BrightFalls' and NightSprings-NixOS' `host.lua` through `Hyprland --verify-config`, the `hypr-config` check; `internal.lua`: `hypr/internal.lua` and `hypr/kvm.lua` against a model of Hyprland's monitor and workspace handling and lid switch binds, the `hypr-internal` check; `input.lua`: `hypr/input.lua` with each host.lua and none, the `hypr-input` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `greeter/` (`test-greeter.js`: greeter.js under node, the `greeter` check; `run.sh`: desk-greeter and desk-greeter-shell against fakes, the `desk-greeter` check; `hypr.sh`: the login screen's Hyprland config through `Hyprland --verify-config`, in the `hypr-config` check), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `desk-noise-filter/` (desk-noise-filter against a fake pw-dump reading an invented graph and a fake systemctl playing the unit on it), `desk-maicord/` (desk-maicord against a fake busctl and a process named MaiCord), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `power-panel/` (power.js under node, hand-written helper lines in `fixtures/`), `osd/` (osd/backlight.js under node, the `osd-brightness` check), `power-helper/` (desk-power against a private D-Bus daemon and a fake hyprctl), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `builtins.js` + `v4/`: calls to built-in methods Qt's JavaScript engine lacks, `allowlist`: accepted warnings with their causes) |
 | `../../../lib/desk-vm.nix` | `mkDeskVM` (a NixOS test: the desk modules with a host's `custom.desk` values, monitors as virtio-gpu heads, no NIC, stub secrets), the three VMs and the `desk-vm` launcher package (README, "desk-vm") |
-| `vm/` | desk-vm's guest and launcher side: `fakes.py` (every helper that would reach outside, as one program by name, plus `desk-vm-place`, `desk-vm-notify`, `desk-vm-fixtures`), `fixtures/` (`index`: the fixtures per panel; the network answers and notification samples), `driver.py` (the test script: boot, `--shot`, the command FIFO), `desk-vm.sh` (the launcher) |
+| `vm/` | desk-vm's guest and launcher side: `fakes.py` (every helper that would reach outside, as one program by name, plus `desk-vm-place`, `desk-vm-notify`, `desk-vm-fixtures`), `fixtures/` (`index`: the fixtures per panel; the network answers and notification samples; the `audio` fixtures are made in `fakes.py`, as test-tone microphones in the guest's PipeWire with the noise filter put on one through the real `desk-noise-filter`), `driver.py` (the test script: boot, `--shot`, the command FIFO), `desk-vm.sh` (the launcher) |
 | `defaults/hypr/` | Read-only layer: `rescue.lua` (terminal, reload, exit, then the host's rescue binds from `host.lua`), `theme.lua`; the generated `host.lua` is installed beside them |
 | `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/users/matteo/gaming.nix`) |
 | `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, given to monitors by BrightFalls' `custom.desk.monitors` and matched by description (README, "Wallpaper") |
 | `user/desk/theme.json` | The palette |
-| `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the default `audio.output`/`audio.input`, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel") |
+| `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the default `audio.output`/`audio.input`, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel"); separately, `custom.desk.audio.noiseFilter`, DeepFilterNet as a smart filter in front of one microphone, the user unit `desk-noise-filter.service` (`noise-filter.nix`, BrightFalls and NightSprings-NixOS; README, "The noise filter"), whose conf `noise-filter-conf.nix` makes from the desk's runtime state file at every start (checked by `tests/noise-filter-conf/`, the `noise-filter-conf` check), which does not need `dock.enable`; the plugin is patched in `../../../overlays/shared.nix` |
 | `../../../hosts/BrightFalls/audio/` | BrightFalls' PipeWire settings the audio panel reports (rates, quantum, resampler), its GPU audio turned off, Bluetooth codecs |
 | `../../../hosts/NightSprings-NixOS/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and `audio.dock.enable`, which sets its `audio.output`/`audio.input` |
 
@@ -598,7 +603,7 @@ Directories (`import qs.<dir>`):
 | `launcher/` | `Calc.qml` (parser, evaluator), `Emoji.qml` (lazy list, search), `emoji.txt` (generated) |
 | `notifications/` | `Card.qml` (one card), `Entry.qml` (timeout, replacement, leave animation) |
 | `network/` | `NetworkPanel.qml` (singleton shared with the bar: `screen`, `toggleRequested`), `SpeedTest.qml` (providers, process, parsing), `Gauge.qml`, `PasswordModal.qml` (the Wi-Fi password modal: masked field, `take()` hands the text over once and empties it), `wifi.js` (all Wi-Fi decisions: section state, rows and order, security words, band and channel, nmcli's access point list, password check, the join/forget/cancel machine and its effects, hints, details, bar look; node-tested) |
-| `audio/` | `AudioPanel.qml` (shared singleton), `Stack.qml` (the DAC drawing), `Modi.qml` (`/proc/asound` reads), `Graph.qml` (`pw-dump`), `Level.qml` (level bar), `NoSignal.qml` (singleton, runs always) |
+| `audio/` | `AudioPanel.qml` (shared singleton), `Stack.qml` (the DAC drawing), `Modi.qml` (`/proc/asound` reads), `Graph.qml` (`pw-dump`), `Level.qml` (level bar), `NoSignal.qml` (singleton, runs always), `NoiseFilter.qml` (singleton: the noise filter's source and the microphone it runs on, from that node's `desk.noise-filter.target`; N through `desk-noise-filter toggle`; whether the unit exists, from `status` when the panel opens) |
 | `calendar/` | `CalendarPanel.qml` (shared singleton, also the export loader, minute clock and bar hint), `CalendarFullShared.qml` (the big view's singleton: `screen`, `toggleRequested`, `showRequested`), `CalendarActions.qml` (sync, web calendar and flash for one view; one per view, polls only while it is open), `MonthCell.qml` (a big-view day cell), `Reminders.qml` (reminders, digest, held items), `queries.js` (all calendar decisions, the big view's cells and keys included; node-tested) |
 | `system/` | `SystemPanel.qml` (shared singleton), `Sensors.qml` (singleton, every read, at three levels), `profile.js` (the host's description: discovery, what to read when, sections, bar and hover rows, the CPU section's thread bars by core type; node-tested), `decode.js` (gpu_metrics and /proc parsing, throttle decode, when a slow read is due; node-tested), `Machine.qml` (BrightFalls' drawing, picked by `custom.desk.system.machine`), `MachineMbp16.qml` (NightSprings-NixOS' drawing) with `mbp16.js` (its decisions and paths; node-tested), `Ring.qml`, `Temperatures.qml` (bar hover list) |
 | `bluetooth/` | `BluetoothShared.qml` (shared singleton: adapter, devices, RSSI, links, answers, low battery), `Agent.qml` (runs `desk-bt-agent`, open requests), `PairModal.qml`, `services.js`, `devices.js` (node-testable) |
@@ -708,6 +713,8 @@ looked.
   bar's weather item should show the outdoor temperature within a minute or
   two. Until the owner has seen that, everything with the real helper is
   expected only.
+- maicord's binds (Super+Ctrl+M, Super+Ctrl+D): one `hyprctl reload`, then
+  `hyprctl configerrors`, if the running Hyprland has not loaded them.
 
 From the token panel's deploy, done or not by now, no report says:
 - One `hyprctl reload` (then `hyprctl configerrors`) for Super+O, Super+G,
@@ -720,6 +727,15 @@ From the token panel's deploy, done or not by now, no report says:
   only); then check its log is clean.
 
 **Never tested:**
+- maicord's mute and deafen binds (`custom.desk.maicord`, BrightFalls;
+  README, "maicord"): simulated only, by the `desk-maicord` check (a fake
+  `busctl` answering with menus hand-written from maicord 0.8.5's source);
+  expected only, as config logic: `hypr-config` accepting BrightFalls'
+  `host.lua` with the gated binds. Never run against the real maicord: its
+  tray name and `GetLayout` reply (Mute 3, Deafen 4), a press toggling
+  mute or deafen focused, unfocused and hidden to the tray, how soon
+  `toggle-state` reads back the new state, and nothing happening while
+  locked or under a window that inhibits shortcuts.
 - NightSprings-NixOS' built-in panel (README, "Built-in panel"): simulated
   only, by the `hypr-internal` check's model of Hyprland's events, and
   `hypr-config` accepting its `host.lua`; the bar's `desc:` matching and all
@@ -786,6 +802,23 @@ From the token panel's deploy, done or not by now, no report says:
 - Bluetooth keyboards (type-a-code pairing), LE devices, a real low-battery
   device.
 - A real microphone hang with the no-signal flag (simulated only).
+- The noise filter on one input (README, "The noise filter"). Proven on
+  real hardware, by the user, only DeepFilterNet itself at the unit's
+  settings, in a stand-alone A/B on BrightFalls (not this unit, panel or
+  helper). Simulated: `desk-noise-filter` by its check (fake `pw-dump` and
+  `systemctl`), the conf by `noise-filter-conf`, and in desk-vm on both
+  hosts' VMs the real unit, patched plugin and helper on test tones: the
+  chip on the filtered row (the default, another input, none while off or
+  on a removed input), the footer's on, off and here, a move by fixture, a
+  level through the filter on a stereo fake. Not shown by the fakes: a
+  meter through the filter on a mono input (the mono fake does not meter at
+  all, and its one channel does not always stick). Expected only: the unit
+  on the hosts (its stop and start with `pipewire.service`, a restart after
+  a crash, the start limit), N pressed for real, "heard by" through the
+  filter, a device-volume microphone's meter through it, Asahi's
+  `effect_output.j316-mic` as a target, the "Noise filter" entry in
+  maicord's list, a move while maicord records, and two N presses within
+  the unit's restart on a real host (simulated only, in the check).
 - Tray menus: running a real entry, real pointer hover, a real application's
   submenu, check or radio entries (none of the tray apps here has them; a
   fixture showed them), and a menu changing while open.

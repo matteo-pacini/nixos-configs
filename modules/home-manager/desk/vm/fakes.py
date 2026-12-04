@@ -25,7 +25,9 @@ would arrive; a fake started later begins with it.
 Three names are commands for desk-vm, not for the shell:
   desk-vm-place <panel> [<name>]   in the guest: writes the data file the
                                    shell reads itself (calendar export,
-                                   plan-limit file), times moved to now;
+                                   plan-limit file), times moved to now, or
+                                   sets up the audio panel's microphones
+                                   and noise filter in its PipeWire;
                                    no name: control/<panel>'s, or the
                                    default
   desk-vm-notify <name>            in the guest: sends that sample's
@@ -516,7 +518,74 @@ def place_limits(name):
     put(os.path.join(os.environ["XDG_RUNTIME_DIR"], "desk/claude-limits.json"), json.dumps(mv(d)) + "\n")
 
 
-PLACE = {"calendar": place_calendar, "limits": place_limits}
+# Invented microphones in the guest's real PipeWire, each a test tone
+# (audiotestsrc, which lib/desk-vm.nix maps; a null sink made a source has
+# no ports, so WirePlumber would not take it as the default):
+# (node.name, description, priority.session, audio.position). The highest
+# priority is the default WirePlumber picks. audiotestsrc offers any channel
+# count and WirePlumber gives it two, so a MONO one is set to one channel
+# after WirePlumber has configured it.
+MICS = [
+    ("alsa_input.usb-Desk_VM_Studio_Mic-00.analog-stereo", "Studio USB Mic", 3000, "FL FR"),
+    ("alsa_input.usb-Desk_VM_Webcam-02.analog-stereo", "Webcam Mic", 2000, "FL FR"),
+    ("alsa_input.usb-Desk_VM_Headset-00.mono-fallback", "Headset Mic", 1000, "MONO"),
+]
+# audio fixtures: how many microphones stay (the first ones), and the one the
+# noise filter is put on through the real desk-noise-filter (an index into
+# MICS, or None: off). A filter on a microphone past the count is put on it
+# while it is there, then the microphone goes, as when it is unplugged.
+AUDIO = {
+    "mics-3-off": (3, None),
+    "mics-3-default": (3, 0),
+    "mics-3-second": (3, 1),
+    "mics-3-mono": (3, 2),
+    "mics-2-gone": (2, 2),
+}
+
+
+def pw_nodes():
+    """{node.name: pw-dump object} for every node in the guest's PipeWire."""
+    out = subprocess.run([real("pw-dump")], capture_output=True, text=True).stdout
+    return {o["info"]["props"].get("node.name"): o for o in json.loads(out or "[]")
+            if o.get("type") == "PipeWire:Interface:Node"}
+
+
+def place_audio(name):
+    count, filt = AUDIO[name]
+    for node, _, _, _ in MICS:
+        subprocess.run([real("pw-cli"), "destroy", node], capture_output=True)
+    for node, desc, prio, pos in MICS:
+        props = (f'{{ factory.name=audiotestsrc node.name="{node}" node.description="{desc}" '
+                 f'media.class=Audio/Source priority.session={prio} audio.position=[ {pos} ] object.linger=true }}')
+        subprocess.run([real("pw-cli"), "create-node", "adapter", props], capture_output=True)
+    mono = {m[0] for m in MICS if m[3] == "MONO"}
+    for _ in range(50):
+        nodes = pw_nodes()
+        if all(nodes.get(m[0], {}).get("info", {}).get("params", {}).get("PortConfig") for m in MICS):
+            break
+        time.sleep(0.1)
+    # WirePlumber can configure a node again after its first PortConfig, so
+    # the one-channel config is set until it is the one that stays.
+    for _ in range(20):
+        left = [n for n in mono if n in nodes and [p.get("format", {}).get("position") for p in
+                nodes[n]["info"]["params"].get("PortConfig", [])] != [["MONO"]]]
+        if not left:
+            break
+        for node in left:
+            subprocess.run([real("pw-cli"), "set-param", str(nodes[node]["id"]), "PortConfig",
+                            "{ direction: Output, mode: dsp, monitor: false, control: false, format: { mediaType: audio, "
+                            "mediaSubtype: raw, format: F32P, rate: 48000, channels: 1, position: [ MONO ] } }"],
+                           capture_output=True)
+        time.sleep(0.5)
+        nodes = pw_nodes()
+    cmd = ["off"] if filt is None else ["on", MICS[filt][0]]
+    r = subprocess.run([real("desk-noise-filter")] + cmd, capture_output=True, text=True)
+    log(f"audio {name}: {r.stdout.strip()} {r.stderr.strip()}")
+    for node, _, _, _ in MICS[count:]:
+        subprocess.run([real("pw-cli"), "destroy", node], capture_output=True)
+
+
+PLACE = {"calendar": place_calendar, "limits": place_limits, "audio": place_audio}
 
 
 def kind(panel, name):
@@ -533,7 +602,7 @@ def kind(panel, name):
 
 def desk_vm_place():
     if len(ARGS) not in (1, 2) or ARGS[0] not in PLACE:
-        print("usage: desk-vm-place calendar|limits [<name>]", file=sys.stderr)
+        print("usage: desk-vm-place calendar|limits|audio [<name>]", file=sys.stderr)
         sys.exit(2)
     panel = ARGS[0]
     name = ARGS[1] if len(ARGS) == 2 else control(panel)

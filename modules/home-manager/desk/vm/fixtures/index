@@ -110,3 +110,9 @@ power 11-call-refused every command refused, as polkit would
 
 notifications sample inside three cards, normal, critical and long
 notifications critical inside one critical card
+
+audio mics-3-off place three microphones (the Headset mono), the first the default, noise filter off
+audio mics-3-default place three microphones, noise filter on the default (the first)
+audio mics-3-second place three microphones, noise filter on the second, not the default
+audio mics-3-mono place three microphones, noise filter on the mono Headset
+audio mics-2-gone place three microphones, noise filter on the Headset, then the Headset goes

@@ -88,6 +88,9 @@ in
     # logind ignores a short press (hosts/BrightFalls/desktop-hyprland.nix).
     powerKeyMenu = true;
 
+    # maicord is in this user's packages (./default.nix).
+    maicord = true;
+
     # DP-1 and DP-2 back as declared if single-monitor left DP-2 off
     # (hosts/BrightFalls/display-layout.sh). Works while locked too, since the
     # lock may be on a monitor nobody can see.

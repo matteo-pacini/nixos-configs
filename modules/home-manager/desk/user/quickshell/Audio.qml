@@ -11,8 +11,10 @@ import qs.common
 // Toggled over IPC (on the focused monitor) or from the bar:
 //   qs ipc call audio toggle
 // The Magni 2 / Modi 2 stack with the Modi's state, the path to it, one row
-// per playback stream, every input with a live level, then the settings Nix
-// fixes (from ~/.local/share/desk/audio/locked.json, absent with no file).
+// per playback stream, every input with a live level and the noise filter's
+// chip on the one it is on (N moves it, where the host has it), then the
+// settings Nix fixes (from ~/.local/share/desk/audio/locked.json, absent
+// with no file).
 // Nothing here polls or captures while the panel is closed: no pw-dump, no
 // pw-top, no level capture.
 Scope {
@@ -33,7 +35,11 @@ Scope {
     // Filter-chain halves (the surround sinks' outputs) are streams too;
     // node.link-group marks them.
     readonly property var programs: nodes.filter(n => n.type === PwNodeType.AudioOutStream && n.ready && !n.properties["node.link-group"]).sort((a, b) => a.id - b.id)
-    readonly property var inputs: nodes.filter(n => n.type === PwNodeType.AudioSource).sort((a, b) => root.inputName(a).localeCompare(root.inputName(b)))
+    // Without the noise filter's own source, which programs reach through
+    // the microphone it is on; by name, as a smart filter only once bound,
+    // never by node.link-group: a microphone can be a filter-chain source
+    // itself (Asahi's).
+    readonly property var inputs: nodes.filter(n => n.type === PwNodeType.AudioSource && n !== NoiseFilter.output && n.properties["filter.smart"] !== "true").sort((a, b) => root.inputName(a).localeCompare(root.inputName(b)))
     readonly property PwNode modiNode: nodes.find(n => n.type === PwNodeType.AudioSink && n.name.startsWith("alsa_output.usb-Schiit_Audio_USB_Modi")) ?? null
     readonly property PwNode sink: Pipewire.defaultAudioSink
     // "Atmos" while the default output is one of the surround sinks.
@@ -106,6 +112,7 @@ Scope {
         lastIndex = 0;
         currentKey = "";
         lockedFile.reload();
+        NoiseFilter.refresh();
         AudioPanel.screen = window.screen.name;
         refresh();
     }
@@ -326,6 +333,21 @@ Scope {
         }
     }
 
+    // N on an input row: the noise filter goes off if it is on this input,
+    // otherwise onto it and off any other.
+    function toggleNoiseFilter(): void {
+        const node = currentRow?.kind === "input" ? currentRow.node : null;
+        if (!node || !NoiseFilter.installed)
+            return;
+        if (NoiseFilter.target === node.name)
+            say("Noise filter off.");
+        else if (NoiseFilter.target !== null)
+            say(`Noise filter moved to ${inputName(node)}.`);
+        else
+            say(`Noise filter on ${inputName(node)}.`);
+        NoiseFilter.toggle(node.name);
+    }
+
     // Returns true when the key was used.
     function key(k: int, plain: bool): bool {
         const enter = k === Qt.Key_Return || k === Qt.Key_Enter;
@@ -346,6 +368,8 @@ Scope {
             const node = currentRow?.node;
             if (node?.audio)
                 node.audio.muted = !node.audio.muted;
+        } else if (k === Qt.Key_N && plain) {
+            toggleNoiseFilter();
         } else if (enter) {
             activate();
         } else {
@@ -492,7 +516,8 @@ Scope {
         }
     }
 
-    // The facts line under a row's name: [text, colour, boxed] triples.
+    // The facts line under a row's name: [text, colour, boxed] triples;
+    // boxed "chip" draws the box in the text's colour, tinted.
     component Facts: Flow {
         property var items: []
         property bool selected
@@ -508,10 +533,12 @@ Scope {
 
                 width: factText.implicitWidth + (modelData[2] ? 8 : 0)
                 height: factText.implicitHeight
+                readonly property color ink: modelData[1] ?? Theme.comment
+
                 radius: 4
-                color: "transparent"
+                color: modelData[2] === "chip" ? Qt.rgba(ink.r, ink.g, ink.b, 0.12) : "transparent"
                 border.width: modelData[2] ? 1 : 0
-                border.color: Theme.comment
+                border.color: modelData[2] === "chip" ? ink : Theme.comment
 
                 Text {
                     id: factText
@@ -952,6 +979,23 @@ Scope {
                     bottomPadding: 2
                     spacing: 2
 
+                    // The link tracker of the noise filter's source, whose
+                    // listeners are heard through the input it is on. One
+                    // object per node, so it goes with its node (a restart
+                    // of the filter replaces it) instead of being pointed at
+                    // the next one.
+                    Instantiator {
+                        id: filterLinks
+
+                        model: root.nodes.filter(n => n === NoiseFilter.output)
+
+                        PwNodeLinkTracker {
+                            required property PwNode modelData
+
+                            node: modelData
+                        }
+                    }
+
                     Repeater {
                         model: root.inputs
 
@@ -964,7 +1008,11 @@ Scope {
                             readonly property bool muted: modelData.audio?.muted ?? false
                             readonly property real gain: modelData.audio?.volume ?? 0
                             readonly property bool noSignal: NoSignal.has(modelData)
-                            readonly property var listeners: tracker.linkGroups.map(g => g.target).filter(t => t && t.type === PwNodeType.AudioInStream).map(t => t.properties["application.name"] || t.description || t.name)
+                            readonly property bool filtered: NoiseFilter.target === modelData.name
+                            // Capture streams on the input, straight or through
+                            // the noise filter; the filter's own capture half
+                            // and level monitors are not listeners.
+                            readonly property var listeners: tracker.linkGroups.concat(filtered && filterLinks.count > 0 ? (filterLinks.objectAt(0) as PwNodeLinkTracker)?.linkGroups ?? [] : []).map(g => g.target).filter(t => t && t.type === PwNodeType.AudioInStream && !t.properties["node.link-group"] && t.properties["media.category"] !== "Monitor").map(t => t.properties["application.name"] || t.description || t.name).filter((name, i, all) => all.indexOf(name) === i)
 
                             width: parent.width - 12
                             height: inputBody.implicitHeight + 12
@@ -1033,6 +1081,8 @@ Scope {
                                             list.push(["default", Theme.cyan]);
                                         if ((own.rate ?? 0) > 0)
                                             list.push([`${root.khz(own.rate)} kHz ${root.channelName(own.channels)}`, tone]);
+                                        if (input.filtered)
+                                            list.push(["noise filter", Theme.green, "chip"]);
                                         if (input.noSignal)
                                             list.push(["no signal · replug the cable", Theme.red]);
                                         if (input.listeners.length > 0)
@@ -1057,6 +1107,10 @@ Scope {
 
                                 // Flat while flagged: there is nothing to
                                 // measure, and no capture is opened for it.
+                                // WirePlumber sends this capture through the
+                                // noise filter like any other, so on the
+                                // filter's input it reads what programs get,
+                                // the filter's delay included.
                                 Level {
                                     id: inputLevel
 
@@ -1143,10 +1197,11 @@ Scope {
                             return move.concat([["Esc", "close"]]);
                         if (row.kind === "nix")
                             return move.concat([["Enter", "show file"], ["Esc", "close"]]);
-                        if (row.kind === "input" && NoSignal.has(row.node))
-                            return move.concat([["←→", "gain"], ["M", "mute"], ["Enter", "why"], ["Esc", "close"]]);
-                        if (row.kind === "input")
-                            return move.concat([["←→", "gain"], ["M", "mute"]], Pipewire.defaultAudioSource === row.node ? [] : [["Enter", "make default"]], [["Esc", "close"]]);
+                        if (row.kind === "input") {
+                            const filter = !NoiseFilter.installed ? [] : NoiseFilter.target === row.node.name ? [["N", "noise filter off"]] : NoiseFilter.target !== null ? [["N", "noise filter here"]] : [["N", "noise filter on"]];
+                            const enter = NoSignal.has(row.node) ? [["Enter", "why"]] : Pipewire.defaultAudioSource === row.node ? [] : [["Enter", "make default"]];
+                            return move.concat([["←→", "gain"], ["M", "mute"]], filter, enter, [["Esc", "close"]]);
+                        }
                         if (root.expanded === row.key)
                             return move.concat([["Enter", "close details"], ["←→", "volume"], ["M", "mute"], ["Esc", "back"]]);
                         return move.concat([["←→", "volume"], ["M", "mute"], ["Enter", "details"], ["Esc", "close"]]);

@@ -77,6 +77,13 @@ bind("Audio and media", "XF86AudioPlay", "Play, next, previous", hl.dsp.exec_cmd
 bind("Audio and media", "XF86AudioPause", "Play, next, previous", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 bind("Audio and media", "XF86AudioNext", "Play, next, previous", hl.dsp.exec_cmd("playerctl next"), { locked = true })
 bind("Audio and media", "XF86AudioPrev", "Play, next, previous", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
+-- maicord's own mute and deafen, through its tray menu, so they reach it
+-- unfocused or hidden to the tray. Unlike the media keys, not while
+-- locked.
+if host.maicord then
+    bind("Audio and media", "SUPER + CTRL + M", "maicord mute / deafen", hl.dsp.exec_cmd("desk-maicord mute"))
+    bind("Audio and media", "SUPER + CTRL + D", "maicord mute / deafen", hl.dsp.exec_cmd("desk-maicord deafen"))
+end
 
 local slurped = "g=$(slurp) && "
 local notifySaved = "busctl --user --quiet call org.freedesktop.Notifications /org/freedesktop/Notifications"

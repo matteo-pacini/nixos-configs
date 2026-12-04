@@ -219,5 +219,29 @@
             platforms = old.meta.platforms ++ super.lib.platforms.darwin;
           };
       });
+
+    # deepfilternet's LADSPA plugin (the desk's noise filter,
+    # modules/nixos/desk-audio/noise-filter.nix). 001 makes the plugin take
+    # back the latency it adds after an underrun, 002 ends the worker thread
+    # of a dropped instance; see their headers.
+    #
+    # panic = "abort": the ladspa crate catches every panic at the plugin's
+    # entry points, so a failed instantiate (a sample rate other than 48 kHz)
+    # or the "Processing too slow" panic, which repeats on every run() once
+    # the plugin has fallen a second behind, leaves the host process alive and
+    # outputting nothing, and a panic on the plugin's worker thread leaves
+    # run() waiting forever. Aborting ends the process instead, which the
+    # filter's unit restarts or, past its start limit, gives up on.
+    # WAIT-FOR manual: none (checked 2026-12-04)
+    deepfilternet = super.deepfilternet.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [
+        ../patches/deepfilternet/001-latency-decrease.patch
+        # WAIT-FOR merged: https://github.com/Rikorose/DeepFilterNet/pull/714
+        ../patches/deepfilternet/002-worker-exit-on-drop.patch
+      ];
+      env = (old.env or { }) // {
+        CARGO_PROFILE_RELEASE_PANIC = "abort";
+      };
+    });
   }
 )
