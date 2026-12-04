@@ -36,6 +36,29 @@ in
       }
       (lib.mkIf isDestination {
         services.openssh.enable = true;
+        # nix-darwin's default list (the keys macOS generates) plus ECDSA
+        # P-384; Apple's own ECDSA key is P-256. Activation generates any
+        # missing key, as root. A HostKey whose file is missing only makes
+        # Apple's sshd log "Unable to load host key"; it still starts.
+        services.openssh.hostKeys = [
+          {
+            type = "rsa";
+            path = "/etc/ssh/ssh_host_rsa_key";
+          }
+          {
+            type = "ecdsa";
+            path = "/etc/ssh/ssh_host_ecdsa_key";
+          }
+          {
+            type = "ed25519";
+            path = "/etc/ssh/ssh_host_ed25519_key";
+          }
+          {
+            type = "ecdsa";
+            bits = 384;
+            path = "/etc/ssh/ssh_host_ecdsa384_key";
+          }
+        ];
         environment.etc."ssh/authorized_principals.d/${self.user}".text = self.principal + "\n";
         # Apple's sshd allows password login by default; mesh logins are cert-only.
         services.openssh.extraConfig = ''
