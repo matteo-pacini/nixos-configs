@@ -2098,7 +2098,12 @@ gsr-ui.
   game's window; until that window exists it is `waiting`. The game's window
   is the Hyprland client whose pid is one of gamemoded's, else one descended
   from one of them, else one whose class the games window rule matches
-  (`steam_app_<id>`, `<name>.exe`); a fullscreen one first. Turned off by
+  (`steam_app_<id>`, `<name>.exe`); a fullscreen one first. When none of
+  those finds one, it is the focused window if that is fullscreen on DP-1
+  (the monitor Game mode keeps on) and not one of the desk's own (class
+  `org.quickshell`; the desk's layers are no Hyprland clients). A focused
+  window that is not fullscreen, or is fullscreen on another monitor, is
+  never taken. Turned off by
   hand during the session, it stays off until the next session
   (`offUntilNextGame`). The session's end stops a buffer the session
   started, after a save in progress finishes; one started by hand keeps
@@ -3004,12 +3009,16 @@ config on GitHub's runners, cause not known.
 - `nix build .#checks.x86_64-linux.replay-helper`: runs
   `tests/replay/test-desk-replay.py`: `desk-replay.py`'s pure functions (the
   game's window by pid, by an ancestor pid and by class, which candidate
-  first; the window target; the fullscreen hold; gsr's arguments; exit
+  first; the fallback to the focused fullscreen window on DP-1 and what it
+  never takes; the window target; the fullscreen hold; gsr's arguments; exit
   reasons), then the built `desk-replay` against fake `gpu-screen-recorder`,
   `gsr-cli`, `hyprctl`, `pw-play`, `busctl` and `qs` (`tests/replay/fakes/`),
   with the test writing `gamemode.json` and playing Hyprland's event
   socket: toggle with no game (the picker), a save while off, a session
-  that waits for the game's window then starts it once, a save (the path,
+  that waits for the game's window then starts it once, a native game
+  found as the focused fullscreen window on DP-1 (not a focused terminal, a
+  fullscreen window on DP-2 or a desk window) and a rule's window taken
+  before it, a save (the path,
   `seq`, the sound, the card held over fullscreen and sent after), the
   target following the window, off by hand until the next session, a
   session's end stopping its buffer and not a manual one, the window

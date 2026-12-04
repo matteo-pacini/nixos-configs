@@ -65,6 +65,20 @@ check("a fullscreen candidate first", dr.find_game_window(two, [], parents.get)[
 two = [client(OTHER, 701, "a.exe", focus=5), client(GAME, 702, "b.exe", focus=1)]
 check("then the most recently focused", dr.find_game_window(two, [], parents.get)[0]["address"] == hex(GAME))
 
+native = client(GAME, 800, "native-game", fullscreen=2, focus=0)
+found, how = dr.focused_fullscreen([editor | {"focusHistoryID": 1}, native], MON)
+check("fallback: the focused fullscreen window on DP-1",
+      found is not None and found["address"] == hex(GAME) and how == "focused fullscreen on DP-1", how)
+for name, cs in (
+    ("a focused window that is not fullscreen", [editor]),
+    ("a focused maximised window", [client(GAME, 800, "native-game", fullscreen=1, focus=0)]),
+    ("a focused fullscreen window on DP-2", [client(GAME, 800, "native-game", monitor=1, fullscreen=2, ws=6, focus=0)]),
+    ("a fullscreen window on DP-1 without focus", [editor, client(GAME, 800, "native-game", fullscreen=2, focus=1)]),
+    ("a desk window", [client(GAME, 900, "org.quickshell", "desk", fullscreen=2, focus=0)]),
+    ("an unmapped window", [native | {"mapped": False}]),
+):
+    check(f"no fallback onto {name}", dr.focused_fullscreen(cs, MON) == (None, None), name)
+
 t = dr.window_target(client(GAME, 1, "steam_app_1", monitor=1, fullscreen=3), MON)
 check("window target", t == {"kind": "window", "address": hex(GAME), "class": "steam_app_1",
                              "title": "Test Game", "monitor": "DP-2", "fullscreen": True}, t)
@@ -328,6 +342,42 @@ try:
     check("stopped, not waiting", state()["lastStop"]["reason"] == "window-closed" and state()["why"] is None, state())
     gamemode(False)
     wait("session 4000 ends", lambda: not state()["gamemode"])
+
+    # A native game no rule finds: the session takes the focused fullscreen
+    # window on DP-1, and nothing short of that.
+    NATIVE = 0x55d0c0ffee40
+    DESKWIN = 0x55d0c0ffee50
+    term = client(OTHER, 600, "org.example.Terminal", "Shell", focus=0)
+    native = client(NATIVE, 800, "native-game", "Native Game", monitor=1, fullscreen=2, ws=6, focus=1)
+    put("clients.json", [term, native])
+    runs = log().count("gsr -w")
+    gamemode(True, 4500, [GAME_PID])
+    wait("session 4500 waits", lambda: state()["state"] == "waiting")
+    set_clients([term, native], "activewindow>>x")
+    time.sleep(1.5)
+    check("no fallback onto a focused terminal or a fullscreen window on DP-2",
+          state()["state"] == "waiting" and log().count("gsr -w") == runs, state())
+    set_clients([term | {"focusHistoryID": 2}, native | {"focusHistoryID": 1},
+                 client(DESKWIN, 900, "org.quickshell", "desk", fullscreen=2, focus=0)], "activewindow>>x")
+    time.sleep(1.5)
+    check("no fallback onto a desk window", state()["state"] == "waiting" and log().count("gsr -w") == runs, state())
+    native = native | {"monitor": 0, "workspace": {"id": 1}, "focusHistoryID": 0}
+    set_clients([term | {"focusHistoryID": 1}, native], "fullscreen>>1")
+    wait("the focused fullscreen window on DP-1 starts gsr", lambda: state()["state"] == "on")
+    s = state()
+    check("on the native game, by gamemode", s["why"] == "gamemode" and (s["target"] or {}).get("address") == hex(NATIVE), s)
+    wait("the fallback's window without the cursor", lambda: log().count("gsr -w") == runs + 1
+         and log().split("gsr -w")[-1].split("\n")[0].endswith("-cursor no"))
+    gamemode(False)
+    wait("session 4500 ends", lambda: state()["state"] == "off" and not state()["gamemode"])
+
+    # The rules win over the fallback.
+    put("clients.json", [native, client(GAME, 4300, "steam_app_9", "Steam Game", focus=3)])
+    gamemode(True, 4600, [GAME_PID])
+    wait("session 4600 starts it", lambda: state()["state"] == "on")
+    check("a rule's window before the focused fullscreen one", (state()["target"] or {}).get("address") == hex(GAME), state())
+    gamemode(False)
+    wait("session 4600 ends", lambda: state()["state"] == "off" and not state()["gamemode"])
 
     # gsr asks the portal again while the window is still there: a new request.
     game = dict(game, fullscreen=0)

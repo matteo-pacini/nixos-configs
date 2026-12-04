@@ -50,6 +50,9 @@ Rules:
     is one of gamemode.json's pids, else one descended from one of them,
     else one whose class the games window rule matches (steam_app_<id> or
     <name>.exe); a fullscreen one first, then the most recently focused.
+    When none of those finds a window, it is the focused window if it is
+    fullscreen (mode 2) on DP-1, the monitor Game mode keeps on, and is not
+    one of the desk's own (class org.quickshell).
   - Stopped by hand during a session: offUntilNextGame until it ends.
   - The session ends: a buffer it started stops (after a save in progress
     finishes); one started by hand runs on.
@@ -97,6 +100,10 @@ SOUND_SAVED = "@soundSaved@"
 SOUND_FAILED = "@soundFailed@"
 
 GAME_CLASS = re.compile(r"steam_app_\d+|.+\.exe")
+# The one monitor Game mode leaves on (hypr/gamemode.lua turns DP-2 off).
+GAME_MONITOR = "DP-1"
+# Quickshell's default app id; the desk's layers are not Hyprland clients.
+DESK_CLASS = "org.quickshell"
 # gsr logs this when the PipeWire stream has been paused for 3 s, just
 # before it asks the portal again (src/capture/portal.c).
 PORTAL_AGAIN = "trying to start capture again"
@@ -193,6 +200,17 @@ def find_game_window(clients, pids, parent_of):
         found = [c for c in mapped if test(c)]
         if found:
             return best(found), how
+    return None, None
+
+
+def focused_fullscreen(clients, monitors):
+    """(client, how) for the focused window when it is fullscreen (mode 2)
+    on GAME_MONITOR and not the desk's own, or (None, None)."""
+    names = {m.get("id"): m.get("name") for m in monitors}
+    for c in clients:
+        if c.get("focusHistoryID") == 0 and c.get("mapped", True) and (c.get("fullscreen") or 0) & 2 \
+                and names.get(c.get("monitor")) == GAME_MONITOR and c.get("class") != DESK_CLASS:
+            return c, f"focused fullscreen on {GAME_MONITOR}"
     return None, None
 
 
@@ -592,6 +610,8 @@ class Daemon:
             if clients is None:
                 return
             client, how = find_game_window(clients, self.gm[2], parent_pid)
+            if client is None:
+                client, how = focused_fullscreen(clients, monitors)
             if client is not None:
                 log("game window by", how)
                 target = window_target(client, monitors)
