@@ -44,3 +44,15 @@ hl.layer_rule({
     match = { namespace = "^desk-calendar-full$" },
     blur  = true,
 })
+
+-- Exiled Exchange 2's overlay is a transparent XWayland window the size of
+-- the game's monitor; blurring behind it blurs the whole game while it shows.
+hl.window_rule({
+    name  = "ee2-overlay",
+    match = { class = "^exiled-exchange-2$" },
+
+    no_blur     = true,
+    no_shadow   = true,
+    no_dim      = true,
+    border_size = 0,
+})

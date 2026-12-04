@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Update one attribute of packages/default.nix with nix-update.
-# Usage: nix-update.sh ATTR. Edits the package's file in place. If it moved,
-# prints "OLD NEW COMPARE_URL" on stdout; prints nothing when it is current.
+# Usage: nix-update.sh ATTR [NIX_UPDATE_ARG...]; the extra args go to nix-update.
+# Edits the package's file in place. If it moved, prints "OLD NEW COMPARE_URL"
+# on stdout; prints nothing when it is current.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 source .github/scripts/update/lib.sh
 
 attr=$1
+shift
 
 state() {
   # shellcheck disable=SC2016 # Nix interpolation, not shell
@@ -23,7 +25,7 @@ repo_tag() {
 }
 
 read -r old_version old_hash old_url <<<"$(state)"
-tool nix-update nix-update -f packages/default.nix "$attr" >&2
+tool nix-update nix-update -f packages/default.nix "$attr" "$@" >&2
 read -r new_version new_hash new_url <<<"$(state)"
 
 [ "$old_version $old_hash" = "$new_version $new_hash" ] && exit 0
