@@ -560,7 +560,7 @@ not.
 | `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/users/matteo/gaming.nix`) |
 | `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, given to monitors by BrightFalls' `custom.desk.monitors` and matched by description (README, "Wallpaper") |
 | `user/desk/theme.json` | The palette |
-| `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the default `audio.output`/`audio.input`, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel") |
+| `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the default `audio.output`/`audio.input`, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel"); separately, `custom.desk.audio.voiceMic`, the noise-suppressed voice source for maicord (`voice-mic.nix`, BrightFalls only), which does not need `dock.enable` |
 | `../../../hosts/BrightFalls/audio/` | BrightFalls' PipeWire settings the audio panel reports (rates, quantum, resampler), its GPU audio turned off, Bluetooth codecs |
 | `../../../hosts/NightSprings-NixOS/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and `audio.dock.enable`, which sets its `audio.output`/`audio.input` |
 

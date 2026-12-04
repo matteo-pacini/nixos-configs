@@ -989,6 +989,14 @@ NightSprings-NixOS would stay on a surround sink that feeds nothing instead
 of its speakers. Super+Shift+O skips sinks that are not there, and without
 the Modi only says so.
 
+**The voice source** (`voice-mic.nix`, `custom.desk.audio.voiceMic`,
+BrightFalls only): "Voice (noise suppressed)", RNNoise in a filter-chain on
+whatever the default input is. maicord has no noise suppression of its own on
+Linux; pick this source in its Settings > Voice > Microphone. It ranks below
+every hardware input, so it becomes the default only by hand or with no
+other input, and other programs keep the raw microphone. The panel lists it
+under Inputs; the no-signal check leaves it out (it has no ALSA card).
+
 **Default devices on NightSprings-NixOS** (`hosts/NightSprings-NixOS/audio.nix`):
 WirePlumber 0.5 makes the current pick by hand the default while it exists
 (`find-selected-default-node.lua`), then the newest earlier pick that exists

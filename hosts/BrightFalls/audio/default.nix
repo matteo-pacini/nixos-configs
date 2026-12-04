@@ -14,6 +14,7 @@ _: {
     enable = true;
     surround = true;
   };
+  custom.desk.audio.voiceMic = true;
 
   # Bit-perfect playback to the Modi 2 (modules/nixos/desk-audio): let
   # PipeWire follow the source sample rate so no resampling happens for

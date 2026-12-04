@@ -8,7 +8,17 @@ let
   cfg = config.custom.desk.audio.dock;
 in
 {
-  imports = [ ./surround.nix ];
+  imports = [
+    ./surround.nix
+    ./voice-mic.nix
+  ];
+
+  options.custom.desk.audio.voiceMic = lib.mkEnableOption ''
+    a noise-suppressed copy of the default input, "Voice (noise suppressed)"
+    (voice-mic.nix): RNNoise in a PipeWire filter-chain. It ranks below
+    every hardware input, so a program records from it when picked in that
+    program's own input setting
+  '';
 
   options.custom.desk.audio.dock = {
     enable = lib.mkEnableOption "the WirePlumber rules for the desk dock's Modi 2 DAC and Blue microphone";
