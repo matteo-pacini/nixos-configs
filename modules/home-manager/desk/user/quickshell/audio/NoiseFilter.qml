@@ -5,52 +5,43 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
 
-// The noise filter in front of the default microphone: the NixOS side's
-// RNNoise smart filter (custom.desk.audio.noiseFilter), whose capture half
-// follows the default source. desk-noise-filter keeps the on/off choice in
-// ~/.local/state/desk/mic.json and sets it on the filter. A PipeWire restart
-// puts the filter back to its config's value, so the saved choice is applied
-// each time the filter's capture node appears, whether the panel is open or
-// not; nothing else runs while it is closed.
+// The noise filter, on at most one microphone: the NixOS side's
+// desk-noise-filter.service (custom.desk.audio.noiseFilter), a filter process
+// that runs only while the state file in $XDG_RUNTIME_DIR names a microphone
+// and reads that file at every start, so a PipeWire restart needs nothing
+// from here. desk-noise-filter writes the file and starts, restarts or stops
+// the unit; this runs it for N and once each time the audio panel opens, and
+// at no other time.
 Singleton {
     id: root
 
-    readonly property PwNode capture: Pipewire.nodes.values.find(n => n.name === "effect_input.rnnoise") ?? null
-    // The node programs record from while the filter is in front of the
-    // default source, and the one its level is read from.
-    readonly property PwNode output: Pipewire.nodes.values.find(n => n.name === "effect_output.rnnoise") ?? null
-    readonly property bool present: capture !== null
-    // What the filter reported after the last command: true, false, or null
-    // (not read yet, or no value).
-    property var on: null
-    property string pending: ""
+    // The filter's source, the node programs on its microphone record from.
+    readonly property PwNode output: Pipewire.nodes.values.find(n => n.name === "effect_output.noise-filter") ?? null
+    // The node.name of the microphone the running filter is on, or null when
+    // none runs. Quickshell fills a node's properties only once it is bound:
+    // the audio panel binds every source while it is open.
+    readonly property var target: output?.properties["desk.noise-filter.target"] ?? null
+    // The unit exists on this host, as the last answer from
+    // desk-noise-filter said; N is offered only then.
+    property bool installed: false
+    property var pending: null
 
-    // Switches the filter; the choice is saved even if applying it fails.
-    function toggle(): void {
-        run(on === false ? "on" : "off");
+    // N on a microphone: off if the filter is on it, otherwise onto it.
+    function toggle(name: string): void {
+        run(["toggle", name]);
     }
 
-    // Reads what the filter reports now; the audio panel asks on opening,
-    // in case something else switched it.
     function refresh(): void {
-        if (present)
-            run("status");
+        run(["status"]);
     }
 
-    function run(arg: string): void {
+    function run(args: var): void {
         if (helper.running) {
-            pending = arg;
+            pending = args;
             return;
         }
-        helper.command = ["desk-noise-filter", arg];
+        helper.command = ["desk-noise-filter"].concat(args);
         helper.running = true;
-    }
-
-    onCaptureChanged: {
-        if (capture)
-            run("apply");
-        else
-            on = null;
     }
 
     Process {
@@ -65,24 +56,24 @@ Singleton {
                     console.warn("noise filter: unreadable answer:", line);
                     return;
                 }
-                root.on = s.present ? s.on : null;
+                root.installed = s.installed === true;
             }
         }
         stderr: SplitParser {
             onRead: line => console.warn("desk-noise-filter:", line)
         }
-        onRunningChanged: if (!running && root.pending !== "") {
+        onRunningChanged: if (!running && root.pending !== null) {
             const next = root.pending;
-            root.pending = "";
+            root.pending = null;
             root.run(next);
         }
     }
 
-    // desk-noise-filter gives each PipeWire call 5 s; this stops it if it
-    // hangs past that anyway.
+    // desk-noise-filter gives pw-dump 5 s and systemctl 10 s; this stops it
+    // if it hangs past that anyway.
     Timer {
         running: helper.running
-        interval: 15000
+        interval: 20000
         onTriggered: helper.signal(15)
     }
 }

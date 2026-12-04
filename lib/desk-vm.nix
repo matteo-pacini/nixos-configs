@@ -268,8 +268,8 @@ let
           };
 
           custom.desk.enable = true;
-          # The audio panel's noise filter runs in the guest's PipeWire as on
-          # the host; the audio fixtures give it silent microphones.
+          # The audio panel's noise filter unit, as on the host; the audio
+          # fixtures put it on their microphones through desk-noise-filter.
           custom.desk.audio.noiseFilter = hostCfg.custom.desk.audio.noiseFilter;
           # The audio fixtures' microphones are test tones (vm/fakes.py).
           services.pipewire.extraConfig.pipewire."90-desk-vm-testsrc"."context.spa-libs" = {

@@ -1,0 +1,80 @@
+deepfilternet ladspa: take back the latency added after an underrun
+===================================================================
+
+run() adds one frame (10 ms at 48 kHz) of zeros to every channel's output
+queue after each underrun. After 1000 calls in a row with RTF < 0.5 it is
+meant to take one frame back, but that never shortens the delay:
+
+- The loop
+
+      for o_q_ch in o_q.iter_mut().take(self.frame_size) {
+          o_q_ch.pop_front().unwrap();
+      }
+
+  iterates over the channels (o_q is one queue per channel), so it removes
+  one sample from each channel while proc_delay drops by a whole frame.
+- It only drops from the output queue, and only when that holds a frame.
+  Right after run() has taken its block, the block it just pushed is still
+  mostly in the input queue, so with a host block of 1024 the output queue
+  holds less than a frame until four or more frames are buffered: the
+  branch is skipped every time below that.
+
+So the real latency only ever grows, by 10 ms per underrun, for the life of
+the instance.
+
+Drop a frame from every channel, from the output queue when it holds one
+and from the input queue otherwise. The two queues hold the delay between
+them, so either drop shortens it by a frame. (The output lock is held while
+the input lock is taken; nothing takes them the other way round.)
+
+Lowering the delay also stops one host block above the frame pre-filled at
+instantiate: a delay shorter than the block makes run() wait for the worker
+on most calls, and on a Xeon E5-2697 v4 at a block of 1024 a delay of two
+frames underran again within 30 s, so the delay went up and down by a frame
+every half minute, each time with an underrun and 10 ms of skipped audio.
+A "Min Processing Buffer (frames)" above that behaves as before.
+
+Seen with PipeWire's filter-chain at quantum 1024: 51 ms behind the source
+at start, 61 ms after one 0.5 s stall, still 61 ms 18 s later.
+
+--- a/ladspa/src/lib.rs
++++ b/ladspa/src/lib.rs
+@@ -461,18 +461,31 @@
+         } else if self.t_proc_change > 10 * self.sr / self.frame_size
+             && rtf < 0.5
+             && self.proc_delay
+-                >= self.frame_size * (1 + self.control_hist.min_buffer_frames as usize)
++                >= self.frame_size
++                    + sample_count.max(
++                        self.frame_size * (self.control_hist.min_buffer_frames as usize).max(1),
++                    )
+         {
+-            // Reduce delay again
++            // Reduce delay again. Right after run() the block just pushed is
++            // mostly still in the input queue, so the frame comes from there
++            // when the output queue holds less than one.
+             let dropped_samples = {
+                 let o_q = &mut self.o_rx.lock().unwrap();
+-                if o_q[0].len() < self.frame_size {
+-                    false
+-                } else {
+-                    for o_q_ch in o_q.iter_mut().take(self.frame_size) {
+-                        o_q_ch.pop_front().unwrap();
++                if o_q[0].len() >= self.frame_size {
++                    for o_q_ch in o_q.iter_mut() {
++                        o_q_ch.drain(..self.frame_size);
+                     }
+                     true
++                } else {
++                    let i_q = &mut self.i_tx.lock().unwrap();
++                    if i_q[0].len() >= self.frame_size {
++                        for i_q_ch in i_q.iter_mut() {
++                            i_q_ch.drain(..self.frame_size);
++                        }
++                        true
++                    } else {
++                        false
++                    }
+                 }
+             };
+             if dropped_samples {

@@ -14,10 +14,10 @@ in
   ];
 
   options.custom.desk.audio.noiseFilter = lib.mkEnableOption ''
-    RNNoise noise suppression in front of the default input (noise-filter.nix):
-    a WirePlumber smart filter, so programs recording from the default input
-    get it with nothing to pick. The desk switches it on and off at run time;
-    it starts on
+    DeepFilterNet noise suppression in front of one input (noise-filter.nix):
+    a WirePlumber smart filter, so programs recording from that input get it
+    with nothing to pick. The desk picks the input, or none, at run time; it
+    is off for every input after a reboot
   '';
 
   options.custom.desk.audio.dock = {

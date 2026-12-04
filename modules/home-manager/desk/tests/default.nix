@@ -495,25 +495,24 @@ pkgs.lib.fix (self: {
       touch $out
     '';
 
-  # desk-noise-filter (the audio panel's N) against a fake pw-dump and pw-cli
-  # (desk-noise-filter/pw-dump.sh, pw-cli.sh) that keep the graph in $FAKE;
-  # the cases are in run.sh.
+  # desk-noise-filter (the audio panel's N) against a fake pw-dump and
+  # systemctl (desk-noise-filter/pw-dump.sh, systemctl.sh) that keep the graph
+  # in $FAKE and play the unit on it; the cases are in run.sh.
   desk-noise-filter =
     let
       helper = pkgs.callPackage ../desk-noise-filter.nix {
-        pipewire = pkgs.symlinkJoin {
-          name = "fake-pipewire";
-          paths = [
-            (pkgs.writeShellScriptBin "pw-dump" (builtins.readFile ./desk-noise-filter/pw-dump.sh))
-            (pkgs.writeShellScriptBin "pw-cli" (builtins.readFile ./desk-noise-filter/pw-cli.sh))
-          ];
-        };
+        pipewire = pkgs.writeShellScriptBin "pw-dump" (builtins.readFile ./desk-noise-filter/pw-dump.sh);
+        systemd = pkgs.writeShellScriptBin "systemctl" (builtins.readFile ./desk-noise-filter/systemctl.sh);
       };
     in
     pkgs.runCommand "desk-noise-filter-tests" { nativeBuildInputs = [ pkgs.jq ]; } ''
       bash ${./desk-noise-filter/run.sh} ${pkgs.lib.getExe helper}
       touch $out
     '';
+
+  # The noise filter's conf generator, which its unit runs at every start
+  # (modules/nixos/desk-audio/noise-filter-conf.nix).
+  noise-filter-conf = import ../../../nixos/desk-audio/tests/noise-filter-conf.nix { inherit pkgs; };
 
   # desk-mqtt (the office panel's helper) against a Mosquitto on loopback,
   # with the test playing Zigbee2MQTT under invented device names. Takes
