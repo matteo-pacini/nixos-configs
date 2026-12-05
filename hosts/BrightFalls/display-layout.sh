@@ -5,10 +5,11 @@
 
 state="${XDG_RUNTIME_DIR:?}/display-layout/single.json"
 
-# The layout of users/matteo/hyprland/user/hypr/monitors.lua, repeated here
-# so a restore does not depend on that live file loading. hl.monitor starts
-# from the output's existing rule and changes only the fields given, so
-# every rule here states `disabled`.
+# The layout of users/matteo/desk.nix (modes and positions from
+# lib/desk-monitors.nix), which the desk renders to its monitors.lua,
+# repeated here so a restore does not depend on that live file loading.
+# hl.monitor starts from the output's existing rule and changes only the
+# fields given, so every rule here states `disabled`.
 dp1='hl.monitor({ output = "DP-1", disabled = false, mode = "2560x1440@144", position = "0x0", scale = 1 })'
 dp2='hl.monitor({ output = "DP-2", disabled = false, mode = "2560x1440@60", position = "2560x0", scale = 1 })'
 

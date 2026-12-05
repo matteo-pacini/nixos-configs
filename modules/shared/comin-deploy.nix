@@ -1,5 +1,5 @@
 # comin-deploy: the one controller of comin's deploy confirmation
-# (custom.autoDeploy.confirm), used by the herdr Deploy panel and the timer.
+# (custom.autoDeploy.confirm), used by the desk's fleet panel and the timer.
 #
 #   comin-deploy boot [generation]    deploy the held generation with boot
 #   comin-deploy switch [generation]  make the newest system live: the held

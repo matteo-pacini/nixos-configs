@@ -313,8 +313,6 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
-  # The tray menu's library (quickshell/tray/menu.js): the header's name and
-  # the entries' marks, by the installed Quickshell's button-type values.
   # The bar's workspaces per monitor (quickshell/common/workspaces.js): by
   # connector, by description, and every one on a built-in panel.
   bar-workspaces = pkgs.runCommand "bar-workspaces-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
@@ -322,6 +320,8 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # The tray menu's library (quickshell/tray/menu.js): the header's name and
+  # the entries' marks, by the installed Quickshell's button-type values.
   tray-panel = pkgs.runCommand "tray-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
     node ${./tray/test-tray.js} ${../user/quickshell/tray} \
       ${pkgs.quickshell}/lib/qt-6/qml/Quickshell/quickshell-core.qmltypes

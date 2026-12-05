@@ -934,13 +934,13 @@ From the token panel's deploy, done or not by now, no report says:
 change what the user sees need the user's look first):
 1. **Pure logic out of QML into node-tested `.js`** (1 to 3 h a library):
    - Network's wired half: the nmcli, route and duplex parsers
-     (`Network.qml:912-957`), the `speedtests.jsonl` reduction, written
-     twice (`:540-552`, `:968-986`), `age()` (`:482`), the gauge scale.
+     (`Network.qml:915-957`), the `speedtests.jsonl` reduction, written
+     twice (`:540-552`, `:969-990`), `age()` (`:482`), the gauge scale.
      Wi-Fi's decisions are already in `network/wifi.js`.
-   - Audio: `facts()` and `details()` (`Audio.qml:219-283`), whose verdict
+   - Audio: `facts()` and `details()` (`Audio.qml:226-290`), whose verdict
      rules are written twice, and the path text.
    - Cheatsheet: grouping, keycaps and column balancing
-     (`Cheatsheet.qml:58-161`).
+     (`Cheatsheet.qml:58-164`).
    - Bluetooth: `codecName()` and `rowSub()` (`BluetoothPanel.qml:378-435`)
      into `bluetooth/devices.js`. `details()` stays: it reads PipeWire.
    - The calculator (`launcher/Calc.qml`, all of it pure) and `Apps.rank`
@@ -953,21 +953,22 @@ change what the user sees need the user's look first):
      so they need splitting into parse and apply first.
 2. **Shared drop-down window, row selection, bar open mark** (3 to 4 h):
    the `PanelWindow` shell (layer, focus, click-off, key forwarding) is
-   copied in twelve files, the eleven panels and `tray/TrayMenu.qml`, with four
-   different key-forwarding signatures; Network, Audio and Bluetooth have
-   identical selection code; `Bar.qml` draws the 14×2 open mark eleven times.
+   copied in thirteen files, the twelve panels and `tray/TrayMenu.qml`, with
+   seven different ways of forwarding keys (four `key()` signatures);
+   Network, Audio and Bluetooth have identical selection code; `Bar.qml`
+   draws the 14×2 open mark twelve times.
 3. **Small ones** (minutes each): `#191a21` (text on purple) is hard-coded
-   in `Polkit.qml:303` and `BluetoothPanel.qml:1021`; `lock/LockFace.qml`
-   copies the "soft" formula (leave it until the lock can be re-tested);
-   `Apps.qml:93` keeps a `scan.again` flag for what setting `running` on a
+   in `Polkit.qml:303`, `BluetoothPanel.qml:1023` and `Power.qml:288`;
+   `lock/LockFace.qml` copies the "soft" formula (leave it until the lock
+   can be re-tested); `Apps.qml:93` keeps a `scan.again` flag for what setting `running` on a
    running `Process` already does (as `audio/Graph.qml` now relies on); the
    `\n` escape in `common/notify.js` has no failing assertion behind it.
    Live only, not in the repository: `~/.config/hypr/dms/`, unused
    DankMaterialShell output (the user's call).
 4. **Typing the lint check accepts by name** (each a rename or a type, then
    the matching line out of `tests/quickshell-lint/allowlist`):
-   `System.qml:208` declares `property var rows` on a `Grid`, over Grid's own
-   row count (rename it, say `pairs`); `lock/LockFace.qml:261` declares
+   `System.qml:232` declares `property var rows` on a `Grid`, over Grid's own
+   row count (rename it, say `pairs`); `lock/LockFace.qml:281` declares
    `property string state`, over Item's states machinery (rename it, say
    `fieldState`; test it in the lock preview); `Network.qml:1167` types the
    wired rows as `NetworkDevice` while `hasLink` and `linkSpeed` are on

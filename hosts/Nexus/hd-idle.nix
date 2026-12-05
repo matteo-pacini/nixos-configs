@@ -10,7 +10,7 @@ let
   # The disk set is enumerated at start rather than hardcoded: Nexus swaps
   # pool disks periodically, and the physical serials live nowhere in the
   # repo (data disks are addressed by LUKS mapper name, parity by fs UUID).
-  # Rotational==1 selects exactly the 11 pool HDDs and never the SSDs
+  # Rotational==1 selects exactly the pool HDDs and never the SSDs
   # (root + mdadm mirror are non-rotational).
   #
   # Command API is per-disk because the pool is mixed and all drives sit

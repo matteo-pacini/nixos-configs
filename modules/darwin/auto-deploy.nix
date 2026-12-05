@@ -19,7 +19,7 @@ in
 
   options.custom.autoDeploy = {
     enable = lib.mkEnableOption "comin pull deployments of the CI-gated `deploy` branch";
-    confirm = lib.mkEnableOption "confirmed deployments: comin fetches and builds each new commit, then waits. `comin-deploy` (and the herdr Deploy panel's host menu) releases it with switch, or sets a mode that does so on its own";
+    confirm = lib.mkEnableOption "confirmed deployments: comin fetches and builds each new commit, then waits. `comin-deploy` (also run by the desk's fleet panel) releases it with switch, or sets a mode that does so on its own";
   };
 
   config = lib.mkIf cfg.enable (
@@ -69,7 +69,7 @@ in
       }
       (lib.mkIf cfg.confirm {
         environment.systemPackages = [ cominDeploy ];
-        # admin writes the mode file, through comin-deploy or the herdr panel.
+        # admin writes the mode file, through comin-deploy (by hand or from the desk's fleet panel).
         system.activationScripts.postActivation.text = ''
           mkdir -p /var/lib/comin-deploy
           chgrp admin /var/lib/comin-deploy

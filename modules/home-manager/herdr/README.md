@@ -326,7 +326,7 @@ symlinks, and activation copies each enabled mod into
   `lib/ssh-mesh.nix` (repo root) and added to each installed `lib/`. It
   exports `SELF` (this machine's mesh principal), `HOSTS` (every mesh host
   by principal: label, device, OS). `space-tree` draws `HOSTS`. A new mesh host needs an entry in
-  `hostKinds` in `workbench.nix`, which an assertion enforces.
+  `lib/host-kinds.nix`, which an assertion in `workbench.nix` enforces.
 - **Back to the default branch** (`lib/back.js`, `mods/back-to-master`):
   `space-menu`'s item opens the dialog. Its probes and the run are each one
   `sh -c`, so a remote space costs one round trip per step. The run (save,
