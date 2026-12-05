@@ -152,12 +152,15 @@ let
     # Special case: PostgreSQL
     # Does not need to be stopped, just backed up
     ''${RSYNC_CMD} ${config.services.postgresqlBackup.location} ${backupDestination}/
-    # Temporal's dump, made inside its container (temporal-stack). Its
-    # basename is also "postgresql", so it gets its own subdirectory; with
-    # --delete it would wipe the copy above
-    ''${RSYNC_CMD} /var/lib/nixos-containers/temporal/var/backup/postgresql/ ${backupDestination}/temporal-postgresql/
 
     ${lib.concatMapStringsSep "\n" (service: "systemctl start ${service}") haServices}
+
+    # Temporal's dump, made inside its container (temporal-stack). Its
+    # basename is also "postgresql", so it gets its own subdirectory; with
+    # --delete it would wipe the copy above. After the restart and not fatal:
+    # the directory is missing whenever the container has not booted.
+    ''${RSYNC_CMD} /var/lib/nixos-containers/temporal/var/backup/postgresql/ ${backupDestination}/temporal-postgresql/ \
+      || ${notify} "Copying the Temporal database dump failed" || true
 
     ${notify} "Home Assistant services back online, starting full backup..."
   '';
