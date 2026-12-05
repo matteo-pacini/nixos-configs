@@ -26,3 +26,16 @@ nix fmt -- file.nix
   One agent on the live desktop at a time; never run Hyprland nested in the
   live session, engage the lock screen, type a password or accept a
   Bluetooth pairing.
+
+## Rules no check catches
+
+- **Heavy local builds** (a full toplevel, big Rust/Zig packages) go to the
+  remote builders: `--max-jobs 0 --builders @/etc/nix/machines`. BrightFalls'
+  root holds `/tmp` and the build directory, and such builds have filled it.
+- **`InstallerISO` never goes into CI.** It bakes the attic netrc token in at
+  build time and needs `--impure` with `ATTIC_NETRC_FILE` (see
+  `hosts/InstallerISO/default.nix`).
+- **Old secret values are public.** Every secret committed before 2026-12,
+  and every file still on ssh recipients, is classical X25519 ciphertext in
+  public git history. Re-encrypting an old value to post-quantum recipients
+  does not protect it; only a new value does.

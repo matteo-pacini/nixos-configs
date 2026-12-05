@@ -331,7 +331,10 @@ Not done, or not verifiable here:
   and multi-agent rules were not tested and were kept.
 - The most consequential deletion is the desk "State and open work" ledger
   (27 KB, what is proven on hardware versus only expected). The rule deleted
-  it; it is in git history (`49a4ef2`) if you want it back as a human doc.
+  it from AGENTS.md; on review it moved to `modules/home-manager/desk/STATE.md`
+  instead, and the root AGENTS.md got back three rules no task here could
+  exercise: remote builders for heavy builds, InstallerISO out of CI, and old
+  secret values being public.
 
 Raw data (scorecard, grades, audit, judge scores, scripts) is in
 `/tmp/claude-1000/s/063398553698/scratchpad/abl/` until the scratchpad is

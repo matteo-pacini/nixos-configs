@@ -6,6 +6,9 @@ desktop shell (Quickshell), including work that starts from the deployed
 and never touches this directory.
 What each piece is and how it works is in [README.md](README.md); this file
 is how to work on it. Repo-wide rules are in the root `AGENTS.md`.
+What is built, and what is proven on real hardware versus only expected, is
+in [STATE.md](STATE.md): read it before claiming something works, and update
+it with the work that changes it.
 
 ## How to work here
 
