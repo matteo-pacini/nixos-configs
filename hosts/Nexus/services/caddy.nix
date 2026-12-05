@@ -282,6 +282,32 @@ in
           reverse_proxy 127.0.0.1:${toString config.services.immich.port}
         '';
       };
+
+      "temporal.matteopacini.me" = {
+        logFormat = ''
+          output file /var/log/caddy/access.log
+          format json
+        '';
+        extraConfig = ''
+          ${securityHeaders}
+
+          # Default curves, not ML-KEM-only: browsers on Apple devices below OS
+          # 26 have no X25519MLKEM768. Unblocked by every Apple device on 26.
+          # WAIT-FOR manual: none (checked 2026-12-05)
+
+          # The UI has no login and can cancel, signal and terminate
+          # workflows: this source-IP gate is its only access control.
+          ${privateOnly}
+
+          # The UI sends only small JSON requests
+          request_body {
+            max_size 10MB
+          }
+
+          # Temporal's web UI in the temporal container (temporal-stack)
+          reverse_proxy ${config.containers.temporal.localAddress}:8233
+        '';
+      };
     };
   };
 }
