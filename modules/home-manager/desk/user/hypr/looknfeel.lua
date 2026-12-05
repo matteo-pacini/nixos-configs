@@ -66,8 +66,15 @@ hl.config({
         -- does HDR.
         -- WAIT-FOR closed: https://github.com/hyprwm/Hyprland/discussions/16756
         cm_auto_hdr    = 0,
-        -- Scan out directly only for windows with the game content type.
-        direct_scanout = 2,
+        -- Never scan out directly. A failed scanout frame sets the output
+        -- format again, so the next commit is a modeset; while tearing it
+        -- goes out as an async flip, the kernel rejects it every frame, and
+        -- the monitor freezes until the game leaves fullscreen. Dead by
+        -- Daylight and The Wolf Among Us Remastered both froze this way on
+        -- DP-1. Composited games cost one copy per frame. Back to 2 (only
+        -- the game content type) once the fix is released.
+        -- WAIT-FOR closed: https://github.com/hyprwm/aquamarine/issues/489
+        direct_scanout = 0,
     },
 
     misc = {

@@ -17,31 +17,13 @@ if host.gaming then
 
         fullscreen = true,
         monitor    = "DP-1",
-        -- immediate allows tearing; the game content type turns on direct
-        -- scanout (looknfeel.lua).
+        -- immediate allows tearing. The game content type would turn on
+        -- direct scanout, which looknfeel.lua has off for now.
         immediate  = true,
         content    = "game",
         -- The pointer otherwise escapes to DP-2 in fullscreen.
         -- WAIT-FOR closed: https://github.com/hyprwm/Hyprland/discussions/16249
         confine_pointer = true,
-    })
-
-    -- Games never scanned out directly. A failed scanout frame sets the
-    -- output format again, so the next commit is a modeset; while tearing it
-    -- goes out as an async flip, the kernel rejects it every frame, and the
-    -- monitor freezes until the game leaves fullscreen. Content type none
-    -- keeps these games composited; the rule above still gives them
-    -- fullscreen, the monitor, tearing and the confined pointer.
-    -- WAIT-FOR closed: https://github.com/hyprwm/aquamarine/issues/489
-    -- RE2 patterns, each matched against the whole class.
-    local noScanout = {
-        [[steam_app_381210]], -- Dead by Daylight
-    }
-    hl.window_rule({
-        name  = "games-no-scanout",
-        match = { class = table.concat(noScanout, "|") },
-
-        content = "none",
     })
 end
 
