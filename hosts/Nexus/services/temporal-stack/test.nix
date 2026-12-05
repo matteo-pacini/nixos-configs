@@ -203,7 +203,7 @@ pkgs.testers.runNixOSTest {
                 lan.fail(tcp(T, port))
             host.fail(tcp(T, 7233))
 
-        with subtest("host table: the agent reaches temporal only on 7233"):
+        with subtest("the agent reaches temporal only on 7233"):
             host.succeed(ac(tcp(T, 7233)))
             for port in (8233, 6933):
                 blocked(ac(tcp(T, port)))

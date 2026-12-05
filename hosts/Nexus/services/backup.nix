@@ -158,7 +158,7 @@ let
     # Temporal's dump, made inside its container (temporal-stack). Its
     # basename is also "postgresql", so it gets its own subdirectory; with
     # --delete it would wipe the copy above. After the restart and not fatal:
-    # the directory is missing whenever the container has not booted.
+    # the directory is missing until the container has first booted.
     ''${RSYNC_CMD} /var/lib/nixos-containers/temporal/var/backup/postgresql/ ${backupDestination}/temporal-postgresql/ \
       || ${notify} "Copying the Temporal database dump failed" || true
 
