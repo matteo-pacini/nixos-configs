@@ -1,6 +1,6 @@
 // The recording panel's library (quickshell/recording/recording.js) against
 // hand-written replay.json and gamemode.json files in fixtures/ (invented
-// windows, clips and times), and its chords against the recorder binds in
+// windows and times), and its chords against the recorder binds in
 // hypr/bindings.lua.
 // Run: node test-recording-panel.js <directory holding recording.js> <bindings.lua>
 process.env.TZ = "UTC";
@@ -33,7 +33,11 @@ const WINDOWS = [
     { address: "0x55d0c0ffee20", class: "firefox", title: "Patch notes — Mozilla Firefox", monitor: "DP-2", fullscreen: false, mapped: true, hidden: false, width: 1800, height: 1300, pid: 3500, focus: 1 },
     { address: "", class: "half-known", title: "no address yet", monitor: "DP-2", fullscreen: false, mapped: true, hidden: false, width: 500, height: 400, pid: 3600, focus: 2 }
 ];
-const input = (r, extra) => Object.assign({ replay: r, gamemode: { active: false, since: null }, monitors: MONITORS, windows: WINDOWS, locked: null, now: NOW }, extra || {});
+// host.json's folder, not the fixtures' replay.json one, so a test passes
+// only when the folder comes from host.json.
+const DIR = "/srv/clips";
+const OPEN = { kind: "open", ui: R.initialUi(), command: ["uwsm", "app", "--", "xdg-open", DIR] };
+const input = (r, extra) => Object.assign({ replay: r, gamemode: { active: false, since: null }, monitors: MONITORS, windows: WINDOWS, locked: null, directory: DIR, now: NOW }, extra || {});
 const view = (r, ui, extra) => R.view(input(r, extra), ui || R.initialUi());
 const strips = v => v.strips.map(s => [s.tone, s.parts.map(p => p.text).join("")]);
 const head = v => `${v.header.word} · ${v.header.meta}`;
@@ -51,10 +55,12 @@ t("service down: a missing or broken file is the daemon not running", () => {
     assert.equal(v.well, null);
     assert.deepEqual(v.nix, []);
     assert.deepEqual(v.groups.map(g => [g.title, g.note]), [["CAPTURE", ""]]);
-    assert.equal(hints(v), "↑↓ select | Esc close");
+    assert.equal(hints(v), "↑↓ select | O clips in Files | Esc close");
     assert.deepEqual(R.bar(null, false), { look: "down", colour: "dim" });
     for (const k of ["B", "S", "Enter"])
         assert.deepEqual(R.decide(v, R.initialUi(), k, false), { kind: "say", ui: R.initialUi(), text: "The recorder is not running (desk-replay.service)." });
+    // The folder is host.json's: it opens with the recorder down too.
+    assert.deepEqual(R.decide(v, R.initialUi(), "O", false), OPEN);
 });
 
 t("off outside gamemode: why, the last target, B goes to the picker", () => {
@@ -66,7 +72,7 @@ t("off outside gamemode: why, the last target, B goes to the picker", () => {
         ["Turn the replay buffer on", "Super+Ctrl+R", false],
         ["Save the last 120 s", "Super+Alt+S", true]
     ]);
-    assert.deepEqual(v.nix, [{ label: "Replay length 120 s", file: "" }, { label: "Clips in /games/Recordings", file: "" }]);
+    assert.deepEqual(v.nix, [{ label: "Replay length 120 s", file: "" }, { label: "Clips in /srv/clips", file: "" }]);
     assert.deepEqual(R.bar(replay("off"), false), { look: "off", colour: "dim" });
     assert.deepEqual(R.bar(replay("off"), true), { look: "off", colour: "purple" });
     const d = R.decide(v, R.initialUi(), "B", false);
@@ -74,7 +80,7 @@ t("off outside gamemode: why, the last target, B goes to the picker", () => {
     assert.deepEqual(d.ui, { selected: "monitor:DP-1", picking: true });
     const p = view(replay("off"), d.ui);
     assert.deepEqual(strips(p), [["purple", "Choose what to record: Enter starts the replay buffer on it."]]);
-    assert.equal(hints(p), "↑↓ select | Enter record this | B buffer on | Esc close");
+    assert.equal(hints(p), "↑↓ select | Enter record this | B buffer on | O clips in Files | Esc close");
 });
 
 t("the last target and why it stopped", () => {
@@ -130,8 +136,8 @@ t("armed by gamemode on the game's window: state line, well, portal warning", ()
     assert.equal(view(r, null, { now: NOW + 600 }).well.left, "buffer 120 of 120 s");
     assert.equal(view(r, null, { now: NOW + 600 }).well.fill, 1);
     assert.deepEqual(R.bar(r, false), { look: "on", colour: "green" });
-    assert.deepEqual(v.groups.map(g => [g.title, g.note]), [["CAPTURE", "chosen by gamemode"], ["CLIPS", "2 newest"]]);
-    assert.equal(hints(v), "↑↓ select | Enter record this instead | B buffer off | S save | Esc close");
+    assert.deepEqual(v.groups.map(g => [g.title, g.note]), [["CAPTURE", "chosen by gamemode"]]);
+    assert.equal(hints(v), "↑↓ select | Enter record this instead | B buffer off | S save | O clips in Files | Esc close");
     assert.deepEqual(R.decide(v, R.initialUi(), "S", false).command, ["desk-replay", "save"]);
 });
 
@@ -149,7 +155,7 @@ t("saving: cyan, kept while the panel is open", () => {
     assert.deepEqual(strips(v)[0], ["cyan", "Saving the replay…"]);
     assert.deepEqual(R.bar(r, true), { look: "saving", colour: "cyan" });
     assert.equal(R.decide(v, R.initialUi(), "S", false).text, "Already saving.");
-    assert.equal(hints(v), "↑↓ select | Enter record this instead | B buffer off | Esc close");
+    assert.equal(hints(v), "↑↓ select | Enter record this instead | B buffer off | O clips in Files | Esc close");
 });
 
 t("started by hand on a monitor", () => {
@@ -229,18 +235,20 @@ t("picker while recording: the current target is marked; another restarts gsr th
     assert.deepEqual(rowById(down, "monitor:DP-1").keys, []);
 });
 
-t("clip rows: size, age, Enter opens through uwsm and xdg-open", () => {
-    const v = view(replay("off"), { selected: "clip:/games/Recordings/Replay_2026-12-04_21-40-12.mkv", picking: false });
-    const clips = v.groups[1].rows;
-    assert.deepEqual(clips.map(c => [c.name, c.line]), [
-        ["Replay_2026-12-04_21-40-12.mkv", "612 MB · 1 min ago"],
-        ["Replay_2026-12-03_22-07-31.mkv", "1.3 GB · 22 h ago"]
-    ]);
-    assert.deepEqual(clips[0].keys, [{ key: "Enter", label: "open" }]);
-    assert.deepEqual(R.decide(v, v, "Enter", false).command, ["uwsm", "app", "--", "xdg-open", "/games/Recordings/Replay_2026-12-04_21-40-12.mkv"]);
-    assert.equal(R.size(400000), "1 MB");
-    assert.equal(R.ago(30), "just now");
-    assert.equal(R.ago(3 * 86400), "3 d ago");
+t("O opens host.json's clips folder in Files, in every state, once per press", () => {
+    for (const r of [null, replay("off"), replay("waiting"), replay("armed"), replay("saving")]) {
+        const v = view(r);
+        assert.deepEqual(v.groups.map(g => g.title), ["CAPTURE"]);
+        assert.equal(v.rows.every(row => row.kind !== "clip"), true);
+        assert.match(hints(v), /\| O clips in Files \| Esc close$/);
+        assert.deepEqual(R.decide(v, R.initialUi(), "O", false), OPEN);
+        assert.equal(R.decide(v, R.initialUi(), "O", true).kind, "none");
+    }
+    // Without a folder in host.json (a file from before it had one): no hint,
+    // and O does nothing.
+    const bare = view(replay("off"), null, { directory: "" });
+    assert.equal(hints(bare), "↑↓ select | Enter record this | B buffer on | Esc close");
+    assert.equal(R.decide(bare, R.initialUi(), "O", false).kind, "none");
 });
 
 t("navigation: moves repeat, other keys act once", () => {
@@ -249,7 +257,7 @@ t("navigation: moves repeat, other keys act once", () => {
     assert.equal(R.decide(v, ui, "Down", false).ui.selected, "monitor:DP-2");
     assert.equal(R.decide(v, ui, "J", true).ui.selected, "monitor:DP-2");
     assert.equal(R.decide(v, ui, "Up", false).ui.selected, "monitor:DP-1");
-    assert.equal(R.decide(v, ui, "End", false).ui.selected, "clip:/games/Recordings/Replay_2026-12-03_22-07-31.mkv");
+    assert.equal(R.decide(v, ui, "End", false).ui.selected, "window:0x55d0c0ffee20");
     assert.equal(R.decide(v, { selected: "window:0x55d0c0ffee10", picking: false }, "Home", false).ui.selected, "monitor:DP-1");
     assert.equal(R.decide(v, ui, "B", true).kind, "none");
     assert.equal(R.decide(v, ui, "Enter", true).kind, "none");

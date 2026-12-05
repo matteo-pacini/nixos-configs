@@ -179,6 +179,7 @@
           import ./modules/home-manager/desk/tests {
             pkgs = inputs.nixpkgs.legacyPackages.${system};
             homes.BrightFalls = self.nixosConfigurations.BrightFalls.config.home-manager.users.matteo;
+            systems.BrightFalls = self.nixosConfigurations.BrightFalls;
             homes."NightSprings-NixOS" =
               self.nixosConfigurations."NightSprings-NixOS".config.home-manager.users.matteo;
             deskVMs = deskVM.vms;

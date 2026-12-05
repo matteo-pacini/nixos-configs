@@ -39,6 +39,7 @@ in
       weather = true;
     };
     secrets.officeMqtt = "brightfalls/office-mqtt";
+    recording.directory = "/games/Recordings";
 
     # The UM890 Pro (Ryzen APU) with the RX 6800 XT in the DEG1 dock.
     system = {

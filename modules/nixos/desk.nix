@@ -345,6 +345,31 @@ in
       }
       (
         let
+          home = config.home-manager.users.${cfg.user};
+          inherit (home.custom.desk.recording) directory;
+        in
+        # The replays' folder (custom.desk.recording.directory, Home Manager
+        # side) when it is outside the home directory, where the user's own
+        # tmpfiles cannot create it (Home Manager's rule takes the rest, the
+        # same test). ":" applies the owner and mode only to a
+        # folder tmpfiles creates. systemd-tmpfiles-setup runs after
+        # local-fs.target, so a folder on a mount ordered before that target
+        # is made on the mount; a nofail mount is not ordered before it, and
+        # the folder may then be made on the file system beneath.
+        lib.mkIf
+          (
+            (options ? home-manager)
+            && home.custom.desk.panels.recording
+            && !(directory == home.home.homeDirectory || lib.hasPrefix "${home.home.homeDirectory}/" directory)
+          )
+          {
+            systemd.tmpfiles.rules = [
+              "d ${directory} :0755 :${cfg.user} :${config.users.users.${cfg.user}.group} -"
+            ];
+          }
+      )
+      (
+        let
           hub = config.home-manager.users.${cfg.user}.custom.desk.kvm.hub;
         in
         lib.mkIf (hub != null) {

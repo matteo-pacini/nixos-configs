@@ -150,6 +150,7 @@ let
           secrets
           ;
         fleet.repo = data.fleet.repo;
+        recording.directory = data.recording.directory;
         internalOutput =
           if data.internalOutput == null then null else renames.${data.internalOutput} or null;
         drmDevices = null;

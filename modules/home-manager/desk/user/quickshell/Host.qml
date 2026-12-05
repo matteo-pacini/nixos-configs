@@ -40,6 +40,9 @@ Singleton {
     readonly property var power: file.power ?? null
     // Unplugging the AC with the lid closed locks (custom.desk.lidLock).
     readonly property bool lidLock: file.lidLock === true
+    // The folder saved replays go to (custom.desk.recording.directory), ""
+    // on a host without the recording panel.
+    readonly property string recordingDirectory: file.recording?.directory ?? ""
 
     // shell.qml's components that belong to an optional panel.
     readonly property var componentPanels: ({

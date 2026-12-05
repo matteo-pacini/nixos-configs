@@ -7,6 +7,9 @@
     "system": true,
     "weather": true
   },
+  "recording": {
+    "directory": "/games/Recordings"
+  },
   "system": {
     "ac": null,
     "bar": [
