@@ -54,6 +54,29 @@ jobs:
         run: |
           nix eval ".#${{ matrix.system_attr }}.${{ matrix.host }}.config.system.build.toplevel.drvPath" --raw
 
+  # tests/repo (secrets wiring, upstream-wait tags, nixfmt, AGENTS.md paths,
+  # package updaters) and the PR's commit messages and body.
+  repo-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install Nix
+        uses: nixbuild/nix-quick-install-action@v36
+
+      - name: Run repo lints
+        run: nix build -L .#checks.x86_64-linux.repo-lint
+
+      - name: Check commit messages and PR body
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: .github/scripts/lint/commits.sh "$BASE_SHA" "$HEAD_SHA"
+
   # modules/home-manager/herdr/tests: needs only cache.nixos.org, so no tailnet.
   herdr-tests:
     runs-on: ubuntu-24.04
@@ -280,6 +303,11 @@ jobs:
             nix build "$base#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --out-link ./old-result --fallback
           fi
 
+      # On macOS, `cannot unlink "/nix/var/nix/builds/…": Directory not empty`
+      # is Nix failing to clean up after a large Node/pnpm build, not the
+      # package failing. It happens when the package has no aarch64-darwin
+      # build on cache.nixos.org (nixos-unstable advances on the Linux jobset):
+      # check https://cache.nixos.org/<hash>.narinfo for the out path first.
       - name: Build new configuration
         run: |
           nix build ".#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --out-link ./result --fallback

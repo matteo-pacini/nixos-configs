@@ -58,10 +58,9 @@ versions, no "before" comparisons. Those stay on the draft canvas.
 
 Rules the mods follow, and new ones should too:
 
-- **Theme tokens, never hexes.** Use `t.chrome`, `t.popover`, `t.dim`,
-  `t.ansi5` and so on, so every theme works. The only fixed hexes are the
-  space-avatar palette (`MARK` in `space-tree`) and the avatar letter
-  `#ffffff`.
+- **Theme tokens, never hexes** (`t.chrome`, `t.popover`, `t.dim`,
+  `t.ansi5`…), so every theme works; `tests/js/theme.test.mjs` allows only
+  `MARK` in `space-tree` and the avatar letter `#ffffff`.
 - **Fixed meanings:**
   - `ansi2` is ahead, connected or OK;
   - `ansi3` is behind or a caution;
@@ -172,8 +171,6 @@ Gotchas from doing this:
   (`$XDG_RUNTIME_DIR`) and the app's (`$HERDR_APP_HOME/herdr-app.sock`) go
   over the limit in a long scratch path. That's why the sandbox lives under
   `/run/user/$UID`.
-- **Bare `nix fmt` hangs.** With no arguments it runs `nixfmt`, which waits on
-  stdin. Always name files: `nix fmt -- <files>`.
 - **Claude hooks live in one definition.** `custom.claude-code.extraSettings`
   is `types.attrs`, which merges shallowly: a second `hooks` set would replace
   the first. Every Claude hook is in `core.nix` (README).
@@ -199,16 +196,8 @@ Mods reach the app through Home Manager, never by hand-installing them.
    (`nix build .#nixosConfigurations.<Host>.config.system.build.toplevel`) and
    eval the others, as the root `AGENTS.md` describes. Darwin hosts install
    the mods too.
-2. **Switch.** On NixOS, `sudo nixos-rebuild switch --flake .#<Host>`; on
-   macOS, `nix run nix-darwin -- switch --flake .#<Host>`. The activation
-   scripts in `workbench.nix` then:
-   - `herdrWorkbenchMods` replaces each enabled mod's folder in
-     `~/.config/herdr-app/mods` with a copy, discarding hand edits. A mod that
-     was turned off is left in place.
-   - `herdrWorkbenchLayoutFile` writes `layouts/workbench.json`. A copy that
-     was edited by hand is saved first to `~/.local/state/herdr-app/`.
-   - `herdrWorkbenchLayout` switches to the workbench layout once per machine.
-   - `herdrCodexHooks` merges and trusts the Codex hooks.
+2. **The user switches** (deploys are the user's). The activation scripts in
+   `workbench.nix` replace each enabled mod's folder, discarding hand edits.
 3. **Check.** `herdr-app status` must show `"errors": []`. Then look at a
    `herdr-app shot`. The running window reloads changed mods, so no restart is
    needed.
