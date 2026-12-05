@@ -11,12 +11,13 @@
 # nix DB read-only and its nix-daemon socket, and container root talks to that
 # daemon as host root, a trusted user that can add paths to the host store.
 # Both containers get the socket covered by an inaccessible node
-# (--inaccessible, applied after the module's binds), so nobody in them
-# reaches the daemon; the store stays readable. That alone closes the store.
-# privateUsers = "pick" is on top: container uids map to an unprivileged host
-# range, so a process that escapes a container is not host root. It binds
-# /nix with idmapped mounts, which the store's filesystem must support (XFS
-# does; an overlay does not). The VM test in test.nix checks both.
+# (--inaccessible, applied after the module's binds); the store stays
+# readable. That needs privateUsers = "pick" beside it: without a user
+# namespace, container root keeps CAP_SYS_ADMIN, unmounts the node and is
+# back to trusted. With one, the node is locked in place, and container uids
+# map to an unprivileged host range, so an escape is not host root either.
+# privateUsers binds /nix with idmapped mounts, which the store's filesystem
+# must support. The VM test in test.nix checks both pieces.
 #
 # State lives in /var/lib/nixos-containers/<name>, which no module deletes when
 # a container is removed. Temporal's database is dumped nightly inside its
@@ -41,6 +42,9 @@ let
 
   isolation = {
     privateUsers = "pick";
+    # container@ waits for the whole boot, and temporal's first one runs
+    # initdb and the schema setup; the default is 1min.
+    timeoutStartSec = "5min";
     extraFlags = [ "--inaccessible=/nix/var/nix/daemon-socket" ];
   };
 
@@ -178,13 +182,13 @@ in
         };
         script = ''
           schemas=${pkgs.temporal}/share/schema/postgresql/v12
+          t() {
+            temporal-sql-tool --plugin postgres12_pgx --ep localhost -p 5432 \
+              -u temporal --db "$db" --ca host=/run/postgresql "$@"
+          }
           for pair in temporal:temporal temporal_visibility:visibility; do
             db=''${pair%%:*}
             dir=''${pair##*:}
-            t() {
-              temporal-sql-tool --plugin postgres12_pgx --ep localhost -p 5432 \
-                -u temporal --db "$db" --ca host=/run/postgresql "$@"
-            }
             t setup-schema -v 0.0
             t update-schema -d "$schemas/$dir/versioned"
           done
@@ -313,7 +317,8 @@ in
     privateNetwork = true;
     inherit (agent) hostAddress localAddress;
     # A rotated token reaches the worker at the next restart of
-    # container@agent; a host switch does not restart it.
+    # container@agent. A switch restarts it only when the container's
+    # configuration changes; a new token alone does not.
     extraFlags = isolation.extraFlags ++ [
       "--load-credential=claude-oauth:${config.age.secrets."nexus/claude-oauth".path}"
     ];
@@ -325,7 +330,8 @@ in
       # allowUnfree.
       nixpkgs.pkgs = pkgs;
 
-      # A system uid: 1000 is matteo's on the host.
+      # A system uid, never 1000: without privateUsers, container uids are
+      # host uids, and 1000 is matteo's.
       users.users.agent-worker = {
         isSystemUser = true;
         group = "agent-worker";
