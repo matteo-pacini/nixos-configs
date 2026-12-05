@@ -59,7 +59,6 @@
   };
 
   hardware.cpu.amd.updateMicrocode = true;
-  hardware.firmware = [ pkgs.linux-firmware ];
   hardware.enableRedistributableFirmware = true;
 
   # Limit max CPU frequency to 4.5GHz for thermal/power reasons
