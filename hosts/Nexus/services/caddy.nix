@@ -24,6 +24,20 @@ let
     @ci remote_ip ${ciPool}
     respond @ci 403
   '';
+
+  # Gate for vhosts the LAN must not reach: privateOnly without the LAN
+  # subnets. Clients that connect to Nexus' tailnet address arrive on
+  # tailscale0 with their own 100.x address as the source. 100.64.0.0/10 also
+  # covers the devices of users Nexus is shared with, so who gets in is up to
+  # the tailnet policy. IPv4 only: tag:ci's IPv6 addresses are not pooled and can
+  # be anywhere in fd7a:115c:a1e0::/48, so admitting that range would let CI
+  # in. A client that reaches Nexus over IPv6 gets 403.
+  tailnetOnly = ''
+    @external not remote_ip 100.64.0.0/10 127.0.0.1/8
+    respond @external 403
+    @ci remote_ip ${ciPool}
+    respond @ci 403
+  '';
 in
 {
   services.caddy = {
@@ -297,7 +311,7 @@ in
 
           # The UI has no login and can cancel, signal and terminate
           # workflows: this source-IP gate is its only access control.
-          ${privateOnly}
+          ${tailnetOnly}
 
           # The UI sends only small JSON requests
           request_body {
