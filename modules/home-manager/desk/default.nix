@@ -214,6 +214,7 @@ let
   // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; }
   // lib.optionalAttrs (cfg.backlight != null) { inherit (cfg) backlight; }
   // lib.optionalAttrs (cfg.lidLock != null) { lidLock = true; }
+  // lib.optionalAttrs cfg.panels.recording { recording = { inherit (cfg.recording) directory; }; }
   // lib.optionalAttrs cfg.power.enable {
     power = {
       inherit (cfg.power) low critical efficientRefresh;
@@ -510,9 +511,10 @@ in
         description = "How many seconds the replay buffer holds (gpu-screen-recorder's `-r`), with `panels.recording`.";
       };
       directory = lib.mkOption {
-        type = lib.types.str;
-        default = "/games/Recordings";
-        description = "Where saved replays go (gpu-screen-recorder's `-o`; it creates the directory), with `panels.recording`.";
+        type = lib.types.strMatching "/[^[:space:]%\\\\\"']+";
+        default = "${config.home.homeDirectory}/Videos/Recordings";
+        defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/Videos/Recordings"'';
+        description = "Where saved replays go (gpu-screen-recorder's `-o`), and the folder the recording panel's O opens, with `panels.recording`: an absolute path with no spaces, `%`, `\\`, `\"` or `'`, as it is written into a tmpfiles.d line. Created when missing, owned by the desk user with mode 0755, by Home Manager's user tmpfiles under the home directory and by the system's (`modules/nixos/desk.nix`) elsewhere; an existing folder keeps its owner and mode.";
       };
     };
 
@@ -957,6 +959,16 @@ in
       };
       Install.WantedBy = [ "graphical-session.target" ];
     };
+    # The replays' folder when it is the home directory or under it; elsewhere
+    # the system creates it (modules/nixos/desk.nix, the same test negated).
+    # ":" applies the mode only to a folder tmpfiles creates.
+    systemd.user.tmpfiles.rules = lib.mkIf (
+      cfg.panels.recording
+      && (
+        cfg.recording.directory == config.home.homeDirectory
+        || lib.hasPrefix "${config.home.homeDirectory}/" cfg.recording.directory
+      )
+    ) [ "d ${cfg.recording.directory} :0755 - - -" ];
     # A drop-in, not systemd.user.services: that would write a whole unit over
     # the portal package's own. %E is the user's own config home, which
     # desk-share-picker gives back to xdph's dialog.

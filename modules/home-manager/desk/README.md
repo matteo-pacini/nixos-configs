@@ -142,7 +142,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `lidSwitch` | The lid's switch, by its name in `hyprctl devices` (`switches`): while the lid is closed the built-in panel stays off, with or without another monitor on ([Built-in panel](#built-in-panel)). Needs `internalOutput`. null: the lid is not read | null | `Apple SMC power/lid events` |
 | `lidLock` | The AC supply's sysfs `online` file: on battery (the file does not read `1`, missing or unreadable included), closing the lid starts the [lock screen](#lock-screen), and so does unplugging the AC with the lid closed ([Built-in panel](#built-in-panel), "Lock on the lid"). Needs `lidSwitch` and `power.enable`. null: the lid never locks | null | `/sys/class/power_supply/macsmc-ac/online` |
 | `panels.{audio,calendar,office,recording,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O; recording: `desk-replay` and its service, the portal's share picker and its drop-in, `recording/locked.json`, Super+Ctrl+R and Super+Alt+S, and it needs the system's `programs.gpu-screen-recorder.enable`). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
-| `recording.{replaySeconds,directory}` | The [replay buffer](#recording)'s length in seconds (default 120) and the folder saved replays go to (default `/games/Recordings`); used only with `panels.recording` | the defaults | unused |
+| `recording.{replaySeconds,directory}` | The [replay buffer](#recording)'s length in seconds (default 120) and the folder saved replays go to, which the [Recording panel](#recording-panel)'s O opens (default `~/Videos/Recordings`; an absolute path with no spaces or `%`), created when missing by tmpfiles (Home Manager's user rule in or under the home directory, `modules/nixos/desk.nix`'s system rule elsewhere); used only with `panels.recording` | 120; `/games/Recordings` | unused |
 | `power.{enable,low,critical,efficientRefresh,sysfsCapacity,presets}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)); `presets` the power-profiles profiles the panel offers as presets (default all three). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on, `power-saver` and `balanced` |
 | `gaming` | Steam (Super+Shift+S), the games window rule, and [Game mode](#game-mode) while Feral GameMode has a session (the `desk-gamemode` user service) | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
@@ -193,7 +193,8 @@ the dock's Modi and Blue (`modules/nixos/desk-audio/`).
   `backlight` (only when set), `weatherConfig` (the weather secret's path, null while
   the panel is off), `power` (`{ low, critical, efficientRefresh }`, and
   `sysfsCapacity: true` with `power.sysfsCapacity`, `presets` only when
-  `power.presets` is not all three; only with `power.enable`). Missing or unparsable: every optional panel off, no
+  `power.presets` is not all three; only with `power.enable`),
+  `recording` (`{ directory }`, only with `panels.recording`). Missing or unparsable: every optional panel off, no
   workspace bound. A switch that changes it
   reloads the shell, as one that changes `quickshell/` does. `shell.qml`
   wraps each optional panel's components in a `LazyLoader` with
@@ -207,7 +208,9 @@ the dock's Modi and Blue (`modules/nixos/desk-audio/`).
   shows every workspace in the map. Each bar also shows any other workspace
   that exists on its monitor.
 - The `host-files` check compares BrightFalls' generated `host.lua`,
-  `host.json` and hyprpaper config with frozen copies in
+  `host.json`, hyprpaper config and the tmpfiles line that creates its
+  replays folder (and the line with that folder moved under home) with
+  frozen copies in
   `tests/host-files/brightfalls/`, and NightSprings-NixOS' `host.lua` and
   `host.json` with `tests/host-files/nightsprings-nixos/`.
 
@@ -1804,7 +1807,7 @@ as long as the shell does on that host; the panel sends it only `profile
 placement, and the replay recorder's state from
 `$XDG_RUNTIME_DIR/desk/replay.json` and `gamemode.json`, both watched) and
 `recording/recording.js` (every decision: the bar item's look, the state
-line, the strips, the picker and clip rows, what each key does, when the
+line, the strips, the picker rows, what each key does, when the
 item blinks; node-tested). Only on a host with
 `custom.desk.panels.recording` (BrightFalls): the component, the bar item
 and the file watches are off elsewhere. A click on the bar item opens it,
@@ -1845,22 +1848,25 @@ anything in the desk. What runs behind it is under [Recording](#recording).
   rule class), the focused one, else the largest. Enter runs
   `desk-replay start monitor:<connector>` or `start window:<address>`,
   which while a buffer runs restarts gsr there and drops what it held (the
-  row says so). `CLIPS`: the newest `Replay_*` files (size, age); Enter
-  opens one with `uwsm app -- xdg-open` (mpv). `SET IN NIX`: the rows of
+  row says so). `SET IN NIX`: the rows of
   `~/.local/share/desk/recording/locked.json`, each with its file, or the
-  length and folder from `replay.json` while that file is missing. There
+  length from `replay.json` and the folder from `host.json` while that file
+  is missing. There
   is no manual recording mode. The card grows to `Style.panelMaxHeight`
-  at most: past that, `CAPTURE`, `CLIPS` and `SET IN NIX` scroll between
+  at most: past that, `CAPTURE` and `SET IN NIX` scroll between
   the fixed top (title, strips, well, `SHORTCUTS`) and the footer, and a
   selection moved with the keys is scrolled into view.
-- **Keys**: ↑↓ (J K, Home End) select; Enter picks a target or opens a
-  clip; B: off while it runs, on the game's window during a gamemode
-  session, else to the picker; S saves while on; Esc closes. A held key
+- **Keys**: ↑↓ (J K, Home End) select; Enter picks a target; B: off while
+  it runs, on the game's window during a gamemode session, else to the
+  picker; S saves while on; O closes the panel and opens the clips folder
+  (`custom.desk.recording.directory`, from `host.json`, the folder
+  `desk-replay` saves to) in Files (Nautilus) with `uwsm app -- xdg-open`,
+  in every state, the recorder down included; Esc closes. A held key
   acts once, except the moves. A failed `desk-replay` call shows its error
   line in the footer.
 - **Without the daemon** (`replay.json` missing): `off · recorder not
   running`, an orange strip naming `desk-replay.service`, and B, S and
-  Enter on a target say so instead of acting.
+  Enter on a target say so instead of acting; O still opens the folder.
 
 ### Tray menu
 
@@ -2083,7 +2089,13 @@ it on by hand.
 A replay buffer on BrightFalls (`custom.desk.panels.recording`):
 gpu-screen-recorder (gsr) 6.1.7 keeps the last `recording.replaySeconds`
 (120) seconds in RAM, and a key saves them to `recording.directory`
-(`/games/Recordings`) as `Replay_<date>_<time>.mkv`. Steam's own files in
+(`/games/Recordings` on BrightFalls) as `Replay_<date>_<time>.mkv`. A
+tmpfiles line creates that folder when it is missing, owned by the desk
+user with mode 0755, and leaves an existing one's owner and mode alone
+(`:`): `modules/nixos/desk.nix`'s for a folder outside the home directory
+(BrightFalls': `/games` is an fstab mount ordered before
+`local-fs.target`, which `systemd-tmpfiles-setup` runs after), Home
+Manager's user rule for the home directory or a folder under it. Steam's own files in
 that folder (`gamerecording.pb`, `timelines/`) are left alone, and only
 `Replay_*` files are listed. Fixed in Nix, shown in the panel's "Set in
 Nix" rows (`~/.local/share/desk/recording/locked.json`): HEVC on the
@@ -2937,8 +2949,11 @@ config on GitHub's runners, cause not known.
   network option, VLAN or interface, and every secret it is given is a
   store file. Builds nothing of the VMs.
 - `nix build .#checks.x86_64-linux.host-files`: BrightFalls' generated
-  `host.lua` (as text), `host.json` (as JSON) and hyprpaper config (store
-  paths written `@store@`) against `tests/host-files/brightfalls/`, and
+  `host.lua` (as text), `host.json` (as JSON), hyprpaper config (store
+  paths written `@store@`) and the system and user tmpfiles lines naming
+  its replays folder (`tmpfiles.conf`; `tmpfiles-home.conf`: BrightFalls
+  evaluated with the folder under home, which gives the user line alone)
+  against `tests/host-files/brightfalls/`, and
   NightSprings-NixOS' `host.lua` and `host.json` against
   `tests/host-files/nightsprings-nixos/`
   ([Per-host data](#per-host-data)); a change to either host's values or to
@@ -3115,12 +3130,13 @@ config on GitHub's runners, cause not known.
   `user/quickshell/recording/recording.js` under node
   (`tests/recording-panel/test-recording-panel.js`) against hand-written
   `replay.json` and `gamemode.json` files in `tests/recording-panel/fixtures/`
-  (invented windows, clips and times): the recorder not running, every state
-  line and strip, the well, the picker's monitor and window rows, the clip
-  rows, which windows the picker lists, from invented windows in the shape
+  (invented windows and times): the recorder not running, every state
+  line and strip, the well, the picker's monitor and window rows, which
+  windows the picker lists, from invented windows in the shape
   of `hyprctl clients -j` (`fixtures/clients.json`: helper windows, hidden
-  and unmapped ones, the desk's, a game's two windows), the clip
-  rows, the bar item's look and the blink on a new save (never on the first
+  and unmapped ones, the desk's, a game's two windows), O and its hint in
+  every state with the folder from the view's input (host.json's), the bar
+  item's look and the blink on a new save (never on the first
   reading), every key's command, and the two chords against the binds in
   `user/hypr/bindings.lua`.
 - `nix build .#checks.x86_64-linux.tailscale-panel`: runs

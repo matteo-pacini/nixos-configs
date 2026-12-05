@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
+import qs
 import qs.common
 import qs.recording
 import "recording/recording.js" as R
@@ -10,7 +11,8 @@ import "recording/recording.js" as R
 // The recording panel, hanging under the bar's recording item on one
 // monitor: the replay buffer's state and why, what it records, the target
 // picker (monitors through KMS, windows through the portal, from Hyprland's
-// own lists), the newest clips, and what Nix fixes. Toggled from the bar or
+// own lists), and what Nix fixes; O opens the clips folder (host.json's) in
+// Files. Toggled from the bar or
 // over IPC, and opened on the picker by `desk-replay toggle` when no game
 // runs:
 //   qs ipc call recording toggle
@@ -49,6 +51,7 @@ Scope {
         monitors,
         windows,
         locked: locked.present ? locked.entries : null,
+        directory: Host.recordingDirectory,
         now
     }, ui)
 
@@ -130,6 +133,8 @@ Scope {
             runner.running = true;
             break;
         case "open":
+            // The panel holds the keyboard; the opened window needs it.
+            close();
             Quickshell.execDetached(d.command);
             break;
         case "say":
@@ -158,7 +163,8 @@ Scope {
             [Qt.Key_J]: "J",
             [Qt.Key_K]: "K",
             [Qt.Key_B]: "B",
-            [Qt.Key_S]: "S"
+            [Qt.Key_S]: "S",
+            [Qt.Key_O]: "O"
         };
         const name = always[k] ?? (plain ? letters[k] : undefined);
         if (name === undefined)
@@ -186,7 +192,7 @@ Scope {
         onTriggered: root.flash = ""
     }
 
-    // The buffer's fill and the clips' ages count while the panel is open.
+    // The buffer's fill counts while the panel is open.
     Timer {
         interval: 1000
         running: root.open
@@ -497,7 +503,7 @@ Scope {
                     }
                 }
 
-                // The targets, clips and Nix rows scroll; what is above and the
+                // The targets and Nix rows scroll; what is above and the
                 // footer stay. The card grows to Style.panelMaxHeight at most.
                 Flickable {
                     id: scroller
@@ -687,8 +693,8 @@ Scope {
         }
     }
 
-    // A monitor, a window or a clip. Its warning and keys show only while
-    // it is selected.
+    // A monitor or a window. Its warning and keys show only while it is
+    // selected.
     component TargetRow: Rectangle {
         id: target
 

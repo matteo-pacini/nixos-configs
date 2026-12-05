@@ -6,10 +6,13 @@
 # host name; desk-config-links reads each, and the checks of the Hyprland
 # config and the generated per-host files read BrightFalls' and
 # NightSprings-NixOS'.
+# systems: BrightFalls' NixOS system (nixosSystem's result), whose tmpfiles
+# rules host-files reads, as is and with its replays folder under home.
 # deskVMs: the desk VMs (lib/desk-vm.nix), which desk-vm-eval evaluates.
 {
   pkgs,
   homes,
+  systems,
   deskVMs,
 }:
 let
@@ -22,6 +25,34 @@ let
   ns = homes."NightSprings-NixOS";
   nsHostLua = pkgs.writeText "host.lua" ns.xdg.dataFile."desk/hypr/host.lua".text;
   nsHostJson = pkgs.writeText "host.json" ns.xdg.dataFile."desk/host.json".text;
+  # The tmpfiles lines that name a configuration's replays folder, each
+  # after "system " or "user ".
+  recordingTmpfiles =
+    name: config:
+    let
+      home = config.home-manager.users.matteo;
+      naming = pkgs.lib.filter (pkgs.lib.hasInfix " ${home.custom.desk.recording.directory} ");
+    in
+    pkgs.writeText name (
+      pkgs.lib.concatMapStrings (rule: "system ${rule}\n") (naming config.systemd.tmpfiles.rules)
+      + pkgs.lib.concatMapStrings (rule: "user ${rule}\n") (naming home.systemd.user.tmpfiles.rules)
+    );
+  bfRecordingTmpfiles = recordingTmpfiles "tmpfiles.conf" systems.BrightFalls.config;
+  # BrightFalls with its replays folder under the home directory: an
+  # evaluation, nothing of it is built.
+  bfHomeRecordingTmpfiles =
+    recordingTmpfiles "tmpfiles-home.conf"
+      (systems.BrightFalls.extendModules {
+        modules = [
+          (
+            { lib, ... }:
+            {
+              home-manager.users.matteo.custom.desk.recording.directory =
+                lib.mkForce "/home/matteo/Videos/Recordings";
+            }
+          )
+        ];
+      }).config;
   # A host.lua as the login screen gets it (modules/nixos/desk-greeter).
   greeterHostLua =
     hostLua:
@@ -492,8 +523,11 @@ pkgs.lib.fix (self: {
   '';
 
   # BrightFalls' generated per-host files against the frozen copies in
-  # host-files/brightfalls/: host.lua as text, host.json as JSON, and the
-  # hyprpaper config with store paths written as @store@. A change to
+  # host-files/brightfalls/: host.lua as text, host.json as JSON, the
+  # hyprpaper config with store paths written as @store@, and the tmpfiles
+  # lines that create the replays folder: BrightFalls' (outside home, the
+  # system's) and, with the folder moved under home, the user's alone. A
+  # change to
   # custom.desk's generators or to BrightFalls' values must update them.
   # NightSprings-NixOS' host.lua and host.json likewise, in
   # host-files/nightsprings-nixos/ (its hyprpaper config is an aarch64
@@ -516,6 +550,8 @@ pkgs.lib.fix (self: {
         same host.json <(jq -S . $want/host.json) <(jq -S . ${bf.xdg.dataFile."desk/host.json".source})
         same hyprpaper.conf $want/hyprpaper.conf \
           <(sed -E 's#/nix/store/[a-z0-9]{32}-#@store@/#' ${pkgs.lib.last (pkgs.lib.splitString " " (toString bf.systemd.user.services.hyprpaper.Service.ExecStart))})
+        same tmpfiles.conf $want/tmpfiles.conf ${bfRecordingTmpfiles}
+        same tmpfiles-home.conf $want/tmpfiles-home.conf ${bfHomeRecordingTmpfiles}
         ns=${./host-files/nightsprings-nixos}
         same "NightSprings-NixOS host.lua" $ns/host.lua ${nsHostLua}
         same "NightSprings-NixOS host.json" <(jq -S . $ns/host.json) <(jq -S . ${nsHostJson})

@@ -27,13 +27,15 @@
 //   nix: [{ label, file }],
 //   ids: [id] in drawn order, selected: id | "",
 //   hints: [[key, label]],                         for KeyHints
+//   directory: input.directory, which O opens
 //   bar: as bar(replay, false)
 // }
-//   input: { replay, gamemode, monitors, windows, locked, now }
+//   input: { replay, gamemode, monitors, windows, locked, directory, now }
 //     monitors: [{ name, width, height, refresh, disabled }]
 //     windows: [windowOf(…)], in Hyprland's order
 //     locked: [{ label, file }] from recording/locked.json, or null
-//   row: { id, kind: "monitor"|"window"|"clip", glyph, name, chip: null |
+//     directory: the folder saved replays go to, from host.json, or ""
+//   row: { id, kind: "monitor"|"window", glyph, name, chip: null |
 //     { label, colour }, current, line, warn, keys: [{ key, label }],
 //     selected }
 // windowOf(ipc, known) -> { address, class, title, monitor, fullscreen,
@@ -45,9 +47,10 @@
 // initialUi() -> { selected: "", picking: false }
 // picking(ui, v) -> ui: the picker's first row selected, `picking` on
 // decide(v, ui, key, repeat) -> { kind, ui, command, text }
-//   key: "Up" "Down" "Home" "End" "J" "K" "Enter" "B" "S" "Esc".
+//   key: "Up" "Down" "Home" "End" "J" "K" "Enter" "B" "S" "O" "Esc".
 //   kind "none" | "ui" | "run" (command: argv; its failure is said) |
-//   "open" (command: argv, detached) | "say" (text) | "close".
+//   "open" (the panel closes, then command: argv, detached) | "say" (text) |
+//   "close".
 
 // Hyprland's own chords for the two recorder binds (user/hypr/bindings.lua),
 // as the cheat sheet draws them; the panel check holds them to that file.
@@ -58,8 +61,7 @@ const CHORDS = {
 
 const GLYPH = {
     monitor: "\u{f0379}",
-    window: "\u{f0614}",
-    clip: "\u{f0230}"
+    window: "\u{f0614}"
 };
 
 const STOP_WORDS = {
@@ -89,16 +91,9 @@ function read(text) {
         lastTarget: target(r.lastTarget),
         since: typeof r.since === "number" ? r.since : null,
         replaySeconds: typeof r.replaySeconds === "number" ? r.replaySeconds : null,
-        directory: typeof r.directory === "string" ? r.directory : "",
         lastSave: r.lastSave && typeof r.lastSave.seq === "number" ? { seq: r.lastSave.seq, path: String(r.lastSave.path ?? ""), at: Number(r.lastSave.at) || 0 } : null,
         lastStop: r.lastStop && typeof r.lastStop.reason === "string" ? { reason: r.lastStop.reason, at: Number(r.lastStop.at) || 0, detail: String(r.lastStop.detail ?? "") } : null,
-        lastError: r.lastError && typeof r.lastError.text === "string" ? { text: r.lastError.text, at: Number(r.lastError.at) || 0 } : null,
-        clips: Array.isArray(r.clips) ? r.clips.filter(c => c && typeof c.path === "string").map(c => ({
-                path: c.path,
-                name: typeof c.name === "string" && c.name ? c.name : c.path.slice(c.path.lastIndexOf("/") + 1),
-                bytes: Number(c.bytes) || 0,
-                mtime: Number(c.mtime) || 0
-            })) : []
+        lastError: r.lastError && typeof r.lastError.text === "string" ? { text: r.lastError.text, at: Number(r.lastError.at) || 0 } : null
     };
 }
 
@@ -160,22 +155,6 @@ function targetText(t) {
 function clock(at) {
     const d = new Date(at * 1000);
     return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-}
-
-function ago(seconds) {
-    if (seconds < 60)
-        return "just now";
-    if (seconds < 3600)
-        return Math.floor(seconds / 60) + " min ago";
-    if (seconds < 86400)
-        return Math.floor(seconds / 3600) + " h ago";
-    return Math.floor(seconds / 86400) + " d ago";
-}
-
-function size(bytes) {
-    if (bytes >= 1e9)
-        return (bytes / 1e9).toFixed(1) + " GB";
-    return Math.max(1, Math.round(bytes / 1e6)) + " MB";
 }
 
 function header(replay) {
@@ -361,26 +340,7 @@ function pickerRows(input) {
     return rows;
 }
 
-function clipRows(replay, now) {
-    if (!replay)
-        return [];
-    return replay.clips.map(c => ({
-        id: "clip:" + c.path,
-        kind: "clip",
-        path: c.path,
-        glyph: GLYPH.clip,
-        name: c.name,
-        chip: null,
-        current: false,
-        line: `${size(c.bytes)} · ${ago(Math.max(0, now - c.mtime))}`,
-        warn: "",
-        keys: []
-    }));
-}
-
 function enterLabel(row, s) {
-    if (row.kind === "clip")
-        return "open";
     if (row.current || s === "down")
         return "";
     if (s === "off")
@@ -402,8 +362,7 @@ function view(input, ui) {
     const s = state(replay);
     const gamemode = replay ? replay.gamemode : input.gamemode && input.gamemode.active === true;
     const picker = pickerRows(input);
-    const clips = clipRows(replay, now);
-    const ids = picker.concat(clips).map(r => r.id);
+    const ids = picker.map(r => r.id);
     const selected = keep(ids, ui.selected);
     const mark = rows => rows.map(r => {
         const sel = r.id === selected;
@@ -420,17 +379,15 @@ function view(input, ui) {
         const note = s === "down" ? "" : (s === "off" ? "Enter starts" : replay.why === "gamemode" ? "chosen by gamemode" : "B stops");
         groups.push({ title: "CAPTURE", note, rows: mark(picker) });
     }
-    if (clips.length)
-        groups.push({ title: "CLIPS", note: `${clips.length} newest`, rows: mark(clips) });
     let nix = input.locked;
     if (!nix && replay) {
         nix = [];
         if (replay.replaySeconds !== null)
             nix.push({ label: `Replay length ${replay.replaySeconds} s`, file: "" });
-        if (replay.directory)
-            nix.push({ label: `Clips in ${replay.directory}`, file: "" });
+        if (input.directory)
+            nix.push({ label: `Clips in ${input.directory}`, file: "" });
     }
-    const sel = picker.concat(clips).find(r => r.id === selected);
+    const sel = picker.find(r => r.id === selected);
     const hints = [["↑↓", "select"]];
     // The row says what a restart costs; the footer only names the key.
     if (sel && enterLabel(sel, s))
@@ -439,6 +396,8 @@ function view(input, ui) {
         hints.push(["B", s === "off" ? "buffer on" : "buffer off"]);
     if (s === "on")
         hints.push(["S", "save"]);
+    if (input.directory)
+        hints.push(["O", "clips in Files"]);
     hints.push(["Esc", "close"]);
     return {
         state: s,
@@ -451,15 +410,15 @@ function view(input, ui) {
         nix: nix || [],
         ids,
         selected,
-        rows: picker.concat(clips),
+        rows: picker,
+        directory: input.directory || "",
         hints,
         bar: bar(replay, false)
     };
 }
 
 function picking(ui, v) {
-    const first = v.rows.find(r => r.kind !== "clip");
-    return Object.assign({}, ui, { picking: true, selected: first ? first.id : ui.selected });
+    return Object.assign({}, ui, { picking: true, selected: v.rows.length ? v.rows[0].id : ui.selected });
 }
 
 function move(v, ui, to) {
@@ -487,8 +446,6 @@ function decide(v, ui, key, repeat) {
         const row = v.rows.find(r => r.id === v.selected);
         if (!row)
             return { kind: "none", ui };
-        if (row.kind === "clip")
-            return { kind: "open", ui, command: ["uwsm", "app", "--", "xdg-open", row.path] };
         if (s === "down")
             return { kind: "say", ui, text: DOWN_SAY };
         if (row.current)
@@ -511,9 +468,13 @@ function decide(v, ui, key, repeat) {
         if (s !== "on")
             return { kind: "say", ui, text: s === "waiting" ? "Nothing to save yet: the game's window has not appeared." : "Nothing to save: the replay buffer is off." };
         return { kind: "run", ui, command: ["desk-replay", "save"] };
+    case "O":
+        if (!v.directory)
+            return { kind: "none", ui };
+        return { kind: "open", ui, command: ["uwsm", "app", "--", "xdg-open", v.directory] };
     }
     return { kind: "none", ui };
 }
 
 if (typeof module !== "undefined")
-    module.exports = { CHORDS, GLYPH, read, readGamemode, state, seq, blinks, bar, view, windowOf, initialUi, picking, decide, targetText, size, ago };
+    module.exports = { CHORDS, GLYPH, read, readGamemode, state, seq, blinks, bar, view, windowOf, initialUi, picking, decide, targetText };
