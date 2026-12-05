@@ -81,7 +81,7 @@ export default class SpaceMenu extends View {
           act: () => setHome(livePlace(s, panes(), this.labelsOf)) },
       ...(back ? [{ label: back.label, icon: "mods/back-to-master/back.svg", sep: true, hint: back.hint, off: Boolean(back.hint),
         line: back.hint ? "" : "stash or commit, then switch",
-        act: () => openOverlay({ mod: "back-to-master", kind: "dialog", modal: true, width: 440, height: 400, props: { space: s.id } }) }] : []),
+        act: () => openOverlay({ mod: "back-to-master", kind: "dialog", modal: true, width: 440, height: 400, props: { space: s.id, folder: this.where } }) }] : []),
       { label: "Close", icon: "mods/workspace-chrome/x.svg", sep: true, hint: shortcut("space.close"), act: () => run("space.close", { id: s.id }) },
     ];
   }

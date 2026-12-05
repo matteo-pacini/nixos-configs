@@ -1,23 +1,17 @@
 // The dialog the space menu's "Back to <default branch>" opens: fetches, says
 // what going back does to this checkout, then saves the work, switches,
 // fast-forwards and deletes the branch in one exec (lib/back.js RUN).
-// Props: { space, overlay }.
+// Props: { space, folder (the checkout it acts on), overlay }.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { props, closeOverlay, theme, spaces, panes, settings } from "herdr";
+import { props, closeOverlay, theme, spaces, settings } from "herdr";
 import { MENU_PROBE, DIALOG_PROBE, FETCH, RUN, sh, fields, parseStatus, plan, runArgs, failure, lastLine, working, needsYou } from "./lib/back.js";
 import { lookup, onGitHub } from "./lib/pr.js";
 import { origin } from "./lib/git.js";
 
 // exec's own limit; a call that rejects after this long timed out.
 const LIMIT = 29_000;
-
-// Where a space is now: its first terminal's live folder, else where it was made.
-function place(s) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
-}
 
 // Whether HEAD is in the merged PR (covers) or the PR is in HEAD with commits
 // after it (newer); the PR's head may not be fetched, which says neither.
@@ -30,7 +24,7 @@ export default class BackToMaster extends View {
   init(_props, cx) {
     this.space = spaces().find((s) => s.id === props()?.space);
     this.on = this.space?.machine ?? null;
-    this.cwd = this.space ? place(this.space) : null;
+    this.cwd = this.space ? props().folder ?? null : null;
     this.phase = "fetching"; // fetching, reading, ready, running, changed, stopped
     this.lines = [];
     this.plan = null;
