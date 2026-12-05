@@ -4,8 +4,8 @@ Nix pins the packages and owns the desktop's config files: `~/.config/quickshell
 `~/.config/hypr` and `~/.config/desk` are read-only links to this
 directory's `user/` in the store. A change is made in a checkout, checked
 by the flake checks, and put live by a deploy. This file says what each piece is and how
-it works; how to work on it (process, testing, safety rules, code map, open
-work) is in [AGENTS.md](AGENTS.md).
+it works; how to work on it (process, testing, safety rules, open work) is in
+[AGENTS.md](AGENTS.md).
 
 ## Contents
 
@@ -590,8 +590,7 @@ system's, `gdbus` from `glib.bin` among them.
 drawn the same way: `Theme.background` at 0.96 alpha, a 1 px `Theme.purple`
 border, 10 px corners. Layer-shell namespaces are `desk-<name>`. Pieces the
 panels share (the measures in `Style.qml`, the panel registry, the card, key
-hints, the "Set in Nix" loader and tag) are in `common/`; AGENTS.md has the
-code map.
+hints, the "Set in Nix" loader and tag) are in `common/`.
 
 The twelve drop-down panels (network, audio, calendar, system, power,
 Bluetooth, office, fleet, tailscale, tokens, weather, recording) behave alike: each opens under its bar item on that bar's monitor (or the

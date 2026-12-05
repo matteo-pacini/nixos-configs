@@ -759,4 +759,22 @@ pkgs.lib.fix (self: {
     inherit pkgs;
     hostLua = bfHostLua;
   };
+
+  # user/ is shared by every desk host and goes into the store as plain
+  # source: a host name there belongs in a custom.desk option (host.json or
+  # host.lua), and a store path there is no reference Nix keeps alive.
+  desk-user-tree = pkgs.runCommand "desk-user-tree" { } ''
+    cd ${../user}
+    bad=0
+    if grep -rnE 'BrightFalls|NightSprings|CauldronLake|WorkLaptop|Nexus' \
+      --include='*.qml' --include='*.js' --include='*.lua' .; then
+      echo "host names in user/: make the value a custom.desk option" >&2
+      bad=1
+    fi
+    if grep -rn '/nix/store/' .; then
+      echo "store paths in user/: pass them on a command line" >&2
+      bad=1
+    fi
+    [ "$bad" = 0 ] && touch $out
+  '';
 })

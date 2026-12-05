@@ -1,6 +1,9 @@
 # Entry point for `nix-update -f packages/default.nix <attr>`: the hand-pinned
 # packages, built against the nixpkgs revision locked in flake.lock. Not used
-# by the flake itself.
+# by the flake itself. Update one from the repo root with
+# .github/scripts/update/nix-update.sh <attr>; the weekly update runs every
+# updater listed in .github/scripts/update/packages.sh, which must name each
+# attribute here (the repo-package-updaters check).
 {
   system ? "x86_64-linux",
 }:

@@ -364,7 +364,7 @@ item and `desk-replay toggle` open it); footer key hints; Overlay layer,
   exclusive keyboard, namespace `desk-<name>`, card under its bar item
   clamped 6 px from the screen edges; a click outside closes it; opening one
   closes the others. To add one, copy that anatomy from an existing panel
-  (the code map below says where each shared piece lives).
+  ("Checklists", "Drop-down panel").
 - **Binds** go through `bind(group, keys, description, dispatcher, opts)` in
   `user/hypr/bindings.lua`, so they appear on the cheat sheet. Check the key
   is free in `hyprctl binds` first. A bind only some hosts have stays at its
@@ -372,9 +372,9 @@ item and `desk-replay toggle` open it); footer key hints; Overlay layer,
   `gaming`, `powerKeyMenu`, `screenshotKeys`, `backlight`, `maicord`), so the cheat sheet's order
   is the same on every host that has it; a rescue bind goes in the host's
   `custom.desk.rescueBindings`.
-- **No host names in Lua or QML.** A value that differs between hosts is a
-  `custom.desk` option, generated into `host.lua` or `host.json`
-  (README, "Per-host data").
+- **A value that differs between hosts is a `custom.desk` option**,
+  generated into `host.lua` or `host.json` (README, "Per-host data");
+  `desk-user-tree` fails on a host name or a store path in `user/`.
 - **Surfaces** share one look: `Theme.background` at 0.96 alpha, a 1 px
   `Theme.purple` border, 10 px corners; colours and fonts only from
   `Theme.qml`, shared measures and derived colours (`surface`, `soft`,
@@ -471,18 +471,25 @@ What working on this shell has taught: the rule, its reason, what taught it.
 Files that change together, walked through the example named. "Caught" is
 what a check catches if one is forgotten; nothing catches the rest.
 
-- **Drop-down panel** (the token panel): the QML in "Code map", "To add a
-  drop-down panel"; `name/name.js` and its check; the bar item and bind
-  below; README's section, Contents,
-  table and panel counts; the code map's rows. Caught: calls to a missing target, misspelt
-  members (lint).
+- **Drop-down panel** (the token panel): a root file and its line in
+  `shell.qml`; a singleton in its directory with `screen` and
+  `toggleRequested(screen)`; `Dropdowns.add(name, singleton)` on completion
+  and `Dropdowns.closeOthers(name)` when opening; a `DropCard` whose
+  `centre` is `Dropdowns.centre(name, screen)`; in `Bar.qml`, the item with
+  `Dropdowns.anchor(name, …)` and a click that emits `toggleRequested`; an
+  `IpcHandler` with `toggle`; a bind in `bindings.lua`; `KeyHints` at the
+  bottom; `LockedList` plus a generator in `modules/nixos/desk.nix` if Nix
+  fixes anything it shows. The calendar panel, the shortest, is the model to
+  copy. Then `name/name.js` and its check; the bar item and bind below;
+  README's section, Contents, table and panel counts. Caught: calls to a
+  missing target, misspelt members (lint).
 - **Removing one**: the same. Lint fails while a bind names it, evaluation
   while `tests/default.nix` does.
 - **Bar item** (`Bar.qml:503-562`): the item, its look from the `.js`
   (`limits().bar`) and a test, README's Bar sentence, and an entry under
   "Nothing runs while hidden" if it runs while closed. Caught: names.
 - **Helper** (`desk-tokens`): `.py` with its docstring, `.nix`,
-  `home.packages`, the `Process`, a helper check, README section, code map.
+  `home.packages`, the `Process`, a helper check, README section.
   A secret (`desk-mqtt`): `secrets/secrets.nix`, `age.secrets` in
   `hosts/<Host>/secrets.nix`, a `custom.desk.secrets` name read only while its panel is
   on, the `.age` in git. Caught: the
@@ -490,7 +497,7 @@ what a check catches if one is forgotten; nothing catches the rest.
   `home.packages` entry only at run time.
 - **Check** (`common-panel`): `tests/<name>/` and its attribute, in
   `brightfalls-tests` by itself (`tests/default.nix:19-24`); `git add`
-  first; README "Tests", the code map's `tests/` row. `-L` prints the
+  first; README "Tests". `-L` prints the
   failing derivation's log.
 - **Bind** (Super+U in `bindings.lua`): `bind()`, for the cheat sheet; a
   free key (`hyprctl binds`); the IPC target; README's table; for a panel
@@ -532,138 +539,6 @@ Eyes: the owner, at the machine, does the step that matters.
   a held Enter spends a PAM attempt, F deletes a profile. The owner.
 - **The session menu's reboot and shut down**: the owner. **Overlay
   surfaces** (a game under one loses scanout): the owner, over a real game.
-
-## Code map
-
-Paths are relative to this directory. Line counts change; the shape should
-not.
-
-**Nix and helpers**
-
-| Path | What |
-|------|------|
-| `../../nixos/desk.nix` | System side, the NixOS `custom.desk.enable`: Hyprland with UWSM and the hidden plain entry, greetd (in `../../nixos/desk-greeter/`), gnome-keyring and gcr-ssh-agent, gvfs, udisks2, upower, sushi, the portal config, the apps and thumbnailers, `desk-lock` PAM service, Fira Sans and Adwaita fonts, every generated `locked.json`, and the tmpfiles line for a replays folder (`custom.desk.recording.directory`) outside the home directory |
-| `../../../hosts/BrightFalls/desktop-hyprland.nix` | BrightFalls' hardware for the session: udev GPU links, logind keys; enables the system side, whose `user` and audio devices are the defaults |
-| `../../../hosts/BrightFalls/users/matteo/desk.nix` | BrightFalls' `custom.desk` values: monitors (the ASUS and the Dell from `lib/desk-monitors.nix`), panels, gaming, power key, maicord binds, rescue binds, DRM devices, the office secret |
-| `default.nix` | User side, the Home Manager `custom.desk` options (README, "Per-host data") and what they generate (`~/.local/share/desk/host.json` and `hypr/host.lua`, the hyprpaper config, `uwsm/env-hyprland`): the two layers, the shell's reload after a switch (`deskReloadShell`), the `desk-unlock` package, the commands binds and panels run, the `quickshell` and `hyprpaper` user services (the wallpaper's config), with `panels.recording` the `desk-replay` service, xdph's drop-in and `xdph.conf` (and `deskRestartXdph`, which restarts xdph at a switch that changes them), `~/.local/share/desk/recording/locked.json` and, for a replays folder in or under the home directory, its user tmpfiles line, the Tailscale panel's mesh-host file (`~/.local/share/desk/tailscale/hosts.json`, from `lib/ssh-mesh.nix` and `lib/host-kinds.nix`), imports `calendar.nix` and `desktop.nix` |
-| `calendar.nix` | `pimsync.conf`, `source.json`, `calendar-sync.service` and `.timer` |
-| `desktop.nix` | The desk user's dark dconf colour scheme, Dracula cursor, GTK and Qt themes and `mimeApps` defaults |
-| `calendar-export.nix`, `calendar-export.py` | The export step (khal, time-zone fix, alarms) and its khal config; shared with the check |
-| `bt-agent.nix`, `bt-agent.py` | `desk-bt-agent`, the BlueZ pairing agent the shell runs (JSON lines on stdin/stdout); also reports each device's links, calls from PipeWire's telephony service on the session bus |
-| `desk-mqtt.nix`, `desk-mqtt.py` | `desk-mqtt`, the office panel's MQTT client (JSON lines on stdin/stdout): watches the light, blind and sockets on Zigbee2MQTT, publishes only the light's and blind's `/set`; the device ids and labels are in the `.nix`, the broker and names in the `office-mqtt` agenix secret (README, "Office: desk-mqtt") |
-| `desk-fleet.nix`, `desk-fleet.py` | `desk-fleet`, the fleet panel's helper (JSON lines on stdin/stdout): probes this machine and its SSH mesh hosts read-only, reads the pipeline through `gh`, decides each host's row (`host_row()`, pure) and runs switch, boot and mode through `comin-deploy` and reboot through `systemctl reboot`, in private tmux sessions; the host list is generated from `lib/ssh-mesh.nix` and `lib/host-kinds.nix` (README, "Fleet: desk-fleet"). Run by `fleet/FleetShared.qml` |
-| `desk-tokens.nix`, `desk-tokens.py`, `desk-tokens-prices.json` | `desk-tokens`, the token panel's helper (JSON lines on stdin/stdout): reads Claude Code's transcripts incrementally into a SQLite index of replies (counters, ids, model, time, working directory; never text), folds working directories into projects (`fold_cwd()`, pure) and answers the overview, projects, project and days pages; the price table is built in (README, "Tokens: desk-tokens") |
-| `desk-weather.nix`, `desk-weather.py` | `desk-weather`, the weather panel's helper (JSON lines on stdin/stdout): Open-Meteo forecast and air quality, Met Office warnings from the whole-UK feed filtered locally, RainViewer's past radar tiles of a fixed block (only while the radar page is open), the outdoor sensor over MQTT, subscribe only; the location, region and broker in the `shared/weather` secret, not declared yet (README, "Weather: desk-weather"). Run by `weather/WeatherShared.qml` |
-| `desk-replay.nix`, `desk-replay.py`, `desk-share-picker.py` | `desk-replay`, the replay buffer (`custom.desk.panels.recording`): `desk-replay daemon` is the user service `desk-replay`, which runs gpu-screen-recorder as its child, follows `gamemode.json` and the captured window through Hyprland's events, saves with `gsr-cli` and writes `$XDG_RUNTIME_DIR/desk/replay.json`; the other subcommands are its command line, over `replay.sock`. `desk-share-picker` is xdph's `custom_picker_binary` (through a drop-in giving the portal service its own `XDG_CONFIG_HOME`): it answers desk-replay's pending window, cancels while desk-replay's window is gone, else runs xdph's dialog (README, "Recording") |
-| `desk-gamemode.nix`, `desk-gamemode.py` | `desk-gamemode`, the user service behind Game mode (`custom.desk.gaming`): debounces Feral gamemoded's clients on the session bus (`Session`, pure) into `$XDG_RUNTIME_DIR/desk/gamemode.json`, and turns Game mode on (`desk_game_mode.on()` over `hyprctl eval`) and off (a reload) in Hyprland; not on PATH (README, "Game mode") |
-| `desk-power.nix`, `desk-power.py` | `desk-power`, the power panel's helper (JSON lines on stdin/stdout): UPower's battery and `OnBattery` and the power-profiles service on the system bus, sets `ActiveProfile` and `EnableChargeThreshold`, with `--efficient-refresh` the built-in panel's rate through `hyprctl`, and with `--sysfs-capacity` the battery driver's own percent (README, "Power: desk-power"). Run by `power/PowerShared.qml` |
-| `desk-noise-filter.nix`, `desk-noise-filter.sh` | `desk-noise-filter toggle\|on <node.name> \| off \| status`: which microphone the noise filter is on, in `$XDG_RUNTIME_DIR/desk/noise-filter.json` (target and its channel positions; no file is off), and `systemctl --user restart\|stop desk-noise-filter.service`; toggle decides by the running filter's `desk.noise-filter.target` from `pw-dump`, or by the file while the unit is active or activating and that source is not in the graph yet; one JSON line per call; run by `audio/NoiseFilter.qml` (README, "The noise filter") |
-| `desk-maicord.nix`, `desk-maicord.sh` | `desk-maicord mute\|deafen\|status`: maicord's tray menu entries over D-Bus (dbusmenu `Event`; ids by label); run by Super+Ctrl+M and Super+Ctrl+D with `custom.desk.maicord` (README, "maicord") |
-| `weather-coast.nix` | The radar map's British Isles outline from Natural Earth (pinned by hash), clipped and simplified; installed at `~/.local/share/desk/weather/coast.json` by `default.nix` |
-| `desk-reload.sh` | `desk-reload <quickshell-config-dir>`: asks the running shell for one reload over IPC (`qs ipc … call shell reload`), retrying while it refuses; run by activation after a switch that changed `quickshell/` or `desk/`, not on PATH (README, "Activation") |
-| `desk-unlock.sh` | Recovery from a text console when the lock screen dies |
-| `desk-kvm.sh` | `desk-kvm away\|back\|start`: the KVM switch's user units (`desk-kvm@`, `desk-kvm-start`) call `hypr/kvm.lua`'s `desk_kvm` over `hyprctl eval`, with the waits and the hub check; not on PATH (README, "KVM switch") |
-| `gen-emoji.py` | Generates `user/quickshell/launcher/emoji.txt` (not installed) |
-| `tests/` | Flake checks, and `brightfalls-tests`, every check but `hypr-config` (README, "Tests"): `desk-reload/` (desk-reload.sh against a fake `qs`), `desk-kvm/` (desk-kvm.sh against a fake `hyprctl`, `sleep` and sysfs), `desk-config-links.nix` (the config links and the reload hook, evaluated from each desk host's Home Manager configuration), `xdph-restart.nix` (xdph's share-picker drop-in and its restart at a switch, evaluated likewise), `host-files/brightfalls/` (the frozen copies of BrightFalls' generated `host.lua`, `host.json`, hyprpaper config and replays-folder tmpfiles lines, as is and with the folder under home, the `host-files` check; `host-files/nightsprings-nixos/`, NightSprings-NixOS' `host.lua` and `host.json`), `calendar/fixtures` + `expected.jsonl` (export), `calendar/panel/` (queries.js under node in London time), `bluetooth/` (services.js and devices.js under node), `tray/` (menu.js under node, button types from Quickshell's type file), `bar-workspaces/` (common/workspaces.js under node), `common-panel/` (common/notify.js under node, its arguments read as gdbus reads them), `office-panel/` (office.js under node, hand-written helper lines in `fixtures/`), `office/` (desk-mqtt against a loopback Mosquitto), `system/` (decode.js under node; `test-mbp16.js`: mbp16.js, the `mbp16-machine` check; `test-profile.js`: profile.js, BrightFalls' recorded reads and NightSprings-NixOS' invented sysfs in `fixtures/`, the `system-profile` check), `display-layout/` (display-layout.sh against a fake hyprctl and BrightFalls' `host.lua`), `replay/` (desk-replay's pure functions, then the daemon and its command line against `fakes/` with the test playing `gamemode.json` and Hyprland's event socket, the `replay-helper` check; `test-desk-share-picker.py`: desk-share-picker against a fake dialog, the `share-picker` check), `gamemode/` (`desk-gamemode.py`'s debounce, then the built helper against a private D-Bus daemon playing gamemoded and a fake hyprctl, the `gamemode-helper` check), `hypr/` (`run.sh verify`: the Lua with BrightFalls' and NightSprings-NixOS' `host.lua` through `Hyprland --verify-config`, the `hypr-config` check; `internal.lua`: `hypr/internal.lua` and `hypr/kvm.lua` against a model of Hyprland's monitor and workspace handling and lid switch binds, the `hypr-internal` check; `input.lua`: `hypr/input.lua` with each host.lua and none, the `hypr-input` check; `gamemode.lua`: `hypr/gamemode.lua` with each state file and host.lua, the `hypr-gamemode` check; `run.sh theme`: theme.lua under Lua, the `hypr-theme` check), `desk-unlock/` (desk-unlock.sh against fakes), `greeter/` (`test-greeter.js`: greeter.js under node, the `greeter` check; `run.sh`: desk-greeter and desk-greeter-shell against fakes, the `desk-greeter` check; `hypr.sh`: the login screen's Hyprland config through `Hyprland --verify-config`, in the `hypr-config` check), `bluetooth/test-bt-agent.py` (desk-bt-agent against private D-Bus daemons), `audio-output-cycle/` (audio-output-cycle against fake PipeWire tools), `desk-noise-filter/` (desk-noise-filter against a fake pw-dump reading an invented graph and a fake systemctl playing the unit on it), `desk-maicord/` (desk-maicord against a fake busctl and a process named MaiCord), `fleet/` (desk-fleet's model against cut-down real probes in `fixtures/` and built cases, then the helper against fakes), `fleet-panel/` (fleet.js under node, hand-written helper lines in `fixtures/`), `tailscale-panel/` (tailscale.js under node, hand-made status answers in `fixtures/`), `recording-panel/` (recording.js under node, hand-written `replay.json` and `gamemode.json` files in `fixtures/`, its chords against `bindings.lua`), `wifi-panel/` (wifi.js under node, invented networks and the module's enum names in `fixtures/`, checked against the installed Quickshell's type file), `tokens/` (desk-tokens' pure functions, then the built helper against invented transcript trees built by the test), `tokens-panel/` (tokens.js under node in New York time, hand-written helper answers and limits files in `fixtures/`), `weather/` (desk-weather's pure functions, then the helper built for testing against a local server and a loopback Mosquitto), `weather-panel/` (weather.js under node in London time, hand-written helper lines in `fixtures/`), `weather-art/` (paths.js under node: projection, scene layout, rain groups), `power-panel/` (power.js under node, hand-written helper lines in `fixtures/`), `osd/` (osd/backlight.js under node, the `osd-brightness` check), `power-helper/` (desk-power against a private D-Bus daemon and a fake hyprctl), `quickshell-lint/` (`run.sh`: qmllint over `user/quickshell` laid out as Quickshell does, `ipc.js`: every `qs ipc call` against the `IpcHandler`s, `builtins.js` + `v4/`: calls to built-in methods Qt's JavaScript engine lacks, `allowlist`: accepted warnings with their causes) |
-| `../../../lib/desk-vm.nix` | `mkDeskVM` (a NixOS test: the desk modules with a host's `custom.desk` values, monitors as virtio-gpu heads, no NIC, stub secrets), the three VMs and the `desk-vm` launcher package (README, "desk-vm") |
-| `vm/` | desk-vm's guest and launcher side: `fakes.py` (every helper that would reach outside, as one program by name, plus `desk-vm-place`, `desk-vm-notify`, `desk-vm-fixtures`), `fixtures/` (`index`: the fixtures per panel; the network answers and notification samples; the `audio` fixtures are made in `fakes.py`, as test-tone microphones in the guest's PipeWire with the noise filter put on one through the real `desk-noise-filter`), `driver.py` (the test script: boot, `--shot`, the command FIFO), `desk-vm.sh` (the launcher) |
-| `defaults/hypr/` | Read-only layer: `rescue.lua` (terminal, reload, exit, then the host's rescue binds from `host.lua`), `theme.lua`; the generated `host.lua` is installed beside them |
-| `../../../hosts/BrightFalls/display-layout.sh` | `display-layout single` and `restore`, behind `single-monitor` and Super+Shift+D (built in `hosts/BrightFalls/gaming.nix`) |
-| `../../../assets/wallpapers/` | `left.png` (DP-1) and `right.png` (DP-2), drawn by the `hyprpaper` service declared in `default.nix`, given to monitors by BrightFalls' `custom.desk.monitors` and matched by description (README, "Wallpaper") |
-| `user/desk/theme.json` | The palette |
-| `../../nixos/desk-audio/` | `custom.desk.audio.dock`: the dock's Modi 2 and Blue WirePlumber rules, the default `audio.output`/`audio.input`, the HRIR surround sinks (`surround.nix`, BrightFalls only), `audio-output-cycle.nix` (README, "Audio panel"); separately, `custom.desk.audio.noiseFilter`, DeepFilterNet as a smart filter in front of one microphone, the user unit `desk-noise-filter.service` (`noise-filter.nix`, BrightFalls and NightSprings-NixOS; README, "The noise filter"), whose conf `noise-filter-conf.nix` makes from the desk's runtime state file at every start (checked by `tests/noise-filter-conf/`, the `noise-filter-conf` check), which does not need `dock.enable`; the plugin is patched in `../../../overlays/shared.nix` |
-| `../../../hosts/BrightFalls/audio/` | BrightFalls' PipeWire settings the audio panel reports (rates, quantum, resampler), its GPU audio turned off, Bluetooth codecs |
-| `../../../hosts/NightSprings-NixOS/audio.nix` | NightSprings-NixOS' default-device ranking (the DisplayPort sinks below Aurora's speakers) and `audio.dock.enable`, which sets its `audio.output`/`audio.input` |
-
-**Hyprland** (`user/hypr/`): `hyprland.lua` (entry, requires the rest, then
-`rescue.lua`), `monitors.lua` (the host's outputs and workspace rules from `host.lua`, else a catch-all), `internal.lua` (the built-in panel on only while no other monitor is and the lid is open: `hl.on` monitor events, for a host with `internalOutput`; the lid from logind at load and the switch binds, with `lidSwitch`; the lock on a lid closed on battery, with `lidLock`), `lock.lua` (the lock screen's command, for Super+L and the lid), `kvm.lua` (monitors behind a KVM switch off while its hub is gone: `desk_kvm` for `desk-kvm`, the state file read at load, for a host with `kvm.hub`), `input.lua` (keyboard, focus, touchpad scroll direction with `naturalScroll`),
-`looknfeel.lua` (gaps, animations, tearing, scanout, `disable_autoreload`),
-`rules.lua` (game rule with `gaming`, critical-notification and calendar big-view layer
-rules), `gamemode.lua` (Game mode with `gaming`: animations and blur off at every load while `gamemode.json` says so, and `desk_game_mode` for `desk-gamemode`), `bindings.lua` (every bind, through `bind()`; per-host ones gated by `host.lua`), `autostart.lua`.
-
-**Quickshell** (`user/quickshell/`). `shell.qml` loads one line per
-component (in a `LazyLoader` for an optional panel's), and holds the `shell` IPC target, whose `reload` is a soft reload
-of the whole shell (what activation calls through `desk-reload`). Root components, one
-per file:
-
-| File | What |
-|------|------|
-| `Theme.qml` | Palette and fonts from `theme.json` (singleton) |
-| `Host.qml` | This host's part from `host.json` (singleton): `panels`, `shows()` for `shell.qml`'s loaders, `workspaceMonitors`, `internalOutput`, `backlight`, `weatherConfig`, `lidLock`, `recordingDirectory`; not read by the lock, which imports only `Theme.qml` |
-| `Bar.qml` | The bar on every monitor; anchors each drop-down's bar item with `Dropdowns.anchor()` |
-| `Launcher.qml`, `Apps.qml` | Launcher and its app list and ranking (`Apps.rank`, also used for emoji) |
-| `Notifications.qml` | Notification server, the cards' windows (normal and critical), DND, IPC |
-| `Osd.qml` | The pill: volume, mute, output, Bluetooth, and brightness with `osd/backlight.js` (its decisions; node-tested) |
-| `Cheatsheet.qml` | Keybinding sheet from `hyprctl -j binds` |
-| `SessionMenu.qml`, `Polkit.qml` | Centred modals (the session menu's box is `common/MenuBox.qml`) |
-| `Network.qml`, `Audio.qml`, `Calendar.qml`, `System.qml`, `BluetoothPanel.qml`, `Office.qml`, `Fleet.qml`, `Tailscale.qml`, `Tokens.qml`, `Weather.qml`, `Power.qml`, `Recording.qml` | The twelve drop-down panels (each the biggest file of its feature) |
-| `CalendarFull.qml` | The calendar's big view: a centred card 80 % of the monitor, blurred behind (layer rule in `hypr/rules.lua`), in `Dropdowns` as `calendarfull`, no bar item |
-| `Lockscreen.qml`, `LockState.qml` | The shell's side of the lock: IPC `lockscreen`, hold, sleep inhibitor; the launch command and `held` state |
-| `lock.qml` | The lock process itself (a separate Quickshell config) |
-| `greeter.qml` | The login screen, greetd's greeter (a separate Quickshell config, run as the greeter user by `../../nixos/desk-greeter/`; README, "Login screen") |
-
-Directories (`import qs.<dir>`):
-
-| Directory | What |
-|-----------|------|
-| `common/` | Shared by panels: `Style.qml` (singleton: bar metrics, `panelTop`, edge, radius, the cards' `growDuration`, surface, soft, track, scrim colours), `Dropdowns.qml` (singleton registry: `add()` a panel, `closeOthers()`, `anchor()`/`centre()` for placement), `MenuBox.qml` (a centred modal's rows, keycaps and hints, with select, step, second-press arming and keys: the session menu's and the login screen's power menu), `DropCard.qml` (the card, shadow, placement and eased height), `KeyHints.qml` (the drop-downs' footer: hints that wrap, or a wrapped `message` in their place), `LockedList.qml` (loads `locked.json` for an area), `NixTag.qml`, `SectionHeader.qml`, `workspaces.js` (the bar's workspaces per monitor, by connector, `desc:` or the built-in panel; node-tested), `notify.js` (the `gdbus … Notify` command for the shell's three notification senders, its text quoted so gdbus passes it unchanged; node-tested) |
-| `launcher/` | `Calc.qml` (parser, evaluator), `Emoji.qml` (lazy list, search), `emoji.txt` (generated) |
-| `notifications/` | `Card.qml` (one card), `Entry.qml` (timeout, replacement, leave animation) |
-| `network/` | `NetworkPanel.qml` (singleton shared with the bar: `screen`, `toggleRequested`), `SpeedTest.qml` (providers, process, parsing), `Gauge.qml`, `PasswordModal.qml` (the Wi-Fi password modal: masked field, `take()` hands the text over once and empties it), `wifi.js` (all Wi-Fi decisions: section state, rows and order, security words, band and channel, nmcli's access point list, password check, the join/forget/cancel machine and its effects, hints, details, bar look; node-tested) |
-| `audio/` | `AudioPanel.qml` (shared singleton), `Stack.qml` (the DAC drawing), `Modi.qml` (`/proc/asound` reads), `Graph.qml` (`pw-dump`), `Level.qml` (level bar), `NoSignal.qml` (singleton, runs always), `NoiseFilter.qml` (singleton: the noise filter's source and the microphone it runs on, from that node's `desk.noise-filter.target`; N through `desk-noise-filter toggle`; whether the unit exists, from `status` when the panel opens) |
-| `calendar/` | `CalendarPanel.qml` (shared singleton, also the export loader, minute clock and bar hint), `CalendarFullShared.qml` (the big view's singleton: `screen`, `toggleRequested`, `showRequested`), `CalendarActions.qml` (sync, web calendar and flash for one view; one per view, polls only while it is open), `MonthCell.qml` (a big-view day cell), `Reminders.qml` (reminders, digest, held items), `queries.js` (all calendar decisions, the big view's cells and keys included; node-tested) |
-| `system/` | `SystemPanel.qml` (shared singleton), `Sensors.qml` (singleton, every read, at three levels), `profile.js` (the host's description: discovery, what to read when, sections, bar and hover rows, the CPU section's thread bars by core type; node-tested), `decode.js` (gpu_metrics and /proc parsing, throttle decode, when a slow read is due; node-tested), `Machine.qml` (BrightFalls' drawing, picked by `custom.desk.system.machine`), `MachineMbp16.qml` (NightSprings-NixOS' drawing) with `mbp16.js` (its decisions and paths; node-tested), `Ring.qml`, `Temperatures.qml` (bar hover list) |
-| `bluetooth/` | `BluetoothShared.qml` (shared singleton: adapter, devices, RSSI, links, answers, low battery), `Agent.qml` (runs `desk-bt-agent`, open requests), `PairModal.qml`, `services.js`, `devices.js` (node-testable) |
-| `office/` | `OfficeShared.qml` (shared singleton: `screen`, `toggleRequested`, `readOnly`, runs `desk-mqtt` and restarts it, `office` state, `send()`, `failed`), `office.js` (all office decisions: applying helper events, ages, percent ↔ raw, locks, row texts, banners, bar view; node-tested) |
-| `fleet/` | `FleetShared.qml` (shared singleton: `screen`, `toggleRequested`, `said`, `readOnly`, runs `desk-fleet` and restarts it, `fleet` state, `send()`, `open`/`closed` to the helper), `fleet.js` (all fleet decisions: applying helper events, order, header, pipeline, row views and folding, info lines, keys lit, questions, key to command, navigation, footer texts, whether a spinner turns, bar view; node-tested) |
-| `tailscale/` | `TailscaleShared.qml` (shared singleton: `screen`, `toggleRequested`, the light and full `tailscale status` calls, the watchdog, `answer`, the mesh-host file), `tailscale.js` (all Tailscale decisions: a status call's result sorted into a state, the lines over it, the well, groups, rows, chips, second lines, details, copy choices, ssh allowed or why not, key to action, navigation by peer ID, footer hints, bar look, last-seen, expiry and byte wording; node-tested) |
-| `tokens/` | `TokensShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-tokens` only while the panel is open and restarts it, the panel state `st`, `key()`, the limits file and its directory watch, the minute tick, `limits`, `said`), `tokens.js` (all token-panel decisions: applying the helper's answers and events and which of them reset the restart back-off, re-asks, every page's view and texts, key to action, footer hints, the limits file's reading, its "as of" times and the line after R, the bar look, the hand-set `PLAN`; node-tested) |
-| `weather/` | `WeatherShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-weather` always and restarts it, `st`, the open panel's `ui`, `key()`, `send()`, radar off on every close, the minute tick, the coast file), `weather.js` (all weather decisions: applying helper events, which reset the back-off, the forecast and radar pages' views, the bar view, keys, the footer, the errors; node-tested), `paths.js` (the drawings' geometry: art paths, scene layout, rain groups, the radar's projection; node-tested), the drawings `ConditionArt.qml`, `SkyScene.qml`, `HoursStrip.qml`, `RadarMap.qml`, `SensorRow.qml` (the outdoor sensor's battery and link row) (with `ArtSun.qml`, `ArtMoon.qml`, `ArtCloud.qml`, `WarnTriangle.qml`, `SectionLine.qml`), `Tints.qml` (singleton: the art-only tints), `Preview.qml` (every drawing with fixed inputs, for a temporary window; not loaded) |
-| `power/` | `PowerShared.qml` (shared singleton: `screen`, `toggleRequested`, runs `desk-power` on a host with `custom.desk.power` and restarts it, `st`, `limits`, `key()`, `send()`, the lock on an unplug with the lid closed, with `custom.desk.lidLock`), `power.js` (all power decisions: applying the helper's lines, an unplug (`unplugged()`) and logind's lid answer, what the battery is doing, low and critical, the bar look, the panel's view, the picker, the charge button, keys, the footer; node-tested), `Battery.qml` (the drawn battery with its limit tick and bolt, for the bar and the panel) |
-| `recording/` | `RecordingShared.qml` (shared singleton: `screen`, `toggleRequested`, watches `$XDG_RUNTIME_DIR/desk/replay.json` and `gamemode.json` on a host with `custom.desk.panels.recording`, `replay`, `gamemode`, `blinkCount` for the bar's blink after a save), `recording.js` (all recording-panel decisions: reading both files, the state line and why, strips, well, shortcuts, the target picker's monitor and window rows from Hyprland's lists, the Nix rows' fallback, keys to `desk-replay` commands and O to the clips folder, footer, bar look and blink; node-tested) |
-| `tray/` | `TrayMenu.qml` (root component: a tray icon's right-click menu over DBusMenu with `QsMenuOpener`, `tray` in `Dropdowns`; no IPC, no bind, no footer), `TrayShared.qml` (shared singleton: `screen`, `openRequested(item, screen)`), `menu.js` (header name, entry marks; node-tested) |
-| `lock/` | `LockFace.qml`, one monitor's lock face; used by `lock.qml`, and by `greeter.qml` through its optional properties |
-| `greeter/` | `greeter.js`, the login screen's decisions: the field's monitor, greetd's events, the notes (node-tested) |
-
-Imports: each panel imports its own directory and `qs.common`; `Bar.qml`
-imports every feature directory; `Osd.qml` imports `qs.bluetooth` (it shows
-`BluetoothShared.announce`); `Notifications.qml` and `calendar/Reminders.qml` read the
-root `LockState`. No cycles: keep it that way, and don't make one panel
-import another to talk to it (use `Dropdowns`, or D-Bus as Reminders does).
-The lock (`lock.qml`, `lock/`) imports only `Theme.qml`, so a change to
-`Theme.qml` can break the next lock: test it in the lock preview. The login
-screen (`greeter.qml`) imports `Theme.qml`, `lock/`, `common/` and
-`greeter/`: a change to `LockFace.qml` or `common/MenuBox.qml` reaches it.
-
-Names to know: the singleton each panel shares with the bar is
-`network/NetworkPanel.qml`, `audio/AudioPanel.qml`,
-`calendar/CalendarPanel.qml`, `system/SystemPanel.qml`,
-`bluetooth/BluetoothShared.qml`, `office/OfficeShared.qml` (which also
-runs the helper, so the bar has the light and the watts while the panel is
-closed), `fleet/FleetShared.qml` (which also runs the helper, so the bar has
-its count), `tailscale/TailscaleShared.qml`, `tokens/TokensShared.qml`
-(which also holds the limits reading the bar shows), `power/PowerShared.qml`
-(which also runs the helper, so the bar has the battery), `weather/WeatherShared.qml`
-(which also runs the helper, so the bar has the temperature), `recording/RecordingShared.qml`
-(which also watches the recorder's state, so the bar has its look) and, for the tray menu,
-`tray/TrayShared.qml`. `*Panel` and `*Shared` are the same role under two
-names; a new one is `*Shared`. "Panel" does not mean placement only:
-`CalendarPanel` holds the export and the minute clock, and
-`BluetoothShared` the adapter, batteries and remembered answers, because the
-bar, the OSD and the reminders need them while the panel is closed.
-`BluetoothShared` is not named `BluetoothPanel`, which is the root
-component, nor `Bluetooth`, which is Quickshell's own singleton.
-
-To add a drop-down panel: a root file and its line in `shell.qml`; a
-singleton in its directory with `screen` and `toggleRequested(screen)`;
-`Dropdowns.add(name, singleton)` on completion and
-`Dropdowns.closeOthers(name)` when opening; a `DropCard` whose `centre` is
-`Dropdowns.centre(name, screen)`; in `Bar.qml`, the item with
-`Dropdowns.anchor(name, …)` and a click that emits `toggleRequested`; an
-`IpcHandler` with `toggle`; a bind in `bindings.lua`; `KeyHints` at the
-bottom; `LockedList` plus a generator in `modules/nixos/desk.nix` if Nix fixes
-anything it shows. The calendar panel, the shortest, is the model to copy;
-the rest of what changes with it is under "Practices", "Checklists".
 
 ## State and open work
 

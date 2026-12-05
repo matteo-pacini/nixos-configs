@@ -25,6 +25,10 @@ in
     swapDevices = 1;
   };
 
+  # The data disks. docs/nexus/diskpool-handbook.md (inventory, diagram,
+  # totals, changelog row) and docs/nexus/disk-failure-handbook.md (its
+  # examples use these numbers) describe them: a disk added, removed or
+  # renumbered here changes both.
   environment.etc.crypttab.text = ''
     disk0   UUID=acc41b71-316b-45d8-8f0b-7451f07704e5   ${config.age.secrets."nexus/disk0".path}
     disk1   UUID=10b7a53d-00d7-44b8-a939-81e5e97cb39b   ${config.age.secrets."nexus/disk1".path}

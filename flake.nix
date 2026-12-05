@@ -167,6 +167,10 @@
         // import ./modules/home-manager/claude-code/tests {
           pkgs = inputs.nixpkgs.legacyPackages.${system};
         }
+        // import ./tests/repo {
+          pkgs = inputs.nixpkgs.legacyPackages.${system};
+          src = self;
+        }
         // inputs.nixpkgs.lib.optionalAttrs (system == "x86_64-linux") (
           import ./modules/home-manager/desk/tests {
             pkgs = inputs.nixpkgs.legacyPackages.${system};
