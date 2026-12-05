@@ -20,11 +20,6 @@ in
       default = false;
       description = "Enable Darwin-specific aliases (reloadDock)";
     };
-    extraAliases = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
-      default = { };
-      description = "Additional shell aliases";
-    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -44,8 +39,7 @@ in
               sudo nix-collect-garbage --delete-old;
               nix-store --optimize -v;
             '';
-          }
-          // cfg.extraAliases;
+          };
         };
       }
       (lib.mkIf cfg.suggestionAliases {

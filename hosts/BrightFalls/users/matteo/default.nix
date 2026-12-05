@@ -14,42 +14,33 @@
     ./desk.nix
   ];
 
-  home.username = "matteo";
-  home.homeDirectory = "/home/matteo";
-
   home.sessionVariables = {
     NIXOS_OZONE_WL = "1";
-  }
-  // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isx86_64) {
     STEAM_EXTRA_COMPAT_TOOL_PATHS = "${config.home.homeDirectory}/.steam/root/compatibilitytools.d";
   };
 
-  home.packages =
-    with pkgs;
-    [
-      aria2
-      _1password-gui
-      gh
-      rotate-github-key
-      nix-output-monitor
-      qemu
-      quickemu
-      mangohud
-      vulkan-tools
-      mesa-demos
-      prismlauncher
-      telegram-desktop
-      whatsie
-    ]
-    ++ lib.optionals (pkgs.stdenv.hostPlatform.isx86_64) [
-      bottles
-      pcsx2
-      reshade-linux
-      heroic
-      exiled-exchange-2
-      path-of-building-poe2
-      maicord
-    ];
+  home.packages = with pkgs; [
+    aria2
+    _1password-gui
+    gh
+    rotate-github-key
+    nix-output-monitor
+    qemu
+    quickemu
+    mangohud
+    vulkan-tools
+    mesa-demos
+    prismlauncher
+    telegram-desktop
+    whatsie
+    bottles
+    pcsx2
+    reshade-linux
+    heroic
+    exiled-exchange-2
+    path-of-building-poe2
+    maicord
+  ];
 
   custom.nvf.enable = true;
   custom.ghostty.enable = true;

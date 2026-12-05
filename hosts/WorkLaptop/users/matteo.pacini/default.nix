@@ -9,9 +9,6 @@
     ./browser.nix
   ];
 
-  home.username = "matteo.pacini";
-  home.homeDirectory = "/Users/matteo.pacini";
-
   home.packages = with pkgs; [
     coreutils
     tree

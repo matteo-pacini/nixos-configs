@@ -43,7 +43,7 @@
   boot.loader.systemd-boot = {
     enable = true;
     editor = false; # no console kernel-cmdline editing
-    memtest86.enable = pkgs.stdenv.hostPlatform.isx86;
+    memtest86.enable = true;
     configurationLimit = 5;
   };
   boot.loader.efi.canTouchEfiVariables = true;

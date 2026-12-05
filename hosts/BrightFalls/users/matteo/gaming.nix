@@ -1,6 +1,6 @@
-{ pkgs, lib, ... }:
+{ pkgs, ... }:
 {
-  home.file."scripts/steam_disable_http2.sh" = lib.mkIf (pkgs.stdenv.hostPlatform.isx86_64) {
+  home.file."scripts/steam_disable_http2.sh" = {
     executable = true;
     text = ''
       #!/usr/bin/env bash

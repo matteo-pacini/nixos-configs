@@ -2,10 +2,7 @@
 {
   virtualisation.spiceUSBRedirection.enable = true;
 
-  users.extraUsers.matteo.extraGroups = [
-    "kvm"
-    "libvirtd"
-  ];
+  users.users.matteo.extraGroups = [ "libvirtd" ];
 
   programs.virt-manager.enable = true;
 

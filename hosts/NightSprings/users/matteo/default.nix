@@ -6,9 +6,6 @@
     ./browser.nix
   ];
 
-  home.username = "matteo";
-  home.homeDirectory = "/Users/matteo";
-
   home.packages = with pkgs; [
     coreutils
     rsync

@@ -317,10 +317,6 @@ def place-link [target: string, link: string] {
     ^ln -sfn $target $link
 }
 
-def link-names [dll: string, preset: string] {
-    [$"($dll).dll" d3dcompiler_47.dll ReShade_shaders ReShade.ini] | append (if ($preset | is-empty) { [] } else { [$preset] })
-}
-
 def do-install [game: record, dll: string, addon: bool, preset: string] {
     let main = main-path
     let latest = if $addon { "latest_Addon" } else { "latest" }

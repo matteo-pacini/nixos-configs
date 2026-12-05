@@ -1,7 +1,6 @@
 {
   pkgs,
   lib,
-  config,
   ...
 }:
 let
@@ -39,7 +38,7 @@ in
     ];
   };
 
-  services.ananicy = lib.mkIf (config.programs.steam.enable) {
+  services.ananicy = {
     enable = true;
     package = pkgs.ananicy-cpp;
     rulesProvider = pkgs.ananicy-cpp;
