@@ -225,11 +225,11 @@ The image lands in `result/iso/`. Config: `hosts/InstallerISO/default.nix`.
 Scoped to this flake but written with options should you want to crib them:
 
 - **`custom.nix-core`** *(NixOS, Darwin)* — Trusted users, experimental features, extra platforms.
-- **`custom.kernel`** *(NixOS)* — Linux 7.1.
+- **`custom.kernel`** *(NixOS)* — Linux 7.3.
 - **`custom.locale`** *(NixOS)* — Locale, timezone, console keymap and font.
-- **`custom.bluetooth`**, **`custom.fonts`** *(NixOS / Darwin)* — Simple bundles.
+- **`custom.bluetooth`** *(NixOS)*, **`custom.fonts`** *(NixOS / Darwin)* — Simple bundles.
 - **`custom.system-defaults`** *(Darwin)* — Dock, Finder, Touch ID for `sudo`, dark mode.
-- **`programs.git`**, **`programs.ssh`**, **`programs.atuin`**, **`programs.shell-tools`** *(Home Manager)* — Wrappers around their upstream counterparts with my preferences pre-applied.
+- **`custom.git`**, **`custom.ssh`**, **`custom.atuin`**, **`custom.shell-tools`** *(Home Manager)* — Wrappers around their upstream counterparts with my preferences pre-applied.
 - **[`apcupsd-multi`](modules/nixos/apcupsd-multi.nix)** *(NixOS)* — apcupsd configured for multiple UPS units.
 
 ## Packages

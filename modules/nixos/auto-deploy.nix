@@ -19,7 +19,7 @@ in
 
   options.custom.autoDeploy = {
     enable = lib.mkEnableOption "comin pull deployments of the CI-gated `deploy` branch, staged with switch-to-configuration boot";
-    confirm = lib.mkEnableOption "confirmed deployments: comin fetches and builds each new commit, then waits. `comin-deploy` (and the herdr Deploy panel's host menu) releases it with boot or switch, or sets a mode that does so on its own";
+    confirm = lib.mkEnableOption "confirmed deployments: comin fetches and builds each new commit, then waits. `comin-deploy` (also run by the desk's fleet panel) releases it with boot or switch, or sets a mode that does so on its own";
     poll = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -66,7 +66,7 @@ in
       }
       (lib.mkIf cfg.confirm {
         environment.systemPackages = [ cominDeploy ];
-        # wheel writes the mode file, through comin-deploy or the herdr panel.
+        # wheel writes the mode file, through comin-deploy (by hand or from the desk's fleet panel).
         systemd.tmpfiles.rules = [ "d /var/lib/comin-deploy 0775 root wheel -" ];
         systemd.services.comin-deploy-auto = {
           description = "Deploy the generation comin is holding, if the comin-deploy mode says so";

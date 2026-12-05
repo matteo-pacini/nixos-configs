@@ -314,8 +314,7 @@ away: DRM then keeps them connected, Hyprland keeps them on, dark, and the
 [built-in panel](#built-in-panel) stays off. The hub always goes. Writing
 `off` to the connector's DRM `status` does not help (aquamarine scans again
 and keeps the output); turning the output off by its rule does. A
-workaround for the switch, not an upstream bug; `WAIT-FOR manual` in
-`hypr/kvm.lua` and the host's file.
+workaround for the switch, not an upstream bug.
 
 - **The trigger.** The system side (`modules/nixos/desk.nix`) adds a udev
   rule for the hub by port, vendor and product (the hubs behind it are on
@@ -425,7 +424,7 @@ stayed dark for hours until its controller was rebound. With kernel
   its mux in SAFE; binding it attaches the port again with its current
   state, which the route takes as new.
 
-A workaround until drm/apple reconnects such a port; `WAIT-FOR manual` in
+A workaround until drm/apple reconnects such a port; `WAIT-FOR closed` in
 `desk-typec-reprobe.sh` and `modules/nixos/desk.nix`.
 
 - **Never while the KVM is away.** DP and HPD high with the connector
@@ -594,8 +593,8 @@ panels share (the measures in `Style.qml`, the panel registry, the card, key
 hints, the "Set in Nix" loader and tag) are in `common/`; AGENTS.md has the
 code map.
 
-The eleven drop-down panels (network, audio, calendar, system, power,
-Bluetooth, office, fleet, tailscale, tokens, weather) behave alike: each opens under its bar item on that bar's monitor (or the
+The twelve drop-down panels (network, audio, calendar, system, power,
+Bluetooth, office, fleet, tailscale, tokens, weather, recording) behave alike: each opens under its bar item on that bar's monitor (or the
 focused monitor from a key or IPC), centred on the item and kept 6 px inside
 the screen, with the item marked (purple, underlined) while open. Each takes
 the keyboard, closes on Esc or a click outside, and opening one closes the
@@ -622,6 +621,7 @@ which repeat (the lock screen is not guarded).
 | Tailscale | Super+V, bar Tailscale glyph | `tailscale` |
 | Tokens | Super+U, bar item (pie and weekly percentage) | `tokens` |
 | Weather | Super+H, bar item (condition and temperature) | `weather` |
+| Recording | bar replay glyph; Super+Ctrl+R outside a gamemode session (on its picker) | `recording` |
 | Notifications | Super+comma, Super+Shift+comma, Super+Ctrl+comma | `notifications` |
 | Polkit dialog | opens on a request | `polkit` |
 | Lock screen | Super+L, session menu | `lockscreen` |

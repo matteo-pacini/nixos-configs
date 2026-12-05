@@ -3,9 +3,10 @@ import Quickshell
 import Quickshell.Io
 
 // The settings Nix fixes for one panel's area, from
-// ~/.local/share/desk/<area>/locked.json, which desktop-hyprland.nix
-// generates: an array of rows, each with at least a `label` and the `file`
-// that sets it. Read when created and on reload().
+// ~/.local/share/desk/<area>/locked.json, which modules/nixos/desk.nix
+// generates (recording's: the desk's default.nix): an array of rows, each
+// with at least a `label` and the `file` that sets it. Read when created and
+// on reload().
 FileView {
     id: root
 

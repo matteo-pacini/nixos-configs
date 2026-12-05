@@ -93,9 +93,8 @@
       '';
     });
 
-    # opencode sourced from the master pin: its OpenAI-chat mapper reports
-    # OpenRouter's billed usage.cost (#43818, verified on 2.2.1), whereas
-    # nixos-unstable's 2.1.4 still prices OpenRouter turns from the catalog.
+    # opencode sourced from the master pin: it moves fast, so it tracks
+    # master ahead of nixos-unstable (see nixpkgs-master in flake.nix).
     opencode = masterPkgs.opencode;
 
     # Tailscale from the master pin: from 1.106, WireGuard handshakes between
