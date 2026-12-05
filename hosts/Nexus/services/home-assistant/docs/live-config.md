@@ -1,6 +1,6 @@
 # Working on the live half
 
-How to read and change the part of Home Assistant that is not in git: dashboards, UI automations, scenes, helpers, config entries. Read "Repo or HA" in [../AGENTS.md](../AGENTS.md) first.
+How to read and change the part of Home Assistant that is not in git: dashboards, UI automations, scenes, helpers, config entries. Integrations, YAML config, themes, cards and blueprints are in this repo (`default.nix` and this directory) and need a commit and a deploy instead.
 
 Everything here goes through the user's browser, with Claude in Chrome on the HA site. The API calls below are HA internals and can change with an HA release, so each group carries the date it was last used.
 

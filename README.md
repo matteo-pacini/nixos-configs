@@ -43,7 +43,7 @@ nix run nix-darwin -- switch --flake .#<Host>
 nix fmt
 ```
 
-> See [`AGENTS.md`](AGENTS.md) for the full development workflow, cross-platform evaluation tips, and module conventions.
+> See [`AGENTS.md`](AGENTS.md) for the verification commands and the safety rules for agents.
 
 ---
 
@@ -244,7 +244,7 @@ Custom packages live in `packages/` and the overlays:
 
 ## Documentation
 
-- [`AGENTS.md`](AGENTS.md) — Development workflow, conventions, and gotchas for working in this repo.
+- [`AGENTS.md`](AGENTS.md) — Verification commands and safety rules for agents working in this repo.
 - [BrightFalls Install Handbook](docs/brightfalls/install-handbook.md) — Fresh install: backup, disko, encryption, restore, post-boot checks.
 - [Diskpool Handbook](docs/nexus/diskpool-handbook.md) — Nexus storage architecture (LUKS, mergerfs, SnapRAID).
 - [Paperless-ngx Recovery](docs/nexus/paperless-ngx-recovery.md) — Disaster recovery for the document archive.

@@ -178,6 +178,9 @@
             systems.BrightFalls = self.nixosConfigurations.BrightFalls;
             homes."NightSprings-NixOS" =
               self.nixosConfigurations."NightSprings-NixOS".config.home-manager.users.matteo;
+            deskOptions =
+              (self.nixosConfigurations.BrightFalls.options.home-manager.users.type.getSubOptions [ ])
+              .custom.desk;
             deskVMs = deskVM.vms;
           }
           // import ./modules/home-manager/herdr/tests/headless.nix {

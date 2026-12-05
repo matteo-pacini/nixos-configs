@@ -4,7 +4,7 @@ Nix pins the packages and owns the desktop's config files: `~/.config/quickshell
 `~/.config/hypr` and `~/.config/desk` are read-only links to this
 directory's `user/` in the store. A change is made in a checkout, checked
 by the flake checks, and put live by a deploy. This file says what each piece is and how
-it works; how to work on it (process, testing, safety rules, open work) is in
+it works; how to work on it (process and safety rules) is in
 [AGENTS.md](AGENTS.md).
 
 ## Contents
