@@ -1,0 +1,2 @@
+# Fake qs: logs its arguments.
+echo "qs $*" >>"$FAKE/log"

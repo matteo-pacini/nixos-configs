@@ -25,7 +25,8 @@ would arrive; a fake started later begins with it.
 Three names are commands for desk-vm, not for the shell:
   desk-vm-place <panel> [<name>]   in the guest: writes the data file the
                                    shell reads itself (calendar export,
-                                   plan-limit file), times moved to now, or
+                                   plan-limit file, the recorder's state),
+                                   times moved to now, or
                                    sets up the audio panel's microphones
                                    and noise filter in its PipeWire;
                                    no name: control/<panel>'s, or the
@@ -585,7 +586,58 @@ def place_audio(name):
         subprocess.run([real("pw-cli"), "destroy", node], capture_output=True)
 
 
-PLACE = {"calendar": place_calendar, "limits": place_limits, "audio": place_audio}
+# The moment tests/recording-panel/fixtures' times were written for.
+RECORDING_NOW = 1764880300
+# Fixtures that are a replay.json under another name; "down" removes it.
+RECORDING_FILES = {"picker": "off", "picker-long": "off"}
+# The windows each picker fixture opens.
+PICKER_TITLES = {
+    "picker": ("Some Game", "Patch notes"),
+    "picker-long": tuple(f"Window {n}" for n in range(1, 15)),
+}
+
+
+def place_recording(name):
+    # The paths recording/RecordingShared.qml reads; desk-replay and the
+    # gamemode watcher write them on the host.
+    run = os.path.join(os.environ["XDG_RUNTIME_DIR"], "desk")
+    replay = os.path.join(run, "replay.json")
+    if name == "down":
+        if os.path.exists(replay):
+            os.remove(replay)
+        put(os.path.join(run, "gamemode.json"), json.dumps({"active": False, "since": None, "clients": 0, "pids": []}) + "\n")
+        return
+    with open(f"{TESTS}/recording-panel/fixtures/{RECORDING_FILES.get(name, name)}.json") as f:
+        d = json.load(f)
+    delta = int(time.time()) - RECORDING_NOW
+
+    def mv(x):
+        if isinstance(x, dict):
+            return {k: v + delta if k in ("since", "at", "mtime") and isinstance(v, int) else mv(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [mv(v) for v in x]
+        return x
+    d = mv(d)
+    gm = {"active": True, "since": int(time.time()) - 100, "clients": 1, "pids": []} if d["gamemode"] else \
+        {"active": False, "since": None, "clients": 0, "pids": []}
+    put(os.path.join(run, "gamemode.json"), json.dumps(gm) + "\n")
+    put(replay, json.dumps(d) + "\n")
+    if name in PICKER_TITLES:
+        # Windows for the picker's list, from a second Quickshell (it draws
+        # on the guest's llvmpipe, as the shell does), with an app id of its
+        # own: the picker leaves out the desk's org.quickshell.
+        sock = next((s for s in sorted(os.listdir(os.environ["XDG_RUNTIME_DIR"])) if re.fullmatch(r"wayland-\d+", s)), None)
+        conf = os.path.join(STATE, "picker-windows")
+        os.makedirs(conf, exist_ok=True)
+        wins = "".join(f'    FloatingWindow {{ title: "{t}"; implicitWidth: 800; implicitHeight: 450; color: "#1d2a2a" }}\n'
+                       for t in PICKER_TITLES[name])
+        put(os.path.join(conf, "shell.qml"), "import QtQuick\nimport Quickshell\nShellRoot {\n" + wins + "}\n")
+        subprocess.Popen(["qs", "-n", "-p", conf], env=dict(os.environ, WAYLAND_DISPLAY=sock or "wayland-1", QS_APP_ID="picker-window"),
+                         start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+
+
+PLACE = {"calendar": place_calendar, "limits": place_limits, "audio": place_audio, "recording": place_recording}
 
 
 def kind(panel, name):
@@ -602,7 +654,7 @@ def kind(panel, name):
 
 def desk_vm_place():
     if len(ARGS) not in (1, 2) or ARGS[0] not in PLACE:
-        print("usage: desk-vm-place calendar|limits|audio [<name>]", file=sys.stderr)
+        print("usage: desk-vm-place calendar|limits|audio|recording [<name>]", file=sys.stderr)
         sys.exit(2)
     panel = ARGS[0]
     name = ARGS[1] if len(ARGS) == 2 else control(panel)
@@ -650,9 +702,10 @@ FAKES = {
     "cfspeedtest": speed, "speedtest": speed,
     "desk-vm-place": desk_vm_place, "desk-vm-notify": desk_vm_notify, "desk-vm-fixtures": desk_vm_fixtures,
 }
-# Network clients the shell or a helper can start (deploys, GitHub, ssh):
-# logged, nothing run.
-STUBS = ("comin-deploy", "gh", "ssh")
+# Network clients the shell or a helper can start (deploys, GitHub, ssh),
+# and the replay recorder's command (no gsr in the guest): logged, nothing
+# run.
+STUBS = ("comin-deploy", "gh", "ssh", "desk-replay")
 # Called often, or by desk-vm itself.
 QUIET = ("ip", "desk-vm-place", "desk-vm-notify", "desk-vm-fixtures")
 

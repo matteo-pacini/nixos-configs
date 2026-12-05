@@ -1,0 +1,2 @@
+# Fake busctl: logs its arguments.
+echo "busctl $*" >>"$FAKE/log"

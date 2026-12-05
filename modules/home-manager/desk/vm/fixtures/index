@@ -91,6 +91,19 @@ tailscale call:socket-failed
 network wired an invented wired device and route
 network none no device, no route
 
+recording off place off outside gamemode, two clips
+recording armed place on, started with gamemode, a fullscreen game's window
+recording saving place saving the replay
+recording saved place on, a clip saved during this buffer
+recording off-until-next-game place turned off by hand during the game
+recording waiting place gamemode on, no game window yet
+recording manual-monitor place on, started by hand on a monitor
+recording window-closed place off, the captured window closed
+recording failed place off, gsr failed to start
+recording down place desk-replay not running (no replay.json)
+recording picker place off, with two windows opened for the picker
+recording picker-long place off, with fourteen windows opened for the picker
+
 calendar today place the export, dates moved so its day is today
 calendar fixed place the export as written (November 2026)
 calendar none place no export

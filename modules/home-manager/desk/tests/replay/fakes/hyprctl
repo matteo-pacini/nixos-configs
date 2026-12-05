@@ -1,0 +1,11 @@
+# Fake hyprctl: -j clients and -j monitors print $FAKE/clients.json and
+# $FAKE/monitors.json; while $FAKE/hyprctl-down exists it fails.
+echo "hyprctl $*" >>"$FAKE/hyprctl.log"
+if [ -e "$FAKE/hyprctl-down" ]; then exit 1; fi
+for a in "$@"; do
+    case $a in
+    clients) cat "$FAKE/clients.json" ;;
+    monitors) cat "$FAKE/monitors.json" ;;
+    instances) echo '[]' ;;
+    esac
+done

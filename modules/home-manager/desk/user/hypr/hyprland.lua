@@ -9,6 +9,8 @@ require("monitors")
 require("input")
 require("looknfeel")
 require("rules")
+-- After looknfeel: Game mode overrides its animations and blur.
+require("gamemode")
 require("bindings")
 require("autostart")
 

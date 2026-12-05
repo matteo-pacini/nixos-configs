@@ -53,6 +53,11 @@ in
 
   services.lact.enable = true;
 
+  # The desk's replay buffer (custom.desk.panels.recording). The wrapper gives
+  # gsr-kms-server cap_sys_admin for KMS capture; any local user can run it
+  # and so read every monitor's planes. No gsr-ui.
+  programs.gpu-screen-recorder.enable = true;
+
   programs.gamemode = {
     enable = true;
     enableRenice = true;

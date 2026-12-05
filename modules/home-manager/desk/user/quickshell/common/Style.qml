@@ -19,6 +19,9 @@ Singleton {
     readonly property int edge: 6
     // Corner radius of the bar, cards and modals.
     readonly property int radius: 10
+    // The most a drop-down card grows to, border included; longer content
+    // scrolls inside it.
+    readonly property int panelMaxHeight: 463
     // How long a drop-down card takes to ease to a new height, in ms.
     readonly property int growDuration: 200
 

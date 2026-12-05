@@ -19,7 +19,7 @@ Singleton {
     readonly property var file: parse(view.text())
 
     // The optional panels this host runs, by name: audio, calendar, office,
-    // system, weather. Every other component is always on.
+    // recording, system, weather. Every other component is always on.
     readonly property var panels: file.panels ?? ({})
     // Each monitor's own workspaces, by its match in custom.desk.monitors: a
     // connector name or "desc:" and the start of its description.
@@ -49,6 +49,7 @@ Singleton {
             Reminders: "calendar",
             System: "system",
             Office: "office",
+            Recording: "recording",
             Weather: "weather"
         })
 

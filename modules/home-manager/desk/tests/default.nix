@@ -34,6 +34,30 @@ let
     workDir = "@workDir@";
     timeZone = "Europe/London";
   };
+  # desk-replay and desk-share-picker built against the fakes in
+  # replay/fakes/ (their protocol is at the top of each).
+  replayFakes = pkgs.symlinkJoin {
+    name = "desk-replay-fakes";
+    paths =
+      map (name: pkgs.writeShellScriptBin name (builtins.readFile (./replay/fakes + "/${name}")))
+        [
+          "gpu-screen-recorder"
+          "gsr-cli"
+          "hyprctl"
+          "pw-play"
+          "busctl"
+          "qs"
+          "hyprland-share-picker"
+        ];
+  };
+  replayTools = pkgs.callPackage ../desk-replay.nix {
+    gpu-screen-recorder = replayFakes;
+    hyprland = replayFakes;
+    pipewire = replayFakes;
+    systemd = replayFakes;
+    quickshell = replayFakes;
+    xdg-desktop-portal-hyprland = replayFakes;
+  };
 in
 pkgs.lib.fix (self: {
   # Every check in this set but hypr-config (and itself). hypr-config is run
@@ -215,6 +239,49 @@ pkgs.lib.fix (self: {
         touch $out
       '';
 
+  # desk-gamemode (Game mode following Feral GameMode): its debounce and its
+  # reading of the state file on their own, then the helper against a
+  # private D-Bus daemon, with the test playing gamemoded and a fake hyprctl:
+  # the file it writes and the calls it makes through a launch, a relaunch,
+  # its own restart mid-session and the session's end.
+  gamemode-helper =
+    pkgs.runCommand "gamemode-helper-tests"
+      {
+        nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.dbus-fast ])) ];
+      }
+      ''
+        mkdir work
+        python3 -I ${./gamemode/test-desk-gamemode.py} ${../desk-gamemode.py} \
+          ${pkgs.lib.getExe (pkgs.callPackage ../desk-gamemode.nix { })} \
+          ${pkgs.lib.getExe' pkgs.dbus "dbus-daemon"} "$PWD/work"
+        touch $out
+      '';
+
+  # desk-replay (the replay buffer): its pure functions, then the daemon and
+  # its command line against the fakes, with the test playing desk-gamemode's
+  # file and Hyprland's event socket: once per session, off until the next
+  # game, the stop at a session's end (after a save in progress), the wait
+  # for the game's window, the window closing (waiting again mid-session),
+  # saves and their held notification, gsr failing, a restart mid-session.
+  # About 30 s.
+  replay-helper = pkgs.runCommand "replay-helper-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+    mkdir work
+    python3 -I ${./replay/test-desk-replay.py} \
+      ${pkgs.lib.getExe' replayTools.desk-replay "desk-replay"} ${../desk-replay.py} "$PWD/work"
+    touch $out
+  '';
+
+  # desk-share-picker (xdph's picker on a host with recording) against xdph's
+  # window list format and desk-replay's files: a pending request, none (the
+  # fake dialog), the desk's window gone, a malformed list.
+  share-picker = pkgs.runCommand "share-picker-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+    mkdir work
+    python3 -I ${./replay/test-desk-share-picker.py} \
+      ${pkgs.lib.getExe' replayTools.desk-share-picker "desk-share-picker"} ${../desk-share-picker.py} \
+      "$PWD/work"
+    touch $out
+  '';
+
   # The tray menu's library (quickshell/tray/menu.js): the header's name and
   # the entries' marks, by the installed Quickshell's button-type values.
   # The bar's workspaces per monitor (quickshell/common/workspaces.js): by
@@ -289,6 +356,18 @@ pkgs.lib.fix (self: {
     pkgs.runCommand "tailscale-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; }
       ''
         node ${./tailscale-panel}/test-tailscale-panel.js ${../user/quickshell/tailscale}
+        touch $out
+      '';
+
+  # The recording panel's library (quickshell/recording/recording.js)
+  # against hand-written replay.json and gamemode.json files in
+  # recording-panel/fixtures/, and its chords against the binds in
+  # hypr/bindings.lua.
+  recording-panel =
+    pkgs.runCommand "recording-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; }
+      ''
+        node ${./recording-panel}/test-recording-panel.js ${../user/quickshell/recording} \
+          ${../user/hypr/bindings.lua}
         touch $out
       '';
 
@@ -401,6 +480,14 @@ pkgs.lib.fix (self: {
   # BrightFalls' and NightSprings-NixOS' host.lua and with none.
   hypr-input = pkgs.runCommand "hypr-input-tests" { } ''
     ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/input.lua} ${../user/hypr} ${bfHostLua} ${nsHostLua}
+    touch $out
+  '';
+
+  # gamemode.lua's Game mode at a config load, from each gamemode.json, with
+  # BrightFalls' and NightSprings-NixOS' host.lua, and desk_game_mode.on().
+  hypr-gamemode = pkgs.runCommand "hypr-gamemode-tests" { } ''
+    mkdir -p run/desk
+    ${pkgs.lib.getExe pkgs.lua5_5} ${./hypr/gamemode.lua} ${../user/hypr} ${bfHostLua} ${nsHostLua} "$PWD/run"
     touch $out
   '';
 
@@ -626,6 +713,11 @@ pkgs.lib.fix (self: {
   # The config links and the reload hook, read from every desk host's Home
   # Manager configuration at evaluation; builds nothing of the system.
   desk-config-links = import ./desk-config-links.nix { inherit pkgs homes; };
+
+  # xdph's share-picker drop-in restarts xdph when it changes, read from every
+  # desk host's Home Manager configuration at evaluation, and the xdph.conf it
+  # points at sets the picker.
+  xdph-restart = import ./xdph-restart.nix { inherit pkgs homes; };
 
   quickshell-lint = import ./quickshell-lint {
     inherit pkgs;

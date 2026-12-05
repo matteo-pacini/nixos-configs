@@ -7,7 +7,7 @@ in
 {
   custom.desk = {
     # Connector names are the kernel's (/sys/class/drm). Five workspaces per
-    # display; while a monitor is off (game mode turns DP-2 off) its
+    # display; while a monitor is off (single-monitor turns DP-2 off) its
     # workspaces move to, and are created on, the remaining one, and when it
     # comes back Hyprland moves every bound workspace back to its monitor.
     # Wallpapers by description: connector numbers are shared between the two
@@ -34,6 +34,7 @@ in
       audio = true;
       calendar = true;
       office = true;
+      recording = true;
       system = true;
       weather = true;
     };

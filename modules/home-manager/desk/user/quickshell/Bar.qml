@@ -15,6 +15,7 @@ import qs.fleet
 import qs.network
 import qs.office
 import qs.power
+import qs.recording
 import qs.system
 import qs.tailscale
 import qs.tokens
@@ -24,6 +25,7 @@ import "common/workspaces.js" as Workspaces
 import "fleet/fleet.js" as FleetView
 import "office/office.js" as OfficeView
 import "power/power.js" as PowerView
+import "recording/recording.js" as RecordingView
 import "tailscale/tailscale.js" as TailscaleView
 import "network/wifi.js" as WifiView
 import "system/profile.js" as SystemProfile
@@ -39,6 +41,7 @@ Scope {
             menu: "\u{f035c}",
             chip: "\u{f061a}",
             gamepad: "\u{f0297}",
+            replay: "\u{f0459}",
             bluetooth: "\u{f00af}",
             bluetoothConnected: "\u{f00b1}",
             bluetoothOff: "\u{f00b2}",
@@ -70,36 +73,47 @@ Scope {
     readonly property var workspaceMonitors: Host.workspaceMonitors
     readonly property color soft: Style.soft
 
-    // Game mode (Super+Ctrl+G in hypr/bindings.lua) is the only thing that
-    // turns animations off, and it always removes or re-adds DP-2 or reloads
-    // the config, so the option is re-read on those events only.
+    // Game mode: on while Feral GameMode has a session, debounced by
+    // desk-gamemode into this file (a missing or unreadable file: off).
+    readonly property string gameModePath: {
+        const dir = Quickshell.env("XDG_RUNTIME_DIR") || "";
+        return dir !== "" ? dir + "/desk/gamemode.json" : "";
+    }
     property bool gameMode: false
+    property bool gameModeLoaded: false
 
-    Process {
-        id: gameModeQuery
+    // desk-gamemode replaces the file by rename; the watch follows the path.
+    FileView {
+        id: gameModeFile
 
-        command: ["hyprctl", "-j", "getoption", "animations:enabled"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.gameMode = JSON.parse(text).bool === false;
-                } catch (e) {
-                    console.warn("bar: hyprctl getoption:", e.message);
-                }
+        path: root.gameModePath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            root.gameModeLoaded = true;
+            try {
+                root.gameMode = JSON.parse(text()).active === true;
+            } catch (e) {
+                root.gameMode = false;
             }
         }
-    }
-
-    Connections {
-        target: Hyprland
-
-        function onRawEvent(event) {
-            if (["configreloaded", "monitorremoved", "monitoraddedv2"].includes(event.name))
-                gameModeQuery.running = true;
+        onLoadFailed: {
+            root.gameModeLoaded = false;
+            root.gameMode = false;
         }
     }
 
-    Component.onCompleted: gameModeQuery.running = true
+    // FileView watches its file and that file's directory, and neither can
+    // be watched before it exists: until the file has loaded, the
+    // directory's parent is watched for it.
+    FileView {
+        path: root.gameModePath !== "" ? root.gameModePath.slice(0, root.gameModePath.lastIndexOf("/")) : ""
+        preload: false
+        watchChanges: !root.gameModeLoaded
+        printErrors: false
+        onFileChanged: gameModeFile.reload()
+    }
 
     readonly property PwNode sink: Pipewire.defaultAudioSink
 
@@ -456,6 +470,91 @@ Scope {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.glyph.gamepad
                         color: Theme.green
+                    }
+
+                    Item {
+                        id: recording
+
+                        readonly property bool panelOpen: RecordingShared.screen === bar.modelData.name
+                        readonly property var shown: RecordingView.bar(RecordingShared.replay, panelOpen)
+
+                        visible: Host.panels.recording === true
+                        width: recordingGlyph.implicitWidth
+                        height: parent.height
+
+                        Component.onCompleted: Dropdowns.anchor("recording", bar.modelData.name, recording, bar)
+
+                        // Three cyan blinks after each save.
+                        Connections {
+                            target: RecordingShared
+
+                            function onBlinkCountChanged() {
+                                blink.restart();
+                            }
+                        }
+
+                        SequentialAnimation {
+                            id: blink
+
+                            onStopped: recordingGlyph.opacity = 1
+
+                            SequentialAnimation {
+                                loops: 3
+
+                                PropertyAction {
+                                    target: recordingGlyph
+                                    property: "opacity"
+                                    value: 0.15
+                                }
+
+                                PauseAnimation {
+                                    duration: 250
+                                }
+
+                                PropertyAction {
+                                    target: recordingGlyph
+                                    property: "opacity"
+                                    value: 1
+                                }
+
+                                PauseAnimation {
+                                    duration: 250
+                                }
+                            }
+                        }
+
+                        Hover {
+                            hovered: recordingArea.containsMouse
+                        }
+
+                        Glyph {
+                            id: recordingGlyph
+
+                            readonly property string colour: blink.running ? "cyan" : recording.shown.colour
+
+                            anchors.centerIn: parent
+                            text: root.glyph.replay
+                            color: colour === "purple" ? Theme.purple : colour === "green" ? Theme.green : colour === "cyan" ? Theme.cyan : colour === "yellow" ? Theme.yellow : colour === "orange" ? Theme.orange : Theme.comment
+                        }
+
+                        Rectangle {
+                            visible: recording.panelOpen
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 3
+                            width: 14
+                            height: 2
+                            radius: 1
+                            color: Theme.purple
+                        }
+
+                        MouseArea {
+                            id: recordingArea
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: RecordingShared.toggleRequested(bar.modelData.name)
+                        }
                     }
 
                     Row {

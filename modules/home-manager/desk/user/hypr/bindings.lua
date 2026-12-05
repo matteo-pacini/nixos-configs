@@ -114,6 +114,14 @@ screenshot("SUPER + Print", 5, "Edit region in Satty", hl.dsp.exec_cmd(slurped .
 screenshot("SUPER + SHIFT + Print", 6, "Edit monitor in Satty", function()
     hl.dispatch(hl.dsp.exec_cmd("grim -o " .. hl.get_active_monitor().name .. " - | " .. satty))
 end)
+-- The replay buffer (desk-replay). dont_inhibit: they fire even while a
+-- fullscreen game holds a keyboard-shortcuts inhibitor.
+if panels.recording then
+    bind("Recording", "SUPER + CTRL + R", "Replay buffer on/off", hl.dsp.exec_cmd("desk-replay toggle"),
+        { dont_inhibit = true })
+    bind("Recording", "SUPER + ALT + S", "Save replay", hl.dsp.exec_cmd("desk-replay save"),
+        { dont_inhibit = true })
+end
 -- Hyprland gives the portal shortcuts Hex registers no key, so these run
 -- Hex's commands instead. Dictation records while the chord is held: the
 -- release bind matches the modifiers held at press, so letting go of Ctrl or
@@ -128,21 +136,6 @@ bind("Notifications", "SUPER + SHIFT + COMMA", "Dismiss all", hl.dsp.exec_cmd("q
 -- Critical notifications still show.
 bind("Notifications", "SUPER + CTRL + COMMA", "Do not disturb", hl.dsp.exec_cmd("qs ipc call notifications toggleDnd"))
 
-if host.gaming then
-    -- DP-2 off, no animations or blur; again to undo. Turning it off reloads the
-    -- config, which brings back DP-2, animations and blur from the other files
-    -- and resets this flag with the rest of Lua state.
-    local gameMode = false
-    bind("Session", "SUPER + CTRL + G", "Game mode", function()
-        if gameMode then
-            hl.dispatch(hl.dsp.reload_config())
-            return
-        end
-        gameMode = true
-        hl.monitor({ output = "DP-2", disabled = true })
-        hl.config({ animations = { enabled = false }, decoration = { blur = { enabled = false } } })
-    end)
-end
 bind("Session", "SUPER + K", "Keybindings", hl.dsp.exec_cmd("qs ipc call cheatsheet toggle"))
 bind("Session", "SUPER + ESCAPE", "Session menu", hl.dsp.exec_cmd("qs ipc call session toggle"))
 bind("Session", "SUPER + L", "Lock", hl.dsp.exec_cmd(require("lock")))

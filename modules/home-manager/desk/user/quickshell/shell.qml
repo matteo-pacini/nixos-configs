@@ -68,6 +68,10 @@ ShellRoot {
         active: Host.shows("Weather")
         Weather {}
     }
+    LazyLoader {
+        active: Host.shows("Recording")
+        Recording {}
+    }
     TrayMenu {}
     LazyLoader {
         active: Host.shows("Reminders")
