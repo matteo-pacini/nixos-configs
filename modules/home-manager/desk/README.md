@@ -88,7 +88,8 @@ in `desktop.nix`, on every desk host.
 - Games (`steam_app_<id>` or `*.exe` classes, `hypr/rules.lua`, with
   `custom.desk.gaming`) go real
   fullscreen on DP-1 with tearing allowed, the game content type (direct
-  scanout) and the pointer confined.
+  scanout) and the pointer confined. Games in `noScanout` there get content
+  type none instead: composited, never scanned out directly.
 - `defaults/hypr/rescue.lua` keeps Super+Return (terminal), Super+Shift+R
   (reload), Super+Shift+Escape (exit, `uwsm stop`) and the host's
   `custom.desk.rescueBindings` (BrightFalls: Super+Shift+D, restore the
