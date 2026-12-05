@@ -141,7 +141,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `lidSwitch` | The lid's switch, by its name in `hyprctl devices` (`switches`): while the lid is closed the built-in panel stays off, with or without another monitor on ([Built-in panel](#built-in-panel)). Needs `internalOutput`. null: the lid is not read | null | `Apple SMC power/lid events` |
 | `lidLock` | The AC supply's sysfs `online` file: on battery (the file does not read `1`, missing or unreadable included), closing the lid starts the [lock screen](#lock-screen), and so does unplugging the AC with the lid closed ([Built-in panel](#built-in-panel), "Lock on the lid"). Needs `lidSwitch` and `power.enable`. null: the lid never locks | null | `/sys/class/power_supply/macsmc-ac/online` |
-| `panels.{audio,calendar,office,recording,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O; recording: `desk-replay` and its service, the portal's share picker and its drop-in, `recording/locked.json`, Super+Ctrl+R and Super+Alt+S, and it needs the system's `programs.gpu-screen-recorder.enable`). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
+| `panels.{audio,calendar,office,recording,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O; recording: `desk-replay` and its service, the portal's share picker and its drop-in, `recording/locked.json`, Super+R, Super+Ctrl+R and Super+Alt+S, and it needs the system's `programs.gpu-screen-recorder.enable`). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
 | `recording.{replaySeconds,directory}` | The [replay buffer](#recording)'s length in seconds (default 120) and the folder saved replays go to, which the [Recording panel](#recording-panel)'s O opens (default `~/Videos/Recordings`; an absolute path with no spaces or `%`), created when missing by tmpfiles (Home Manager's user rule in or under the home directory, `modules/nixos/desk.nix`'s system rule elsewhere); used only with `panels.recording` | 120; `/games/Recordings` | unused |
 | `power.{enable,low,critical,efficientRefresh,sysfsCapacity,presets}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)); `presets` the power-profiles profiles the panel offers as presets (default all three). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on, `power-saver` and `balanced` |
 | `gaming` | Steam (Super+Shift+S), the games window rule, and [Game mode](#game-mode) while Feral GameMode has a session (the `desk-gamemode` user service) | on | off |
@@ -609,7 +609,7 @@ which repeat (the lock screen is not guarded).
 | Cheat sheet | Super+K | `cheatsheet` |
 | Session menu | Super+Escape, power key | `session` |
 | Network | Super+N, bar network icon | `network` |
-| Audio | Super+A, middle click on bar audio item | `audio` |
+| Audio | Super+A, bar audio item | `audio` |
 | Calendar | Super+C, bar clock | `calendar` |
 | Calendar, big view | Super+Shift+C, F in the calendar panel | `calendarfull` |
 | System | Super+Y, bar temperature chip | `system` |
@@ -620,7 +620,7 @@ which repeat (the lock screen is not guarded).
 | Tailscale | Super+V, bar Tailscale glyph | `tailscale` |
 | Tokens | Super+U, bar item (pie and weekly percentage) | `tokens` |
 | Weather | Super+H, bar item (condition and temperature) | `weather` |
-| Recording | bar replay glyph; Super+Ctrl+R outside a gamemode session (on its picker) | `recording` |
+| Recording | Super+R, bar replay glyph; Super+Ctrl+R outside a gamemode session (on its picker) | `recording` |
 | Notifications | Super+comma, Super+Shift+comma, Super+Ctrl+comma | `notifications` |
 | Polkit dialog | opens on a request | `polkit` |
 | Lock screen | Super+L, session menu | `lockscreen` |
@@ -672,10 +672,34 @@ panel](#token-panel)), the fleet item (a server glyph and the number of hosts th
 `custom.desk.power`, see [Power panel](#power-panel)), Bluetooth, the Tailscale item (see
 [Tailscale panel](#tailscale-panel)), network (a small Wi-Fi mark beside
 it while the radio is on and Wi-Fi is not what it shows, see [Network panel](#network-panel)), and audio. The audio item
-shows the default output's name; left click cycles the output
-(`audio-output-cycle`), right click mutes, the wheel sets the volume in 5 %
-steps, middle click opens the audio panel; a red dot on it means an input
-sends no signal.
+shows the default output's name; a red dot on it means an input sends no
+signal.
+
+#### Bar interactions
+
+Every item with a panel (the clock, recording, weather, tokens, fleet,
+office, system, battery, Bluetooth, Tailscale, network, audio) takes the
+mouse the same way, by `common/bar.js`:
+
+- **Left click** opens or closes its panel on that bar's monitor, as its
+  Super chord does on the focused one.
+- **Right click** runs its one quick action, where it has one: Audio mutes;
+  Bluetooth turns the adapter on or off (as Super+Ctrl+B); Recording runs
+  `desk-replay toggle` (as Super+Ctrl+R, so with the buffer off and no game
+  it opens the panel on its target picker); Office turns the light on or
+  off, or, when it cannot (no light, a lock, no helper), opens the panel with
+  the reason. The others do nothing.
+- **Middle click** does nothing. Audio's output cycle is Super+Shift+O only.
+- **Wheel**: Audio's volume in 5 % steps (capped at 100 %).
+- **Tooltip** (`common/BarTip.qml`): after half a second's rest, under the
+  item and kept 6 px inside the monitor, its name, its chord as keycaps and
+  a line per button or wheel that acts; never while a panel or tray menu is
+  open on that bar. The System chip's tooltip is its temperatures card,
+  which ends with `Super+Y panel`.
+
+The menu button, the workspaces, the window title, the gamepad and the tray
+keep the behaviour described above and have no tooltip. The cheat sheet's
+last group, "Bar", lists these rules.
 
 ### Notifications
 
@@ -747,6 +771,9 @@ focused monitor with the binds in groups over three columns and a filter.
 - Groups appear in the order of their first bind; binds with the same
   description share a row (the digit row and the four arrows collapse to one
   keycap); a description with no group goes under "Other".
+- After the binds' groups comes a fixed "Bar" group, the bar's mouse rules
+  (Left click, Right click, Wheel; `common/bar.js`, [Bar
+  interactions](#bar-interactions)), which the filter and the count include.
 - Typing filters; Esc clears the filter, then closes.
 
 ### Session menu
@@ -908,9 +935,9 @@ figures and the result are read) are described only in
 ### Audio panel
 
 `Audio.qml` (parts in `audio/`), a 400 px panel under the bar's audio item.
-The output switcher stays on the bar (left click cycles, right click mutes,
-wheel sets the volume). Nothing runs while it is closed, except the no-signal
-check.
+On the bar item, right click mutes and the wheel sets the volume;
+Super+Shift+O cycles the output. Nothing runs while it is closed, except the
+no-signal check.
 
 - **The stack** (`audio/Stack.qml`): Magni 2 on Modi 2. The Magni is analog
   and never has a state. The Modi's light is cyan while its ALSA device is
@@ -1187,7 +1214,8 @@ description".
 - **Bar item**: the CPU's temperature (k10temp Tctl) and the eGPU's junction
   temperature, each orange or red near its limit; with the eGPU absent or
   asleep, only the CPU's. Resting the pointer on it lists every temperature
-  in the machine (`system/Temperatures.qml`).
+  in the machine (`system/Temperatures.qml`), with the panel's chord under
+  them.
 - **The panel** draws the UM890 Pro, the OCuLink cable and the DEG1 with the
   RX 6800 XT, its fans turning in proportion to the card's real fan speed.
   Under it, the cable's negotiated link against what the root port can do,
@@ -1302,8 +1330,8 @@ the machine.
 ### Bluetooth panel
 
 `BluetoothPanel.qml` (parts in `bluetooth/`), a 380 px panel under the bar's
-Bluetooth glyph. Super+Ctrl+B (`qs ipc call bluetooth power`) turns the
-adapter on or off without the panel and the OSD pill says which (Super+Shift+B
+Bluetooth glyph. Super+Ctrl+B (`qs ipc call bluetooth power`) or a right
+click on the glyph turns the adapter on or off without the panel and the OSD pill says which (Super+Shift+B
 is Firefox). The bar adds the level in red beside the glyph while a connected
 device reports under 15%.
 
@@ -1404,7 +1432,8 @@ while it keeps failing).
 - **Bar item**: a bulb, yellow and lit while the light is on, hollow
   otherwise, and the sockets' total power now (`— W` while nothing is
   known). Greyed while the values are stale (broker or Zigbee2MQTT down).
-  A click opens the panel.
+  A left click opens the panel; a right click turns the light on or off as
+  Enter does, or opens the panel with the reason when it cannot.
 - **Header tag**: `read only` in orange whenever the helper runs with
   `--read-only`; `live` only when it does not and the broker is up,
   Zigbee2MQTT online and the retained state read; otherwise nothing.
@@ -1809,8 +1838,9 @@ placement, and the replay recorder's state from
 line, the strips, the picker rows, what each key does, when the
 item blinks; node-tested). Only on a host with
 `custom.desk.panels.recording` (BrightFalls): the component, the bar item
-and the file watches are off elsewhere. A click on the bar item opens it,
-or `qs ipc call recording toggle`; it has no bind of its own.
+and the file watches are off elsewhere. A left click on the bar item or
+Super+R opens it (`qs ipc call recording toggle`); a right click on the item
+runs `desk-replay toggle`, as Super+Ctrl+R.
 `desk-replay toggle` (Super+Ctrl+R) outside a gamemode session opens it on
 its target picker (`qs ipc call recording pick`). It is an Overlay surface
 with the keyboard, like every drop-down: never opened over a game by
@@ -3355,6 +3385,13 @@ config on GitHub's runners, cause not known.
   under node: workspaces by connector, by `desc:` prefix, a connector key
   first, none without a description, all of them on the built-in panel
   (`tests/bar-workspaces/`). Under 1 s.
+- `nix build .#checks.x86_64-linux.bar-items`: `common/bar.js` under node:
+  each panel item's left, right and middle click, its tooltip lines and the
+  cheat sheet's Bar group; each item's chord against its bind in
+  `hypr/bindings.lua` (toggling its IPC target, under the same gate as the
+  item); Super+R bound once across `bindings.lua`, `rescue.lua` and
+  BrightFalls' `host.lua`; `Bar.qml` taking every item's buttons and clicks
+  from the module, with no middle click (`tests/bar-items/`). Under 1 s.
 - `nix build .#checks.x86_64-linux.hypr-gamemode`: runs `hypr/gamemode.lua`
   under Lua 5.5 against a recording `hl`, with BrightFalls' and
   NightSprings-NixOS' `host.lua`: what a config load does with an active,

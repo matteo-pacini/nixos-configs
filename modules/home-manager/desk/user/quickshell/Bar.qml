@@ -21,6 +21,7 @@ import qs.tailscale
 import qs.tokens
 import qs.tray
 import qs.weather
+import "common/bar.js" as BarItems
 import "common/workspaces.js" as Workspaces
 import "fleet/fleet.js" as FleetView
 import "office/office.js" as OfficeView
@@ -32,7 +33,8 @@ import "system/profile.js" as SystemProfile
 import "weather/weather.js" as WeatherView
 
 // The top bar, one per monitor. It reserves its height, and steps aside on a
-// monitor whose active workspace has a fullscreen window.
+// monitor whose active workspace has a fullscreen window. Its panel items
+// take their mouse buttons and tooltips from common/bar.js.
 Scope {
     id: root
 
@@ -142,6 +144,38 @@ Scope {
     readonly property bool bluetoothOn: BluetoothShared.on
     readonly property bool bluetoothConnected: bluetoothOn && BluetoothShared.devices.some(d => d.connected)
 
+    // Each panel item's singleton shared with its panel, by its id in bar.js.
+    readonly property var shared: ({
+            calendar: CalendarPanel,
+            recording: RecordingShared,
+            weather: WeatherShared,
+            tokens: TokensShared,
+            fleet: FleetShared,
+            office: OfficeShared,
+            system: SystemPanel,
+            power: PowerShared,
+            bluetooth: BluetoothShared,
+            tailscale: TailscaleShared,
+            network: NetworkPanel,
+            audio: AudioPanel
+        })
+
+    // Item `id`'s quick action (its right click), from the bar on `screen`.
+    function quick(id: string, screen: string): void {
+        if (id === "audio") {
+            if (root.sink?.audio)
+                root.sink.audio.muted = !root.sink.audio.muted;
+        } else if (id === "bluetooth") {
+            BluetoothShared.powerRequested();
+        } else if (id === "recording") {
+            // As Super+Ctrl+R: with the buffer off and no game, desk-replay
+            // opens the panel on its target picker.
+            Quickshell.execDetached(["desk-replay", "toggle"]);
+        } else if (id === "office") {
+            OfficeShared.lightRequested(screen);
+        }
+    }
+
     // power.js's tone names.
     function powerTone(name: string): color {
         return name === "dim" ? Theme.comment : name === "soft" ? root.soft : name === "orange" ? Theme.orange : name === "red" ? Theme.red : name === "green" ? Theme.green : name === "cyan" ? Theme.cyan : Theme.foreground;
@@ -198,6 +232,18 @@ Scope {
                 Hyprland.dispatch(`hl.dsp.focus({ workspace = ${id} })`);
             }
 
+            // A drop-down or tray menu is open under this bar.
+            readonly property bool panelOpen: Object.values(root.shared).concat([TrayShared]).some(s => s.screen === modelData.name)
+
+            // `button` (Qt's value) on panel item `id`, as bar.js maps it.
+            function click(id: string, button: int): void {
+                const what = BarItems.action(id, button);
+                if (what === "panel")
+                    root.shared[id].toggleRequested(modelData.name);
+                else if (what === "quick")
+                    root.quick(id, modelData.name);
+            }
+
             screen: modelData
             visible: !(activeWorkspace?.hasFullscreen ?? false)
             color: "transparent"
@@ -213,6 +259,14 @@ Scope {
             }
             implicitHeight: Style.barHeight
             WlrLayershell.namespace: "desk-bar"
+
+            BarTip {
+                id: tip
+
+                screenWidth: bar.modelData.width
+                blocked: bar.panelOpen
+            }
+
 
             Connections {
                 target: Hyprland
@@ -452,10 +506,17 @@ Scope {
                     MouseArea {
                         id: clockArea
 
+                        readonly property bool calendar: Host.panels.calendar === true
+
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: if (Host.panels.calendar === true)
-                            CalendarPanel.toggleRequested(bar.modelData.name)
+                        acceptedButtons: BarItems.buttons("calendar")
+                        onClicked: mouse => {
+                            if (calendar)
+                                bar.click("calendar", mouse.button);
+                        }
+                        onContainsMouseChanged: if (calendar)
+                            tip.hover(containsMouse, "calendar", clock)
                     }
                 }
 
@@ -553,7 +614,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: RecordingShared.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("recording")
+                            onClicked: mouse => bar.click("recording", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "recording", recording)
                         }
                     }
 
@@ -670,7 +733,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: WeatherShared.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("weather")
+                            onClicked: mouse => bar.click("weather", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "weather", weather)
                         }
                     }
 
@@ -734,7 +799,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: TokensShared.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("tokens")
+                            onClicked: mouse => bar.click("tokens", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "tokens", tokens)
                         }
                     }
 
@@ -793,7 +860,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: FleetShared.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("fleet")
+                            onClicked: mouse => bar.click("fleet", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "fleet", fleet)
                         }
                     }
 
@@ -853,7 +922,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: OfficeShared.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("office")
+                            onClicked: mouse => bar.click("office", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "office", office)
                         }
                     }
 
@@ -919,7 +990,10 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: SystemPanel.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("system")
+                            onClicked: mouse => bar.click("system", mouse.button)
+                            // The temperatures card, below, is System's
+                            // tooltip.
                             onContainsMouseChanged: {
                                 if (containsMouse)
                                     SystemPanel.hoverScreen = bar.modelData.name;
@@ -1002,7 +1076,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: PowerShared.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("power")
+                            onClicked: mouse => bar.click("power", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "power", power)
                         }
                     }
 
@@ -1060,7 +1136,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: BluetoothShared.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("bluetooth")
+                            onClicked: mouse => bar.click("bluetooth", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "bluetooth", bluetooth)
                         }
                     }
 
@@ -1103,7 +1181,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: TailscaleShared.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("tailscale")
+                            onClicked: mouse => bar.click("tailscale", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "tailscale", tailscale)
                         }
                     }
 
@@ -1165,7 +1245,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: NetworkPanel.toggleRequested(bar.modelData.name)
+                            acceptedButtons: BarItems.buttons("network")
+                            onClicked: mouse => bar.click("network", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "network", network)
                         }
                     }
 
@@ -1245,17 +1327,9 @@ Scope {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                            onClicked: mouse => {
-                                if (mouse.button === Qt.MiddleButton) {
-                                    AudioPanel.toggleRequested(bar.modelData.name);
-                                } else if (mouse.button === Qt.RightButton) {
-                                    if (audio.pw)
-                                        audio.pw.muted = !audio.pw.muted;
-                                } else {
-                                    Quickshell.execDetached(["audio-output-cycle"]);
-                                }
-                            }
+                            acceptedButtons: BarItems.buttons("audio")
+                            onClicked: mouse => bar.click("audio", mouse.button)
+                            onContainsMouseChanged: tip.hover(containsMouse, "audio", audio)
                             onWheel: wheel => {
                                 if (!audio.pw || wheel.angleDelta.y === 0)
                                     return;

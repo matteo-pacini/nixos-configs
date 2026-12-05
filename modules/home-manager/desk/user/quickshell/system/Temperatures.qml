@@ -3,10 +3,11 @@ import Quickshell
 import qs
 import qs.common
 import "profile.js" as P
+import "../common/bar.js" as BarItems
 
 // The bar system item's hover list: the temperatures this host's description
-// lists (custom.desk.system.hover), each coloured by its own limit. It takes
-// no keyboard focus and has no keys.
+// lists (custom.desk.system.hover), each coloured by its own limit, and the
+// panel's chord under them. It takes no keyboard focus and has no keys.
 PopupWindow {
     id: root
 
@@ -20,7 +21,7 @@ PopupWindow {
     visible: shown
     color: "transparent"
     implicitWidth: 230
-    implicitHeight: list.implicitHeight + 2
+    implicitHeight: list.y + list.implicitHeight + footer.implicitHeight + 1
     anchor.item: item
     // Centred under the item, as far below the bar as the panels.
     anchor.rect.x: item.width / 2
@@ -40,7 +41,7 @@ PopupWindow {
             x: 14
             y: 9
             width: parent.width - 28
-            bottomPadding: 16
+            bottomPadding: 9
             spacing: 2
 
             Repeater {
@@ -70,6 +71,15 @@ PopupWindow {
                     }
                 }
             }
+        }
+
+        KeyHints {
+            id: footer
+
+            x: 1
+            y: list.y + list.implicitHeight
+            width: parent.width - 2
+            keys: [[BarItems.chordText("system"), "panel"]]
         }
     }
 }

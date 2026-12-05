@@ -92,6 +92,17 @@ Scope {
         send(light.id, light.on ? "off" : "on", null);
     }
 
+    // The bar's quick action. Opens the panel when the light cannot be
+    // switched: no light (the panel says why), locked, or no helper.
+    function quickLight(screen: string): void {
+        if (light && !light.locked && OfficeShared.send(light.id, light.on ? "off" : "on", null))
+            return;
+        if (!open)
+            toggle(screen);
+        if (light)
+            say(light.locked ? O.lockText(office, "light") : "The office helper is not running.");
+    }
+
     function blindAction(action: string): void {
         if (!blind)
             return;
@@ -207,6 +218,9 @@ Scope {
 
         function onToggleRequested(screen) {
             root.toggle(screen);
+        }
+        function onLightRequested(screen) {
+            root.quickLight(screen);
         }
         function onFailed(device, text) {
             if (root.open)

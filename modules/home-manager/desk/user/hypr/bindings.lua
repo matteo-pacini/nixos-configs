@@ -164,6 +164,10 @@ bind("Session", "SUPER + U", "Tokens", hl.dsp.exec_cmd("qs ipc call tokens toggl
 if panels.weather then
     bind("Session", "SUPER + H", "Weather", hl.dsp.exec_cmd("qs ipc call weather toggle"))
 end
+-- Super+Ctrl+R is the replay buffer on/off, Super+Shift+R the reload.
+if panels.recording then
+    bind("Session", "SUPER + R", "Recording", hl.dsp.exec_cmd("qs ipc call recording toggle"))
+end
 -- Super+Shift+B is Firefox.
 bind("Session", "SUPER + CTRL + B", "Bluetooth on/off", hl.dsp.exec_cmd("qs ipc call bluetooth power"))
 -- logind must ignore a short press (HandlePowerKey), or it powers off before

@@ -323,6 +323,17 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
+  # The bar's panel items under the mouse (quickshell/common/bar.js): each
+  # button's action, the tooltip's lines, the cheat sheet's Bar group; each
+  # chord against its bind in hypr/bindings.lua, gated as its item; Super+R
+  # bound once across bindings.lua, rescue.lua and BrightFalls' host.lua;
+  # Bar.qml's clicks through the module, with no middle click.
+  bar-items = pkgs.runCommand "bar-items-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node ${./bar-items/test-bar-items.js} ${../user/quickshell/common} ${../user/hypr/bindings.lua} \
+      ${../defaults/hypr/rescue.lua} ${bfHostLua} ${../user/quickshell/Bar.qml}
+    touch $out
+  '';
+
   # The tray menu's library (quickshell/tray/menu.js): the header's name and
   # the entries' marks, by the installed Quickshell's button-type values.
   tray-panel = pkgs.runCommand "tray-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''

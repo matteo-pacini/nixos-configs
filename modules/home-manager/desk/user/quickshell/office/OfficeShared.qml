@@ -25,6 +25,9 @@ Singleton {
 
     // Asks Office.qml to open the panel on `screen`, or close it.
     signal toggleRequested(string screen)
+    // Asks Office.qml to turn the light on or off, or, when it cannot, to
+    // open the panel on `screen` with the reason in its footer.
+    signal lightRequested(string screen)
     // A command for `device` did not take effect; `text` says so for the
     // footer.
     signal failed(string device, string text)

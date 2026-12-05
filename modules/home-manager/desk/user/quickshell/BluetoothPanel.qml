@@ -710,6 +710,9 @@ Scope {
         function onToggleRequested(screen) {
             root.toggle(screen);
         }
+        function onPowerRequested() {
+            root.power();
+        }
     }
 
     IpcHandler {
