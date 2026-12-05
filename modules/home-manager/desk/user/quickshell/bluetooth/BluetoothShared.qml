@@ -39,6 +39,8 @@ Singleton {
 
     // Asks BluetoothPanel.qml to open the panel on `screen`, or close it.
     signal toggleRequested(string screen)
+    // Asks BluetoothPanel.qml to turn the adapter on or off, as Super+Ctrl+B.
+    signal powerRequested
     // A line for the OSD pill (Osd.qml), such as "Bluetooth on", and whether
     // Bluetooth is on, which picks the pill's glyph.
     signal announce(string text, bool on)

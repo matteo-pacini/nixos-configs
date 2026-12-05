@@ -4,11 +4,13 @@ import qs
 // A separator and the key hints for the bottom of a drop-down panel, `keys`
 // as [key, action] pairs, wrapping onto more lines when they need it. While
 // `message` is not empty it shows in their place, in `messageColor`, wrapped;
-// the footer's height follows whichever is shown.
+// the footer's height follows whichever is shown. With `stacked`, each pair
+// takes a line of its own.
 Column {
     id: root
 
     property var keys: []
+    property bool stacked: false
     property string message: ""
     property color messageColor: Theme.yellow
 
@@ -31,7 +33,7 @@ Column {
             y: 8
             width: parent.width - 28
             visible: root.message === ""
-            spacing: 14
+            spacing: root.stacked ? 3 : 14
 
             Repeater {
                 model: root.keys
@@ -39,6 +41,7 @@ Column {
                 Text {
                     required property var modelData
 
+                    width: root.stacked ? hints.width : implicitWidth
                     text: `<font color="${Theme.cyan}">${modelData[0]}</font> ${modelData[1]}`
                     textFormat: Text.StyledText
                     color: Theme.comment

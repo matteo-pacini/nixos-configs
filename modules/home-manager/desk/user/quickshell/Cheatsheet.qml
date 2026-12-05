@@ -5,20 +5,23 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.common
+import "common/bar.js" as BarItems
 
 // The keybinding cheat sheet, on the focused monitor. Toggled over IPC:
 //   qs ipc call cheatsheet toggle
 // Lists the running Hyprland's binds that have a description, read with
 // `hyprctl -j binds` when it opens and after each config reload. The text of
 // a description before the first ": " is its group, else the group is
-// "Other"; binds with the same description share a row.
+// "Other"; binds with the same description share a row. A fixed "Bar"
+// group, the bar's mouse buttons, follows the binds' groups.
 Scope {
     id: root
 
     property bool open: false
     // `hyprctl -j binds` output, parsed.
     property var binds: []
-    readonly property var groups: grouped(binds)
+    // The binds' groups, then the bar's mouse rules (common/bar.js).
+    readonly property var groups: grouped(binds).concat([BarItems.CHEATSHEET])
     readonly property var shown: filtered(groups, input.text)
     readonly property int rowCount: groups.reduce((n, g) => n + g.rows.length, 0)
     readonly property int shownCount: shown.reduce((n, g) => n + g.rows.length, 0)
@@ -29,7 +32,6 @@ Scope {
     readonly property int rowHeight: 27
     readonly property int groupGap: 16
     readonly property color soft: Style.soft
-    readonly property color keyFill: Qt.tint(Theme.background, Qt.rgba(Theme.currentLine.r, Theme.currentLine.g, Theme.currentLine.b, 0.45))
 
     readonly property var keyNames: ({
             space: "Space",
@@ -463,35 +465,10 @@ Scope {
                                                     Repeater {
                                                         model: row.modelData.keys
 
-                                                        // A keycap: the border colour shows 1 px
-                                                        // round the fill and 2 px under it.
-                                                        Rectangle {
+                                                        Keycap {
                                                             required property string modelData
 
-                                                            width: cap.implicitWidth + 14
-                                                            height: cap.implicitHeight + 5
-                                                            radius: 5
-                                                            color: Theme.currentLine
-
-                                                            Rectangle {
-                                                                anchors.fill: parent
-                                                                anchors.margins: 1
-                                                                anchors.bottomMargin: 2
-                                                                radius: 4
-                                                                color: root.keyFill
-                                                            }
-
-                                                            Text {
-                                                                id: cap
-
-                                                                x: 7
-                                                                y: 2
-                                                                text: parent.modelData
-                                                                color: Theme.foreground
-                                                                font.family: Theme.fontMono
-                                                                font.pixelSize: 11
-                                                                font.weight: Font.Medium
-                                                            }
+                                                            text: modelData
                                                         }
                                                     }
                                                 }

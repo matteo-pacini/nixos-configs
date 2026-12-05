@@ -257,6 +257,23 @@ From the token panel's deploy, done or not by now, no report says:
   offscreen from `weather/Preview.qml` and checked against the design. Not
   seen in the live panel, nor with the real sensor's link quality; whether
   its figures fall in useful bands is expected only.
+- Bar interactions (README, "Bar interactions"): left click opens each
+  item's panel, right click its quick action (Audio mute, Bluetooth power,
+  Recording `desk-replay toggle`, Office light), no middle click, Super+R for
+  the recording panel, the tooltips, System's card footer and the cheat
+  sheet's Bar group. Tested: `common/bar.js`, the chords against
+  `bindings.lua` (gates included) and `Bar.qml`'s wiring under node
+  (`bar-items`); `quickshell-lint` and `hypr-config` accept the change.
+  Seen only in BrightFalls' desk-vm (headless, fixtures), with the
+  tooltips opened through a temporary IPC hook since removed: the Audio,
+  Bluetooth, Recording and Calendar tooltips, none while the audio panel is
+  open, System's card with `Super+Y panel`, the cheat sheet with Recording
+  on Super+R and the Bar group (52 of 52). Never done: a real pointer
+  (hover timing, a click of any button), Super+R in a reloaded session, the
+  filter matching the Bar rows, NightSprings-NixOS' bar (Power's tooltip),
+  Bluetooth power and `desk-replay toggle` from the bar. Office's right
+  click switches the real light: never without the owner's eyes; the owner
+  presses it first, including its no-helper and locked cases.
 - Calendar big view (Super+Shift+C, F from the drop-down): built and
   checked only (lint, verify-config, node); never loaded, seen or keyed
   live; the blur and the dim never seen.
