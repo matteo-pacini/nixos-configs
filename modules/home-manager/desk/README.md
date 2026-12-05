@@ -2192,8 +2192,9 @@ gsr-ui.
   `desk-replay` sends waits while any monitor shows a fullscreen (mode 2)
   window, as [Calendar reminders](#calendar-reminders) do, so a save during
   a game is announced after it; nothing is drawn over the game.
-- **Binds**: Super+Ctrl+R and Super+Alt+S, in "Capture and dictation",
-  with `dont_inhibit` (they work while a game holds a shortcuts inhibitor).
+- **Binds**: Super+Ctrl+R and Super+Alt+S, in their own cheat-sheet group,
+  "Recording", just after "Capture and dictation", with `dont_inhibit` (they
+  work while a game holds a shortcuts inhibitor).
 - **Nothing runs while hidden**, except `desk-replay daemon` itself: it
   reads `gamemode.json`'s `stat` once a second and listens to Hyprland's
   event socket, querying `hyprctl` only while a buffer runs or waits, or a
