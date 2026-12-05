@@ -328,7 +328,10 @@ symlinks, and activation copies each enabled mod into
   by principal: label, device, OS). `space-tree` draws `HOSTS`. A new mesh host needs an entry in
   `lib/host-kinds.nix`, which an assertion in `workbench.nix` enforces.
 - **Back to the default branch** (`lib/back.js`, `mods/back-to-master`):
-  `space-menu`'s item opens the dialog. Its probes and the run are each one
+  `space-menu`'s item opens the dialog on the folder the menu probed, the
+  space's place (`lib/place.js` `place`: its pinned home, else the first
+  pane's folder, the one Claude Code reports for a Claude Code pane). Its
+  probes and the run are each one
   `sh -c`, so a remote space costs one round trip per step. The run (save,
   switch, fast-forward, delete) must stay one exec: Esc closes the dialog
   even while it runs, and that ends the dialog's tasks but not an exec

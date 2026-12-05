@@ -83,3 +83,11 @@ test("unpinned, the worktree items use the live place", async () => {
   choose(view, "Open worktree");
   assert.deepEqual(calls.find(([n]) => n === "openOverlay")[1].props, { space: "s1", action: "open", folder: "/home/u/live" });
 });
+
+test("Back to the default branch opens the dialog on the pinned home", async () => {
+  const { view } = await start({ s1: "/home/u/pinned" });
+  view.git = { info: { linked: false } };
+  view.probe = { git: "yes", default: "master", branch: "feat" };
+  choose(view, "Back to master");
+  assert.deepEqual(calls.find(([n]) => n === "openOverlay")[1].props, { space: "s1", folder: "/home/u/pinned" });
+});
