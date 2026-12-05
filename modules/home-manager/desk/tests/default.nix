@@ -8,11 +8,14 @@
 # NightSprings-NixOS'.
 # systems: BrightFalls' NixOS system (nixosSystem's result), whose tmpfiles
 # rules host-files reads, as is and with its replays folder under home.
+# deskOptions: the custom.desk option declarations, which readme-options
+# checks the README documents.
 # deskVMs: the desk VMs (lib/desk-vm.nix), which desk-vm-eval evaluates.
 {
   pkgs,
   homes,
   systems,
+  deskOptions,
   deskVMs,
 }:
 let
@@ -759,4 +762,35 @@ pkgs.lib.fix (self: {
     inherit pkgs;
     hostLua = bfHostLua;
   };
+
+  # Every custom.desk option is in the README's "Per-host data" table or
+  # named in backticks there.
+  readme-options =
+    let
+      paths = map (d: pkgs.lib.last (pkgs.lib.splitString "custom.desk." d.name)) (
+        builtins.filter (d: d.visible && !d.internal) (pkgs.lib.optionAttrSetToDocList deskOptions)
+      );
+    in
+    pkgs.runCommand "desk-readme-options" { } ''
+      bash ${./readme-options.sh} ${pkgs.writeText "desk-options" (pkgs.lib.concatLines paths)} ${../README.md}
+      touch $out
+    '';
+
+  # user/ is shared by every desk host and goes into the store as plain
+  # source: a host name there belongs in a custom.desk option (host.json or
+  # host.lua), and a store path there is no reference Nix keeps alive.
+  desk-user-tree = pkgs.runCommand "desk-user-tree" { } ''
+    cd ${../user}
+    bad=0
+    if grep -rnE 'BrightFalls|NightSprings|CauldronLake|WorkLaptop|Nexus' \
+      --include='*.qml' --include='*.js' --include='*.lua' .; then
+      echo "host names in user/: make the value a custom.desk option" >&2
+      bad=1
+    fi
+    if grep -rn '/nix/store/' .; then
+      echo "store paths in user/: pass them on a command line" >&2
+      bad=1
+    fi
+    [ "$bad" = 0 ] && touch $out
+  '';
 })

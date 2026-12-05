@@ -3,8 +3,15 @@
 # Recipients are the hosts' keys in lib/ssh-mesh.nix: ageKey (post-quantum),
 # or hostKey (/etc/ssh/ssh_host_ed25519_key.pub) for a host without one.
 #
-# To re-encrypt all secrets after modifying this file:
-#   cd secrets && agenix --rekey -i /path/to/valid/identity
+# To re-encrypt all secrets after modifying this file, on a host they are
+# encrypted to (only Nexus' post-quantum identity is backed up):
+#   cd secrets && agenix --rekey -i /etc/agenix/host-pq.key
+# Piping a new value into `agenix -e` needs no identity. `agenix -c` checks
+# ssh recipients only, so it reports every post-quantum file as failed.
+# repo-secrets (tests/repo/secrets.nix) checks every host can decrypt what it
+# reads. Values committed before 2026-12, and any file on ssh recipients, are
+# classical X25519 in public git history: treat them as public; re-encrypting
+# an old value does not protect it, a new value does.
 
 let
   inherit (import ../lib/ssh-mesh.nix) hosts;
