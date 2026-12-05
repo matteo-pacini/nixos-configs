@@ -46,6 +46,9 @@ in
   "nexus/fuel-finder.age".publicKeys = [ nexusPq ];
   "nexus/fuel-finder-station.age".publicKeys = [ nexusPq ];
   "nexus/ssh-mesh-ca.age".publicKeys = [ nexusPq ];
+  # Claude subscription token (claude setup-token) for the agent container's
+  # worker (hosts/Nexus/services/temporal-stack).
+  "nexus/claude-oauth.age".publicKeys = [ nexusPq ];
 
   "worklaptop/attic-netrc.age".publicKeys = [ worklaptopPq ];
 

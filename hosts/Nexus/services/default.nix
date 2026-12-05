@@ -30,6 +30,7 @@
     ./immich.nix
     ./tailscale-r53.nix
     ./victoriametrics.nix
+    ./temporal-stack
   ];
 
   systemd.tmpfiles.rules = [

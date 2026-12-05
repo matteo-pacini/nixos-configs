@@ -1,0 +1,373 @@
+# Temporal and an agent worker, in two NixOS containers on routed veths.
+#
+# temporal (10.250.0.2): PostgreSQL 16, the Temporal server and its web UI.
+#   It may answer the agent on 7233 and the host on 8233 (Caddy), and opens
+#   no connection out of the container.
+# agent (10.250.0.6): the worker, with Claude Code on its PATH and the
+#   subscription token as a systemd credential. It may reach the internet and
+#   temporal:7233, nothing on the LAN, the tailnet or the host.
+#
+# Isolation from the host's Nix: a container gets the host's /nix/store and
+# nix DB read-only and its nix-daemon socket, and container root talks to that
+# daemon as host root, a trusted user that can add paths to the host store.
+# Both containers get the socket covered by an inaccessible node
+# (--inaccessible, applied after the module's binds), so nobody in them
+# reaches the daemon; the store stays readable. That alone closes the store.
+# privateUsers = "pick" is on top: container uids map to an unprivileged host
+# range, so a process that escapes a container is not host root. It binds
+# /nix with idmapped mounts, which the store's filesystem must support (XFS
+# does; an overlay does not). The VM test in test.nix checks both.
+#
+# State lives in /var/lib/nixos-containers/<name>, which no module deletes when
+# a container is removed. Temporal's database is dumped nightly inside its
+# container and copied out by backup.nix.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  temporal = {
+    hostAddress = "10.250.0.1";
+    localAddress = "10.250.0.2";
+  };
+  agent = {
+    hostAddress = "10.250.0.5";
+    localAddress = "10.250.0.6";
+  };
+  frontendPort = 7233;
+  uiPort = 8233;
+
+  isolation = {
+    privateUsers = "pick";
+    extraFlags = [ "--inaccessible=/nix/var/nix/daemon-socket" ];
+  };
+
+  # The host's resolver is the stub at 127.0.0.53, which does not exist in a
+  # container's network namespace.
+  resolver.networking = {
+    useHostResolvConf = false;
+    inherit (config.networking) nameservers;
+  };
+
+  sqlStore = databaseName: {
+    sql = {
+      pluginName = "postgres12_pgx";
+      inherit databaseName;
+      # Peer auth over the socket: connectAttributes.host is the socket
+      # directory; the plugin still requires an address.
+      connectAddr = "localhost:5432";
+      connectProtocol = "tcp";
+      connectAttributes.host = "/run/postgresql";
+      user = "temporal";
+      password = "";
+      maxConns = 20;
+      maxIdleConns = 20;
+      maxConnLifetime = "1h";
+    };
+  };
+in
+{
+  networking.nat = {
+    enable = true;
+    # "ve-*", not the manual's "ve-+": under nftables the name is matched as
+    # written, and "ve-+" matches no interface.
+    internalInterfaces = [ "ve-*" ];
+    externalInterface = "eno1";
+  };
+
+  # networkd's stock 80-container-ve.network would otherwise configure the
+  # veths: its own addresses, a DHCP server, masquerading, and global IPv6
+  # forwarding.
+  systemd.network.networks."10-nixos-containers" = {
+    matchConfig.Name = "ve-* vb-*";
+    linkConfig.Unmanaged = true;
+  };
+
+  # The host firewall filters no forwarded traffic (filterForward is off), so
+  # this is the containers' egress policy. A drop here is final whatever
+  # another table accepts.
+  networking.nftables.tables.temporal-stack = {
+    family = "inet";
+    content = ''
+      chain input {
+        type filter hook input priority filter; policy accept;
+        iifname { "ve-temporal", "ve-agent" } ct state established,related accept
+        iifname { "ve-temporal", "ve-agent" } drop
+      }
+
+      chain forward {
+        type filter hook forward priority filter; policy accept;
+        iifname "ve-temporal" ct state established,related accept
+        iifname "ve-temporal" drop
+        iifname "ve-agent" ip daddr ${temporal.localAddress} tcp dport ${toString frontendPort} accept
+        iifname "ve-agent" ip daddr {
+          0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+          172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15,
+          224.0.0.0/4, 240.0.0.0/4
+        } drop
+        iifname "ve-agent" meta nfproto ipv6 drop
+      }
+    '';
+  };
+
+  containers.temporal = isolation // {
+    autoStart = true;
+    privateNetwork = true;
+    inherit (temporal) hostAddress localAddress;
+
+    config = {
+      imports = [ resolver ];
+      system.stateVersion = "26.05";
+      nixpkgs.pkgs = pkgs;
+
+      networking.nftables.enable = true;
+      networking.firewall.extraInputRules = ''
+        ip saddr ${agent.localAddress} tcp dport ${toString frontendPort} accept
+        ip saddr ${temporal.hostAddress} tcp dport ${toString uiPort} accept
+      '';
+
+      users.users.temporal = {
+        isSystemUser = true;
+        group = "temporal";
+      };
+      users.groups.temporal = { };
+
+      services.postgresql = {
+        enable = true;
+        # Pinned: stateVersion 26.05 would pick 17, and a major bump needs a
+        # manual pg_upgrade or dump and restore.
+        package = pkgs.postgresql_16;
+        ensureDatabases = [
+          "temporal"
+          "temporal_visibility"
+        ];
+        ensureUsers = [
+          {
+            name = "temporal";
+            ensureDBOwnership = true;
+          }
+        ];
+      };
+      # ensureDBOwnership only covers the database named like the role.
+      systemd.services.postgresql-setup.postStart = ''
+        psql -tAc 'ALTER DATABASE "temporal_visibility" OWNER TO "temporal";'
+      '';
+
+      services.postgresqlBackup = {
+        enable = true;
+        startAt = "*-*-* 02:30:00";
+      };
+
+      # Brings both databases to the server's schema. setup-schema -v 0.0 only
+      # creates the version table, so every boot can run it; never -s/-f here,
+      # whose bare CREATEs fail on an existing schema.
+      systemd.services.temporal-schema = {
+        description = "Temporal database schema";
+        before = [ "temporal.service" ];
+        requiredBy = [ "temporal.service" ];
+        after = [ "postgresql-setup.service" ];
+        requires = [ "postgresql-setup.service" ];
+        path = [ pkgs.temporal ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = "temporal";
+          Group = "temporal";
+        };
+        script = ''
+          schemas=${pkgs.temporal}/share/schema/postgresql/v12
+          for pair in temporal:temporal temporal_visibility:visibility; do
+            db=''${pair%%:*}
+            dir=''${pair##*:}
+            t() {
+              temporal-sql-tool --plugin postgres12_pgx --ep localhost -p 5432 \
+                -u temporal --db "$db" --ca host=/run/postgresql "$@"
+            }
+            t setup-schema -v 0.0
+            t update-schema -d "$schemas/$dir/versioned"
+          done
+        '';
+      };
+
+      services.temporal = {
+        enable = true;
+        settings = {
+          log = {
+            stdout = true;
+            level = "info";
+          };
+          # Every service binds all addresses so the agent reaches the
+          # frontend; the firewall above keeps the others in.
+          services =
+            lib.mapAttrs
+              (name: ports: {
+                rpc = {
+                  inherit (ports) grpcPort membershipPort;
+                  bindOnIP = "0.0.0.0";
+                }
+                // lib.optionalAttrs (name == "frontend") { httpPort = 7243; };
+              })
+              {
+                frontend = {
+                  grpcPort = frontendPort;
+                  membershipPort = 6933;
+                };
+                history = {
+                  grpcPort = 7234;
+                  membershipPort = 6934;
+                };
+                matching = {
+                  grpcPort = 7235;
+                  membershipPort = 6935;
+                };
+                worker = {
+                  grpcPort = 7239;
+                  membershipPort = 6939;
+                };
+              };
+          # Required once services bind 0.0.0.0, or the server exits.
+          global.membership.broadcastAddress = temporal.localAddress;
+          persistence = {
+            defaultStore = "default";
+            visibilityStore = "visibility";
+            # Fixed for the life of the cluster: changing it needs a new
+            # database.
+            numHistoryShards = 4;
+            datastores.default = sqlStore "temporal";
+            datastores.visibility = sqlStore "temporal_visibility";
+          };
+          clusterMetadata = {
+            enableGlobalNamespace = false;
+            failoverVersionIncrement = 10;
+            masterClusterName = "active";
+            currentClusterName = "active";
+            clusterInformation.active = {
+              enabled = true;
+              initialFailoverVersion = 1;
+              rpcName = "frontend";
+              rpcAddress = "127.0.0.1:${toString frontendPort}";
+              httpAddress = "127.0.0.1:7243";
+            };
+          };
+          dcRedirectionPolicy.policy = "noop";
+        };
+      };
+      # The module allows only network sockets; the database is on a Unix
+      # socket. Merges with the module's list.
+      systemd.services.temporal.serviceConfig.RestrictAddressFamilies = [ "AF_UNIX" ];
+
+      # The server creates no namespace; workers use "default".
+      systemd.services.temporal-namespace = {
+        description = "Temporal default namespace";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "temporal.service" ];
+        requires = [ "temporal.service" ];
+        path = [ pkgs.temporal-cli ];
+        environment.HOME = "/tmp";
+        # exec, not oneshot: the loop below must not hold up boot, or
+        # container@temporal times out waiting for the container to be ready
+        # and restarts it.
+        serviceConfig = {
+          Type = "exec";
+          RemainAfterExit = true;
+          DynamicUser = true;
+          PrivateTmp = true;
+        };
+        # Waits out the frontend's start-up: both commands fail until it
+        # answers.
+        script = ''
+          ns() {
+            temporal operator namespace "$1" --namespace default \
+              --address 127.0.0.1:${toString frontendPort}
+          }
+          until ns describe >/dev/null 2>&1 || ns create; do
+            sleep 2
+          done
+        '';
+      };
+
+      environment.etc."temporal-ui/development.yaml".text = ''
+        temporalGrpcAddress: 127.0.0.1:${toString frontendPort}
+        host: 0.0.0.0
+        port: ${toString uiPort}
+        enableUi: true
+        defaultNamespace: default
+      '';
+      systemd.services.temporal-ui-server = {
+        description = "Temporal web UI";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "temporal.service" ];
+        serviceConfig = {
+          ExecStart = "${pkgs.temporal-ui-server}/bin/temporal-ui-server --root / --config /etc/temporal-ui -e development start";
+          DynamicUser = true;
+          Restart = "on-failure";
+        };
+      };
+    };
+  };
+
+  containers.agent = isolation // {
+    autoStart = true;
+    privateNetwork = true;
+    inherit (agent) hostAddress localAddress;
+    # A rotated token reaches the worker at the next restart of
+    # container@agent; a host switch does not restart it.
+    extraFlags = isolation.extraFlags ++ [
+      "--load-credential=claude-oauth:${config.age.secrets."nexus/claude-oauth".path}"
+    ];
+
+    config = {
+      imports = [ resolver ];
+      system.stateVersion = "26.05";
+      # The host's packages: overlays (claude-code from nixpkgs-master) and
+      # allowUnfree.
+      nixpkgs.pkgs = pkgs;
+
+      # A system uid: 1000 is matteo's on the host.
+      users.users.agent-worker = {
+        isSystemUser = true;
+        group = "agent-worker";
+        home = "/var/lib/agent-worker";
+      };
+      users.groups.agent-worker = { };
+
+      systemd.services.agent-worker = {
+        description = "Temporal agent worker";
+        wantedBy = [ "multi-user.target" ];
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        path = [ pkgs.claude-code ];
+        # No ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or apiKeyHelper: each
+        # outranks CLAUDE_CODE_OAUTH_TOKEN.
+        environment = {
+          TEMPORAL_ADDRESS = "${temporal.localAddress}:${toString frontendPort}";
+          HOME = "/var/lib/agent-worker";
+          CLAUDE_CONFIG_DIR = "/var/lib/agent-worker/.claude";
+        };
+        serviceConfig = {
+          User = "agent-worker";
+          Group = "agent-worker";
+          StateDirectory = "agent-worker";
+          StateDirectoryMode = "0700";
+          LoadCredential = "claude-oauth";
+          Restart = "on-failure";
+          RestartSec = 10;
+        };
+        script = ''
+          CLAUDE_CODE_OAUTH_TOKEN="$(< "$CREDENTIALS_DIRECTORY/claude-oauth")"
+          export CLAUDE_CODE_OAUTH_TOKEN
+          exec ${
+            pkgs.writers.writePython3 "agent-worker.py" {
+              libraries = [
+                pkgs.python3Packages.temporalio
+                pkgs.python3Packages.claude-agent-sdk
+              ];
+            } (builtins.readFile ./worker.py)
+          }
+        '';
+      };
+    };
+  };
+}
