@@ -21,6 +21,5 @@
     ./herdr
     ./hex.nix
     ./desk
-    ./release-check.nix
   ];
 }

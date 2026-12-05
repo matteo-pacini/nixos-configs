@@ -8,15 +8,9 @@
 let
   inherit (lib) mkEnableOption;
   cfg = config.dracula;
-  wallpaper =
-    if pkgs.stdenv.hostPlatform.isDarwin then
-      "${inputs.dracula-wallpaper}/first-collection/macos.png"
-    else
-      "${inputs.dracula-wallpaper}/first-collection/nixos.png";
 in
 {
   options.dracula = {
-    wallpaper.enable = mkEnableOption "Activates the Dracula wallpaper on the first monitor";
     eza.enable = mkEnableOption "Activates the Dracula color scheme for eza";
     xcode.enable = mkEnableOption "Activates the Dracula theme for Xcode";
     fzf.enable = mkEnableOption "Activates the Dracula theme for fzf";
@@ -25,13 +19,6 @@ in
   };
 
   config = lib.mkMerge [
-    (lib.mkIf cfg.wallpaper.enable {
-      home.activation.draculaTheme = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        if [ ! -f "${config.home.homeDirectory}/Pictures/wallpaper.png" ]; then
-          $DRY_RUN_CMD cp ${wallpaper} ${config.home.homeDirectory}/Pictures/wallpaper.png
-        fi
-      '';
-    })
     (lib.mkIf cfg.eza.enable {
       programs.zsh.initContent = ''
         export EZA_COLORS="\

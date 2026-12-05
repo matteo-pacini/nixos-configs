@@ -8,9 +8,6 @@
     ./browser.nix
   ];
 
-  home.username = "debora";
-  home.homeDirectory = "/home/debora";
-
   home.packages = with pkgs; [
     gnomeExtensions.appindicator
     gnome-tweaks

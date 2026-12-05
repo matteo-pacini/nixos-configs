@@ -10,20 +10,10 @@ in
 {
   options.custom.nushell = {
     enable = lib.mkEnableOption "Nushell, launched on demand from the login shell";
-    carapace = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-      description = "Use carapace as the external command completer";
-    };
     darwinAliases = lib.mkOption {
       type = lib.types.bool;
       default = false;
       description = "Enable Darwin-specific commands (reloadDock)";
-    };
-    extraAliases = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
-      default = { };
-      description = "Additional shell aliases";
     };
   };
 
@@ -37,8 +27,7 @@ in
           # `ls` stays Nushell's structured builtin; eza gets its own name.
           shellAliases = {
             ll = "${lib.getExe pkgs.eza} --icons --color=always";
-          }
-          // cfg.extraAliases;
+          };
 
           settings = {
             # Colours resolvable and unresolvable externals differently, the way
@@ -55,10 +44,8 @@ in
             }
           '';
         };
-      }
-      (lib.mkIf cfg.carapace {
         programs.carapace.enable = true;
-      })
+      }
       (lib.mkIf cfg.darwinAliases {
         programs.nushell.extraConfig = ''
           def reloadDock [] {

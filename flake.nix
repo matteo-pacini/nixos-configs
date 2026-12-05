@@ -33,10 +33,6 @@
       url = "github:dracula/sublime";
       flake = false;
     };
-    dracula-wallpaper = {
-      url = "github:dracula/wallpaper";
-      flake = false;
-    };
     firefox-gnome-theme = {
       url = "github:rafaelmardojai/firefox-gnome-theme";
       flake = false;
@@ -152,11 +148,7 @@
       apps.aarch64-darwin.xcode-fetch = {
         type = "app";
         program = "${
-          (inputs.nixpkgs.legacyPackages.aarch64-darwin.extend (
-            import ./overlays/shared.nix { inherit inputs; }
-          )).callPackage
-            ./packages/xcode-fetch.nix
-            { }
+          inputs.nixpkgs.legacyPackages.aarch64-darwin.callPackage ./packages/xcode-fetch.nix { }
         }/bin/xcode-fetch";
       };
 

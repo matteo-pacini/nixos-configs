@@ -1,7 +1,4 @@
 _: {
-  home.username = "matteo";
-  home.homeDirectory = "/home/matteo";
-
   custom.ssh.enable = true;
 
   custom.zsh.enable = true;

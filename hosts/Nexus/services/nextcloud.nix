@@ -120,14 +120,6 @@
     enable = true;
     defaultListenAddresses = [ "127.0.0.1" ];
     defaultHTTPListenPort = 8085;
-    virtualHosts."nextcloud.matteopacini.me" = {
-      listen = [
-        {
-          addr = "127.0.0.1";
-          port = 8085;
-        }
-      ];
-    };
   };
 
   systemd.services.nextcloud-setup = {

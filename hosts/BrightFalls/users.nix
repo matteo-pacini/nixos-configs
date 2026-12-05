@@ -12,8 +12,6 @@
       "audio"
       "video"
       "input"
-      "corectrl"
-      "docker"
       "kvm"
       "gamemode"
     ];

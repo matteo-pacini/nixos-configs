@@ -198,7 +198,7 @@ in
             # series the recorder can no longer rebuild: it keeps 30 days
             # (see purge_keep_days) and this archive keeps 100 years.
             @readonly path /api/v1/query /api/v1/query_range /api/v1/series /api/v1/labels /api/v1/label/*
-            reverse_proxy @readonly 127.0.0.1:${builtins.elemAt (builtins.split ":" config.services.victoriametrics.listenAddress) 2}
+            reverse_proxy @readonly ${config.services.victoriametrics.listenAddress}
 
             respond "victoriametrics: read-only proxy" 403
           }
