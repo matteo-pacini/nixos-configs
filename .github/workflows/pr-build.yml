@@ -130,6 +130,38 @@ jobs:
       - name: Run BrightFalls desktop tests
         run: nix build -L .#checks.x86_64-linux.brightfalls-tests
 
+  # hosts/Nexus/services/temporal-stack/test.nix: a NixOS VM test, so it
+  # needs KVM. Needs only cache.nixos.org (claude-code, unfree, is fetched
+  # and wrapped on the runner), so no tailnet.
+  nexus-temporal-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # As in pr-build: the build sandbox needs unprivileged user namespaces.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # /dev/kvm exists on the runner but only its group may open it.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install Nix
+        uses: nixbuild/nix-quick-install-action@v36
+        with:
+          nix_conf: |
+            sandbox = true
+            sandbox-fallback = false
+            system-features = nixos-test benchmark big-parallel kvm
+
+      - name: Run Nexus temporal stack tests
+        run: nix build -L .#checks.x86_64-linux.nexus-temporal-tests
+
   pr-build:
     needs: [eval]
     runs-on: ${{ matrix.os }}

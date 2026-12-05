@@ -187,6 +187,11 @@
             pkgs = inputs.nixpkgs.legacyPackages.${system};
             home = self.nixosConfigurations.Nexus.config.home-manager.users.matteo;
           }
+          // {
+            nexus-temporal-tests = import ./hosts/Nexus/services/temporal-stack/test.nix {
+              inherit (self.nixosConfigurations.Nexus) pkgs;
+            };
+          }
         )
       );
 
