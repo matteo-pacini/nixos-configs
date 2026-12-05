@@ -38,6 +38,15 @@ pkgs.testers.runNixOSTest {
           prefixLength = 24;
         }
       ];
+      # Forwarded LAN traffic passes the host's temporal-stack table, so
+      # probes from here reach the temporal container's own firewall.
+      networking.interfaces.eth1.ipv4.routes = [
+        {
+          address = "10.250.0.0";
+          prefixLength = 24;
+          via = "192.168.1.1";
+        }
+      ];
     };
 
   nodes.internet =
@@ -69,15 +78,9 @@ pkgs.testers.runNixOSTest {
       virtualisation.memorySize = 4096;
       virtualisation.cores = 4;
       virtualisation.diskSize = 4096;
-      # privateUsers maps /nix/store into the containers with an idmapped
-      # bind, which the default store (an overlay on the host's) refuses
-      # ("Failed to clone /nix/store: Invalid argument"). Nexus' store is on
-      # XFS. A read-only store image takes the overlay away.
-      virtualisation.useNixStoreImage = true;
-      virtualisation.writableStore = false;
-      # The containers bind it; on a read-only store image nothing creates it.
-      systemd.tmpfiles.rules = [ "d /nix/var/nix/db 0755 root root -" ];
-      # Nexus' kernel series (custom.kernel).
+      # Nexus' kernel series (custom.kernel). On the test default (6.18) the
+      # containers' idmapped /nix/store bind failed: "Failed to clone
+      # /nix/store: Invalid argument".
       boot.kernelPackages = pkgs.linuxPackages_7_3;
 
       # Nexus' networking (networking.nix).
@@ -107,6 +110,10 @@ pkgs.testers.runNixOSTest {
     T = "10.250.0.2"
     TOKEN = "test-dummy-token"
     CURL = "${curl}"
+    TCLI = "${pkgs.temporal-cli}/bin/temporal --namespace default"
+
+    def tcp(addr, port):
+        return f"timeout 5 bash -c '</dev/tcp/{addr}/{port}'"
 
     def tc(cmd):
         return "nixos-container run temporal -- bash -c " + shlex.quote(cmd)
@@ -141,18 +148,21 @@ pkgs.testers.runNixOSTest {
         global runs
         runs += 1
         wid = f"hello-{runs}"
-        tcli = f"${pkgs.temporal-cli}/bin/temporal --address {T}:7233 --namespace default"
+        # Started from the temporal container, so only the worker can put
+        # "@agent" in the history.
+        tcli = f"{TCLI} --address 127.0.0.1:7233"
         out = host.wait_until_succeeds(
-            ac(f"{tcli} workflow execute --task-queue agent --type Hello"
+            tc(f"{tcli} workflow execute --task-queue agent --type Hello"
                f" --workflow-id {wid} --input '\"World\"'"),
             timeout=180,
         )
         assert "Hello, World!" in out, out
-        d = json.loads(host.succeed(ac(f"{tcli} workflow describe -w {wid} --output json")))
+        d = json.loads(host.succeed(tc(f"{tcli} workflow describe -w {wid} --output json")))
         assert d["workflowExecutionInfo"]["status"] == "WORKFLOW_EXECUTION_STATUS_COMPLETED", d
-        # The worker's identity is pid@hostname: the activity ran in the agent container.
-        hist = host.succeed(ac(f"{tcli} workflow show -w {wid} --output json"))
-        assert "@agent" in hist, hist
+        # A worker's identity is pid@hostname.
+        events = json.loads(host.succeed(tc(f"{tcli} workflow show -w {wid} --output json")))["events"]
+        ids = [e["activityTaskStartedEventAttributes"]["identity"] for e in events if "activityTaskStartedEventAttributes" in e]
+        assert ids and all(i.endswith("@agent") for i in ids), ids
 
     def blocked(cmd):
         host.fail(cmd)
@@ -186,9 +196,17 @@ pkgs.testers.runNixOSTest {
             host.wait_until_succeeds(CURL + f" http://{T}:8233/ | grep -x 200", timeout=120)
 
         with subtest("temporal's firewall: 7233 only from the agent, 8233 only from the host"):
-            blocked(ac(CURL + f" http://{T}:8233/"))
-            blocked(ac(CURL + f" http://{T}:6933/"))
-            blocked(CURL + f" http://{T}:7233/")
+            for port in (7233, 8233, 6933):
+                host.succeed(tc(tcp(T, port)))
+            lan.succeed(f"ping -c 1 -W 2 {T}")
+            for port in (7233, 8233, 6933):
+                lan.fail(tcp(T, port))
+            host.fail(tcp(T, 7233))
+
+        with subtest("host table: the agent reaches temporal only on 7233"):
+            host.succeed(ac(tcp(T, 7233)))
+            for port in (8233, 6933):
+                blocked(ac(tcp(T, port)))
 
         with subtest("agent egress: internet yes, LAN and host no"):
             host.succeed(ac(CURL + " http://203.0.113.10/ | grep -x 200"))
@@ -204,7 +222,13 @@ pkgs.testers.runNixOSTest {
             blocked(tc(CURL + " http://203.0.113.10/"))
             blocked(tc(CURL + " http://192.168.1.2/"))
             blocked(tc(CURL + " http://10.250.0.1:8000/"))
-            blocked(tc(CURL + " http://10.250.0.6/"))
+            # Control: without the temporal-stack table the same probes get through.
+            host.succeed("nft flush table inet temporal-stack")
+            host.succeed(tc(CURL + " http://203.0.113.10/ | grep -x 200"))
+            host.succeed(tc(CURL + " http://192.168.1.2/ | grep -x 200"))
+            host.succeed(tc(CURL + " http://10.250.0.1:8000/ | grep -x 200"))
+            host.succeed("systemctl restart nftables.service")
+            blocked(tc(CURL + " http://203.0.113.10/"))
 
         with subtest("containers resolve with their own nameservers"):
             for c in (tc, ac):
@@ -212,14 +236,12 @@ pkgs.testers.runNixOSTest {
                 assert out.strip() == "nameserver 1.1.1.1", out
 
         with subtest("nix isolation"):
-            # This VM's daemon cannot serve its read-only store image, but it
-            # logs every connection it accepts before failing; on Nexus a
-            # trusted connection could add paths to the store. The host's own
+            # The daemon logs every connection it accepts; the host's own
             # client is the control.
             def accepted():
                 return int(host.succeed("journalctl -u nix-daemon -o cat | grep -c '^accepted connection' || true"))
             before = accepted()
-            host.execute("nix --extra-experimental-features nix-command store info --store daemon")
+            host.succeed("nix --extra-experimental-features nix-command store info --store daemon")
             assert accepted() == before + 1, "the host's client did not reach the daemon"
             before = accepted()
             for run in (tc, ac, lambda c: ac(c, "agent-worker")):
@@ -256,12 +278,15 @@ pkgs.testers.runNixOSTest {
             keep = " ".join(shlex.quote(f"{k}={env[k]}") for k in ("PATH", "HOME", "CLAUDE_CONFIG_DIR"))
             out = host.succeed(ac(f"env -i {keep} claude --version", "agent-worker"))
             host.log("claude --version: " + out)
+            assert "Claude Code" in out, out
             host.succeed(ac(f"mkdir -p {env['CLAUDE_CONFIG_DIR']} && test -w {env['CLAUDE_CONFIG_DIR']}", "agent-worker"))
             host.succeed(ac("stat -c %U /var/lib/agent-worker | grep -x agent-worker"))
             uid = int(host.succeed(ac("id -u agent-worker")))
             assert uid < 1000, uid
             # Readable by the worker's user only.
-            blocked(ac("cat /run/credentials/agent-worker.service/claude-oauth", "nobody"))
+            cred = "/run/credentials/agent-worker.service/claude-oauth"
+            host.succeed(ac(f"test -r {cred}"))
+            blocked(ac(f"cat {cred}", "nobody"))
             blocked(ac(f"journalctl -b --no-pager | grep -q {TOKEN}"))
 
         with subtest("restart container@temporal: schema reruns cleanly, workflows still run"):
