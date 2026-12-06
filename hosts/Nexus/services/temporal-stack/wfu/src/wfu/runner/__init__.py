@@ -250,8 +250,12 @@ def run_job(
             return failure(
                 errors.CLAUDE_NO_CHANGE, sessions, "removed without a commit"
             )
-        if len(diff.encode()) > protocol.MAX_DIFF:
-            return failure(errors.POLICY_VIOLATION, sessions, "diff over 1 MiB")
+        if len(json.dumps(diff)) > protocol.MAX_DIFF:
+            return failure(
+                errors.POLICY_VIOLATION,
+                sessions,
+                "JSON-encoded diff over protocol.MAX_DIFF",
+            )
     return Result(
         type="result",
         status=end.status,

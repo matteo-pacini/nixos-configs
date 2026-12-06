@@ -42,26 +42,7 @@ DETAIL = re.compile(r"[ -~]{0,200}")
 NOT_TEXT_CATEGORIES = {"Cc", "Cf", "Co", "Cs", "Zl", "Zp"}
 """Control, format (bidi included), private-use and surrogate characters and
 line/paragraph separators; newline and tab are allowed."""
-LINT_TEMPLATES = {
-    ("commits.sh", "subject is not type(scope): summary"),
-    ("commits.sh", "closing keyword before a foreign ref"),
-    ("commits.sh", "failed"),
-    ("nixfmt", "parse error"),
-    ("nixfmt", "not formatted"),
-    ("tag-grammar", "tag in a patch file"),
-    ("tag-grammar", "malformed tag"),
-}
-"""The only (tool, message) pairs core's push lints produce (wfu.push
-``_commits_sh``/``_nixfmt``, wfu.tags ``lint``). LOCAL COPY: core keeps
-them as literals; it should export this set so the two cannot drift."""
 MAX_LINT_FACTS = 20
-LOCATION = re.compile(r"PR body|[A-Za-z0-9._/+-]{1,200}(:[0-9]{1,7}(:[0-9]{1,7})?)?")
-MAX_ENCODED_DIFF = 256 << 10
-"""Bytes of the diff as Temporal's JSON converter encodes it (non-ASCII is
-escaped to ``\\uXXXX``, up to 12 bytes per character). The outcome, and later
-``last_pushable``/``pending_push`` in continue-as-new input, must stay under
-Temporal's 2 MB payload limit; a real removal is a few KiB and the gate caps
-it at 500 changed lines, so 256 KiB leaves room for both."""
 MAX_MESSAGE = 4096
 MAX_NOTE = 2000
 FAILURE_TYPES = {
@@ -185,28 +166,20 @@ def _json_default(value: Any) -> Any:
     raise TypeError(type(value).__name__)
 
 
-def filter_lint(facts: CiFacts) -> list[LintFact]:
-    """The first ``MAX_LINT_FACTS`` facts whose (tool, message) is one of
-    ``LINT_TEMPLATES``; a location that is not a repo path[:line[:col]] or
-    ``PR body`` is dropped. Workflow-carried facts are not trusted: Temporal
-    is unauthenticated, and these reach Claude's prompt."""
-    kept = []
-    for fact in facts.lint:
-        if (fact.tool, fact.message) not in LINT_TEMPLATES:
-            continue
-        location = (
-            fact.location
-            if fact.location and LOCATION.fullmatch(fact.location)
-            else None
-        )
-        kept.append(LintFact(tool=fact.tool, message=fact.message, location=location))
-    return kept[:MAX_LINT_FACTS]
+def prompt_lint(facts: CiFacts) -> list[LintFact]:
+    """The workflow-carried lint facts that may reach Claude's prompt: the
+    first ``MAX_LINT_FACTS`` that ``wfu.cifacts.sanitize`` keeps (core's own
+    fixed tools and messages). Temporal is unauthenticated, so these are not
+    trusted as given."""
+    from wfu import cifacts
+
+    return cifacts.sanitize(CiFacts(lint=facts.lint)).lint[:MAX_LINT_FACTS]
 
 
 async def _facts(req: ClaudeEditRequest) -> CiFacts | None:
     from wfu import cifacts
 
-    lint = filter_lint(req.lint_facts) if req.lint_facts else []
+    lint = prompt_lint(req.lint_facts) if req.lint_facts else []
     if req.ci_run is None:
         return CiFacts(lint=lint) if lint else None
     ci = await cifacts.fetch_facts(req.key, req.ci_run, None)
@@ -241,10 +214,10 @@ def _error(
 def _outcome(res: Result, start_sha: str, total: int) -> ClaudeOutcome:
     """The outcome of a ``Result``, or the error it amounts to."""
     session = errors.SessionDetails(total)
-    if len(json.dumps(res.diff)) > MAX_ENCODED_DIFF:
+    if len(json.dumps(res.diff)) > protocol.MAX_DIFF:
         raise _error(
             errors.POLICY_VIOLATION,
-            "diff over 256 KiB encoded",
+            "JSON-encoded diff over protocol.MAX_DIFF",
             errors.PolicyDetails(
                 rules=["diff_too_large"], paths=[], sessions_started=total
             ),
@@ -280,10 +253,12 @@ async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
     runner's ``Failure`` types with ``SessionDetails`` (``UsageLimitDetails``
     for ``ClaudeUsageLimit``, ``PolicyDetails`` for ``PolicyViolation``),
     ``ClaudeNoChange`` for a removal without a usable diff or message, and
-    ``RunnerFailed`` for a crash or a protocol break. ``prepare_bundle``'s
-    ``PatchDoesNotApply`` and ``LeaseRejected`` are re-raised non-retryable,
-    with their details, before any runner connection. ``sessions_started``
-    everywhere is the total for the job across activity attempts.
+    ``RunnerFailed`` for a crash or a protocol break. Before any runner
+    connection it raises non-retryable: ``RunnerFailed`` once earlier attempts
+    reached ``timing.CLAUDE_EDIT_MAX_RUNS``, or when the key has no site at
+    ``base_sha``; ``prepare_bundle``'s ``PatchDoesNotApply`` and
+    ``LeaseRejected``, with their details. ``sessions_started`` everywhere is
+    the total for the job across activity attempts.
     """
     prev = _previous()
     activity.heartbeat(prev)
@@ -335,6 +310,15 @@ async def _relay(
         raise ApplicationError(
             e.message, *e.details, type=e.type, non_retryable=True
         ) from e
+    async with repo.locked():
+        base_sites = await repo.sites(req.key, req.base_sha)
+    if not base_sites:
+        raise _error(
+            errors.RUNNER_FAILED,
+            "the key has no site at base_sha",
+            errors.SessionDetails(prev.sessions_started),
+            non_retryable=True,
+        )
     sites, evidence = await repo.prompt_context(req.key, start_sha)
     request = RunnerRequest(
         version=protocol.VERSION,

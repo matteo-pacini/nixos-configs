@@ -112,8 +112,8 @@ Rules:
 @dataclass
 class SessionEnd:
     """How a session ended. ``error_type`` is None on success (``status``
-    set) or a ``wfu.errors`` constant. ``counted`` is false only for a
-    usage-limit rejection before any tool call."""
+    set) or a ``wfu.errors`` constant. ``counted`` is false for a usage-limit,
+    auth or billing end before any tool call: no tokens were spent."""
 
     error_type: str | None
     counted: bool = True
@@ -326,9 +326,13 @@ def classify(
     data = asdict(result) if isinstance(result, ResultMessage) else (result or {})
     status = data.get("api_error_status")
     if assistant_error in AUTH_ERRORS or status == 401:
-        return SessionEnd(errors.CLAUDE_AUTH_FAILED, detail=str(assistant_error))
+        return SessionEnd(
+            errors.CLAUDE_AUTH_FAILED, counted=tool_ran, detail=str(assistant_error)
+        )
     if assistant_error in BILLING_ERRORS:
-        return SessionEnd(errors.CLAUDE_BILLING, detail=str(assistant_error))
+        return SessionEnd(
+            errors.CLAUDE_BILLING, counted=tool_ran, detail=str(assistant_error)
+        )
     if assistant_error == "rate_limit" or status == 429:
         reset = (
             datetime.fromtimestamp(rejected_reset, UTC)
