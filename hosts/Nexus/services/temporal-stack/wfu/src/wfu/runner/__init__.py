@@ -184,7 +184,7 @@ def claude_env(home: str) -> dict[str, str]:
 def run_job(
     hb: Heartbeat, job: str, req: RunnerRequest, bundle: bytes
 ) -> Result | Failure:
-    """Clone, run Claude, collect the committed diff. Called with the lock
+    """Fetch the bundle, run Claude, collect the committed diff. Called with the lock
     held and ``job`` empty."""
     repo, home = os.path.join(job, "repo"), os.path.join(job, "home")
     os.makedirs(home)
@@ -192,17 +192,19 @@ def run_job(
     with open(bundle_path, "wb") as f:
         f.write(bundle)
     try:
+        git(job, home, "init", "--quiet", repo)
+        git(repo, home, "config", "core.hooksPath", "/dev/null")
+        git(repo, home, "config", "core.fsmonitor", "false")
+        # Every ref, not clone's refs/heads/*: core bundles refs/remotes/origin/*.
         git(
-            job,
-            home,
-            "clone",
-            "--quiet",
-            "--no-checkout",
-            "--config=core.hooksPath=/dev/null",
-            "--config=core.fsmonitor=false",
-            "--",
-            bundle_path,
             repo,
+            home,
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--update-head-ok",
+            bundle_path,
+            "+refs/*:refs/*",
         )
         git(repo, home, "checkout", "--quiet", "--detach", req.start_sha)
         git(repo, home, "cat-file", "-e", f"{req.base_sha}^{{commit}}")
