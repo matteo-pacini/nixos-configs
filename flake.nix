@@ -191,6 +191,10 @@
             nexus-temporal-tests = import ./hosts/Nexus/services/temporal-stack/test.nix {
               inherit (self.nixosConfigurations.Nexus) pkgs;
             };
+            wfu-tests =
+              (import ./hosts/Nexus/services/temporal-stack/wfu {
+                inherit (self.nixosConfigurations.Nexus) pkgs;
+              }).tests;
           }
         )
       );

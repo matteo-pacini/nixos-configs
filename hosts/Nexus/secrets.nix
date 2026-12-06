@@ -18,6 +18,7 @@
   age.secrets."nexus/fuel-finder".file = ../../secrets/nexus/fuel-finder.age;
   age.secrets."nexus/fuel-finder-station".file = ../../secrets/nexus/fuel-finder-station.age;
   age.secrets."nexus/claude-oauth".file = ../../secrets/nexus/claude-oauth.age;
+  age.secrets."nexus/github-app-key".file = ../../secrets/nexus/github-app-key.age;
   age.secrets."nexus/fpnas-sync-key" = {
     file = ../../secrets/nexus/fpnas-sync-key.age;
     owner = "fabrizio"; # fpnas-sync runs as fabrizio so pulled files get its ownership

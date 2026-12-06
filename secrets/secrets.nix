@@ -49,6 +49,9 @@ in
   # Claude subscription token (claude setup-token) for the agent container's
   # worker (hosts/Nexus/services/temporal-stack).
   "nexus/claude-oauth.age".publicKeys = [ nexusPq ];
+  # WaitForUpstream GitHub App private key (PEM) for the agent container's
+  # wfu-worker (hosts/Nexus/services/temporal-stack).
+  "nexus/github-app-key.age".publicKeys = [ nexusPq ];
 
   "worklaptop/attic-netrc.age".publicKeys = [ worklaptopPq ];
 
