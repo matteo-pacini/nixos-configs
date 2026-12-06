@@ -13,7 +13,6 @@ POLL_JITTER = timedelta(hours=1)
 """Maximum deviation either side of POLL_INTERVAL; the jitter is a hash of
 the key and the poll number."""
 RECONCILE_INTERVAL = timedelta(hours=12)
-NAMESPACE_RETENTION = timedelta(days=30)
 
 # Evidence cache (design §2.3)
 EVIDENCE_REFRESH_MIN = timedelta(hours=12)

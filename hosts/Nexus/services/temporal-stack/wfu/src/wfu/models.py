@@ -482,6 +482,9 @@ class WfuState:
     adoption or AUTH_PARKED. ``pending_push`` is the push to resume after
     AUTH_PARKED(github), with its original job_id and commit_ts.
     ``auth_return_phase`` is set only in the AUTH_PARKED phases.
+    ``record_written`` is true once the current park's write_record
+    succeeded; only then may a missing record be taken as deleted by the
+    owner.
     ``gone_seen_on`` is the master SHA of the last scan the key was absent
     from (None once present again). ``fresh_base`` asks the next EDIT to start
     from ``base_sha`` rather than the remote bot head. ``lint_facts`` feed the
@@ -513,3 +516,4 @@ class WfuState:
     gone_seen_on: str | None = None
     gone_notice_sent: bool = False
     read_backoff_step: int = 0
+    record_written: bool = False

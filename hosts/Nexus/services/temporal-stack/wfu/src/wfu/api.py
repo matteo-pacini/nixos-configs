@@ -254,7 +254,8 @@ def activity_options(name: str, condition: Condition | None = None) -> dict[str,
                 t.CLAUDE_EDIT_RETRY_FIRST,
                 None,
                 t.CLAUDE_EDIT_MAX_RUNS + t.CLAUDE_EDIT_MAX_BUSY,
-                (
+                github
+                + (
                     errors.CLAUDE_USAGE_LIMIT,
                     errors.CLAUDE_AUTH_FAILED,
                     errors.CLAUDE_BILLING,

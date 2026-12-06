@@ -81,10 +81,12 @@ class UsageLimitDetails:
 @dataclass(frozen=True)
 class PolicyDetails:
     """``rules`` are gate rule ids in ``[a-z_]{1,40}``; ``paths`` the
-    offending repo paths."""
+    offending repo paths. ``sessions_started`` is set when claude_edit raises
+    it (as in ``SessionDetails``), 0 from push_branch."""
 
     rules: list[str]
     paths: list[str]
+    sessions_started: int = 0
 
 
 @dataclass(frozen=True)
