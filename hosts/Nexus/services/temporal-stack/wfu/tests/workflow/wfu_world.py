@@ -6,12 +6,14 @@ Claude scripts, and every side effect the fakes performed. By default each
 fake derives its answer from that state the way the real activity would (a
 push of an unchanged commit is a no-op, a push or PR with the condition not
 met raises ConditionNotMet, …); ``script`` queues per-activity answers that
-take precedence, one per call, and ``broken`` makes an activity fail every
+take precedence, one per call (a callable gets the World and the activity's
+arguments, and may be async), and ``broken`` makes an activity fail every
 call until cleared.
 """
 
 import asyncio
 import hashlib
+import inspect
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -317,12 +319,16 @@ class World:
             w.claude_jobs.append(req)
             await w._held(api.CLAUDE_EDIT)
             hit, value = w._scripted(api.CLAUDE_EDIT, req)
+            if inspect.isawaitable(value):
+                value = await value
             return value if hit else removed(w, req)
 
         @activity.defn(name=api.PUSH_BRANCH)
         async def push_branch(req: PushRequest) -> PushResult:
             await w._held(api.PUSH_BRANCH)
             hit, value = w._scripted(api.PUSH_BRANCH, req)
+            if inspect.isawaitable(value):
+                value = await value
             return value if hit else w.push(req)
 
         @activity.defn(name=api.OPEN_OR_UPDATE_PR)

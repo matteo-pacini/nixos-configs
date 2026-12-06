@@ -1,8 +1,8 @@
 """The wfu-worker process (design §3).
 
 Connects to the Temporal frontend at $TEMPORAL_ADDRESS, namespace
-``api.NAMESPACE``; sets the namespace's retention, registers the search
-attributes and creates or updates the reconcile schedule; then runs two
+``api.NAMESPACE`` (whose retention and search attributes are set up outside
+this process), creates or updates the reconcile schedule, then runs two
 workers: queue ``wfu`` (both workflows and every activity but claude_edit)
 and queue ``wfu-claude`` (claude_edit, one at a time).
 """
@@ -10,14 +10,6 @@ and queue ``wfu-claude`` (claude_edit, one at a time).
 import asyncio
 import os
 
-from google.protobuf.duration_pb2 import Duration
-from temporalio.api.enums.v1 import IndexedValueType
-from temporalio.api.namespace.v1 import NamespaceConfig
-from temporalio.api.operatorservice.v1 import (
-    AddSearchAttributesRequest,
-    ListSearchAttributesRequest,
-)
-from temporalio.api.workflowservice.v1 import UpdateNamespaceRequest
 from temporalio.client import (
     Client,
     Schedule,
@@ -54,33 +46,6 @@ def workflow_runner() -> SandboxedWorkflowRunner:
     )
 
 
-async def ensure_namespace(client: Client) -> None:
-    """Set the namespace's retention to ``timing.NAMESPACE_RETENTION`` and
-    register ``api.SA_STATE`` and ``api.SA_KEY``; both are idempotent."""
-    retention = Duration()
-    retention.FromTimedelta(timing.NAMESPACE_RETENTION)
-    await client.workflow_service.update_namespace(
-        UpdateNamespaceRequest(
-            namespace=client.namespace,
-            config=NamespaceConfig(workflow_execution_retention_ttl=retention),
-        )
-    )
-    existing = await client.operator_service.list_search_attributes(
-        ListSearchAttributesRequest(namespace=client.namespace)
-    )
-    missing = {
-        key.name: IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD
-        for key in (api.SA_STATE, api.SA_KEY)
-        if key.name not in existing.custom_attributes
-    }
-    if missing:
-        await client.operator_service.add_search_attributes(
-            AddSearchAttributesRequest(
-                namespace=client.namespace, search_attributes=missing
-            )
-        )
-
-
 def reconcile_schedule() -> Schedule:
     return Schedule(
         action=ScheduleActionStartWorkflow(
@@ -106,14 +71,13 @@ async def ensure_schedule(client: Client) -> None:
 
 
 async def run(client: Client) -> None:
-    """Prepare the namespace and schedule, then run both workers until
+    """Create or update the schedule, then run both workers until
     cancelled."""
     # Imported here so that importing this module (tests, the sandbox) does
     # not pull in the GitHub and runner stacks.
     from wfu.activities import ACTIVITIES
     from wfu.claude_relay import claude_edit
 
-    await ensure_namespace(client)
     await ensure_schedule(client)
     main = Worker(
         client,

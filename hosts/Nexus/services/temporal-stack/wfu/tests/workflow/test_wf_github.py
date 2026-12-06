@@ -1,0 +1,193 @@
+"""GitHub rows of design §8.2 on TS2: rate limits, auth, draft failure."""
+
+from datetime import timedelta
+
+import pytest
+from temporalio.api.enums.v1 import EventType
+
+from wfu import api, errors
+from wfu.models import CiState, ParkReason, Phase, RecordNote, Verdict
+from wfu_harness import Run
+from wfu_world import Fail, World, ci, new_key
+
+pytestmark = [pytest.mark.ts2, pytest.mark.asyncio(loop_scope="module")]
+
+H = timedelta(hours=1)
+
+
+def auth() -> Fail:
+    return Fail(errors.GITHUB_AUTH_FAILED)
+
+
+async def test_G01_primary_rate_limit_push(ts2_env):
+    w = World(new_key())
+    w.script[api.PUSH_BRANCH] = [
+        Fail(errors.GITHUB_TRANSIENT, next_retry_delay=timedelta(minutes=40))
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW)
+        await r.check(Phase.AWAIT_REVIEW)
+        [push_run] = [
+            h
+            for h in await r.histories()
+            if any(
+                e.activity_task_scheduled_event_attributes.activity_type.name
+                == api.PUSH_BRANCH
+                for e in h.events
+            )
+        ]
+        push = next(
+            e
+            for e in push_run.events
+            if e.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED
+            and e.activity_task_scheduled_event_attributes.activity_type.name
+            == api.PUSH_BRANCH
+        )
+        done = next(
+            e
+            for e in push_run.events
+            if e.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED
+            and e.activity_task_completed_event_attributes.scheduled_event_id
+            == push.event_id
+        )
+        wait = done.event_time.ToDatetime() - push.event_time.ToDatetime()
+        assert wait >= timedelta(minutes=40)
+        assert w.calls[api.PUSH_BRANCH] == 2
+        assert len(w.ref_updates) == 1 and w.prs_opened == [100]
+
+
+async def test_G04_auth_fail_at_mint(ts2_env):
+    w = World(new_key(), verdict=Verdict.PENDING, github_ok=False)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.WAITING
+        await r.ff(timedelta(hours=13))
+        assert (await r.state()).phase == Phase.AUTH_PARKED_GITHUB
+        assert w.calls[api.PROBE_GITHUB] == 2
+        assert w.comments == {} and w.records == []
+        w.github_ok = True
+        await r.ff(timedelta(hours=7))
+        state = await r.check(Phase.WAITING)
+        assert state.auth_return_phase is None
+        timers = (await r.facts()).timers
+        assert timers[:3] == [timedelta(hours=6)] * 3
+
+
+async def test_G05_key_unreadable_in_check(ts2_env):
+    w = World(new_key(), verdict=Verdict.PENDING)
+    w.script[api.CHECK_CONDITION] = [auth()]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        assert (await r.check(Phase.AUTH_PARKED_GITHUB)).auth_return_phase == Phase.WAITING
+        await r.ff(timedelta(hours=7))
+        await r.check(Phase.WAITING)
+        assert w.calls[api.PROBE_GITHUB] == 1
+
+
+async def test_G07_auth_fail_in_wait_ci(ts2_env):
+    w = World(new_key(), ci=ci(CiState.PENDING))
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        started = (await r.until(Phase.WAIT_CI, step=timedelta(minutes=1))).wait_ci_started_at
+        w.github_ok = False
+        await r.ff(timedelta(minutes=10))
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.WAIT_CI
+        assert state.wait_ci_started_at == started
+        await r.ff(timedelta(hours=6))
+        w.github_ok = True
+        await r.ff(timedelta(hours=7))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.CI_CEILING
+        assert state.wait_ci_started_at == started
+        assert w.prs_opened == [100] and len(w.ref_updates) == 1
+
+
+async def test_G08_draft_conversion_fails(ts2_env):
+    w = World(new_key(), ci=ci(CiState.ABNORMAL))
+    w.broken[api.CONVERT_TO_DRAFT] = Fail(errors.GITHUB_TRANSIENT)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.ff(timedelta(hours=1))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.CI_ABNORMAL
+        assert w.calls[api.CONVERT_TO_DRAFT] == 5
+        assert w.record is not None and w.record.note == RecordNote.DRAFT_FAILED
+        assert len(w.comments) == 1
+
+
+async def test_G10_auth_fail_inside_push(ts2_env):
+    w = World(new_key())
+
+    def land_then_fail(world, req):
+        world.push(req)
+        world.github_ok = False
+        raise auth().error()
+
+    w.script[api.PUSH_BRANCH] = [land_then_fail]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.PUSH and state.pending_push is not None
+        expected = w.commit_for(state.pending_push)
+        await r.ff(timedelta(hours=7))
+        w.github_ok = True
+        await r.until(Phase.AWAIT_REVIEW)
+        assert w.ref_updates == [expected]
+        assert w.pr is not None and w.pr.head_sha == expected
+        assert w.calls[api.PUSH_BRANCH] == 2 and w.prs_opened == [100]
+
+
+async def test_G11_auth_fail_in_waiting(ts2_env):
+    w = World(new_key(), verdict=Verdict.PENDING)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        w.github_ok = False
+        await r.ff(timedelta(hours=13))
+        assert (await r.check(Phase.AUTH_PARKED_GITHUB)).auth_return_phase == Phase.WAITING
+        w.github_ok = True
+        await r.ff(timedelta(hours=7))
+        await r.check(Phase.WAITING)
+
+
+async def test_G11_auth_fail_in_prepare(ts2_env):
+    w = World(new_key())
+    w.script[api.FIND_RECORD_FOR_KEY] = [auth()]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        assert (await r.check(Phase.AUTH_PARKED_GITHUB)).auth_return_phase == Phase.PREPARE
+        await r.ff(timedelta(hours=7))
+        await r.until(Phase.AWAIT_REVIEW)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert w.calls[api.FIND_RECORD_FOR_KEY] == 2 and len(w.claude_jobs) == 1
+
+
+async def test_G11_auth_fail_in_await_review(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW)
+        w.github_ok = False
+        await r.ff(H)
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.AWAIT_REVIEW
+        w.github_ok = True
+        await r.ff(timedelta(hours=7))
+        await r.check(Phase.AWAIT_REVIEW)
+
+
+async def test_G11_auth_fail_in_parked(ts2_env):
+    w = World(new_key(), verdict=Verdict.NEEDS_HUMAN)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.check(Phase.NEEDS_HUMAN)
+        w.github_ok = False
+        await r.ff(timedelta(hours=7))
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.NEEDS_HUMAN
+        assert state.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
+        w.github_ok = True
+        await r.ff(timedelta(hours=7))
+        await r.check(Phase.NEEDS_HUMAN)
