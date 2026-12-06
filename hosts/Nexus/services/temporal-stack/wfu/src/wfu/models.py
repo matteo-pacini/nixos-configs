@@ -424,7 +424,9 @@ class PushRequest:
     """Input of ``push_branch`` (design §5.1). ``expected_remote`` is the
     remote head the workflow last saw (None: no branch); a regeneration
     passes ``start_sha == base_sha`` with ``expected_remote`` set. Equal
-    requests build the same commit."""
+    requests build the same commit. ``notes`` is the ``AttemptEntry.notes`` of
+    the attempt that produced the patch, for the entry written at PUSH or
+    FINAL; push_branch ignores it."""
 
     key: TagKey
     attempt: int
@@ -436,6 +438,7 @@ class PushRequest:
     commit_ts: datetime
     expected_remote: str | None
     final: bool = False
+    notes: str = ""
 
 
 @dataclass(frozen=True)
@@ -472,12 +475,14 @@ class CommentRequest:
 @dataclass(frozen=True)
 class LastPushable:
     """The newest patch that passed the gate but not the lints (design §3.2).
-    Cleared on every successful push."""
+    Cleared on every successful push. ``notes`` is the ``AttemptEntry.notes``
+    of the attempt that produced it."""
 
     job_id: str
     start_sha: str
     diff: str
     message: str
+    notes: str = ""
 
 
 @dataclass
