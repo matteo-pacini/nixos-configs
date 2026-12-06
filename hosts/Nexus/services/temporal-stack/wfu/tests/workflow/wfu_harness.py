@@ -371,8 +371,9 @@ class Run:
         if export:
             test = os.environ["PYTEST_CURRENT_TEST"].split("::")[-1].split(" ")[0]
             test = test.replace("[", "-").replace("]", "")
-            # The chain's first run in the name: a test may replay several.
-            chain = histories[0].run_id[:8]
+            # The tail of the chain's first run id (UUIDv7: the head is a
+            # timestamp) in the name, since a test may replay several chains.
+            chain = histories[0].run_id[-12:]
             for i, history in enumerate(histories):
                 name = f"{test}-{chain}-run{i}.json"
                 with open(os.path.join(export, name), "w") as f:
