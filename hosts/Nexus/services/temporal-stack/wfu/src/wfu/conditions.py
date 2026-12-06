@@ -258,15 +258,22 @@ def _download(release_url: str) -> Path:
     path = cache / f"{release_url.rstrip('/').rsplit('/', 1)[1]}.json.br"
     with _download_lock:
         if not path.exists():
-            with (
-                github.open_stream(f"{release_url}/packages.json.br") as src,
-                tempfile.NamedTemporaryFile(
-                    dir=cache, suffix=".tmp", delete=False
-                ) as dst,
-            ):
-                while chunk := src.read(1 << 20):
-                    dst.write(chunk)
-            Path(dst.name).rename(path)
+            tmp: Path | None = None
+            try:
+                with (
+                    github.open_stream(f"{release_url}/packages.json.br") as src,
+                    tempfile.NamedTemporaryFile(
+                        dir=cache, suffix=".tmp", delete=False
+                    ) as dst,
+                ):
+                    tmp = Path(dst.name)
+                    while chunk := src.read(1 << 20):
+                        dst.write(chunk)
+                tmp.rename(path)
+            except BaseException:
+                if tmp is not None:
+                    tmp.unlink(missing_ok=True)
+                raise
             # An open reader keeps a removed file's data.
             for old in cache.iterdir():
                 if old != path:

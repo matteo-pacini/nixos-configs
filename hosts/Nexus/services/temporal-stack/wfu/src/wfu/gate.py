@@ -106,13 +106,10 @@ def evaluate(
                 out.append(("symlink", c.path))
             if mode == GITLINK:
                 out.append(("gitlink", c.path))
-        if c.status == "M" and c.old_mode != c.new_mode:
-            out.append(
-                (
-                    "exec_bit" if EXEC in (c.old_mode, c.new_mode) else "mode_changed",
-                    c.path,
-                )
-            )
+        if EXEC in (c.old_mode, c.new_mode):
+            out.append(("exec_bit", c.path))
+        elif c.status == "M" and c.old_mode != c.new_mode:
+            out.append(("mode_changed", c.path))
         if c.binary:
             out.append(("binary", c.path))
         if not all(map(_utf8, (c.path, c.old_path))):

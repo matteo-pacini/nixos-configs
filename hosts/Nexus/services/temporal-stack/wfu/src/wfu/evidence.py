@@ -14,7 +14,7 @@ from temporalio import activity
 from temporalio.converter import AdvancedJSONEncoder, value_to_type
 
 from wfu import conditions
-from wfu.models import ConditionResult, LockRevs, TagKey
+from wfu.models import Condition, ConditionResult, LockRevs, TagKey, Verdict
 
 T = TypeVar("T")
 HEARTBEAT_EVERY = 10.0
@@ -46,7 +46,10 @@ def _path(key: TagKey) -> Path:
 
 def cached(key: TagKey, lock: LockRevs, max_age: timedelta) -> ConditionResult | None:
     """The cached result for ``key`` under ``lock`` if younger than
-    ``max_age``."""
+    ``max_age``. A MET ``version`` result is returned at any age: it is
+    judged on the locked revisions alone, so it cannot regress under the
+    same ``lock``, while a re-check would compare against a channel that
+    has since moved on."""
     try:
         data = json.loads(_path(key).read_text())
     except (OSError, ValueError):
@@ -57,7 +60,8 @@ def cached(key: TagKey, lock: LockRevs, max_age: timedelta) -> ConditionResult |
     ]:
         return None
     result = value_to_type(ConditionResult, data["result"])
-    if datetime.now(UTC) - result.evidence.checked_at >= max_age:
+    final = key.condition == Condition.VERSION and result.verdict == Verdict.MET
+    if not final and datetime.now(UTC) - result.evidence.checked_at >= max_age:
         return None
     return result
 
