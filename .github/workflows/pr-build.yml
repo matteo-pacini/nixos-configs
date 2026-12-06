@@ -201,7 +201,8 @@ jobs:
     needs: [nexus-temporal-changes]
     if: needs.nexus-temporal-changes.outputs.wfu == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # The full matrix takes about 35 minutes on Nexus; runners are slower.
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v7
