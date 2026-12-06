@@ -334,3 +334,67 @@ async def test_U06_lease_rejected_at_marker_update(ts2_env):
         await r.until(Phase.HUMAN_TOOK_OVER, step=timedelta(minutes=10))
         await r.check(Phase.HUMAN_TOOK_OVER)
         assert w.records == [] and w.drafts == 0
+
+
+async def cancel_then_rerun(r: Run, w: World) -> None:
+    """Cancel from the UI; the record counts no completed attempt, and the
+    restart redoes attempt 1."""
+    await r.handle().cancel()
+    with pytest.raises(WorkflowFailureError):
+        await r.handle().result()
+    assert w.record is not None and w.record.phase == Phase.CANCELLED
+    assert w.record.attempts_counted == 0
+    await r.replay()
+    await r.start()
+    await r.until(Phase.AWAIT_REVIEW, step=M)
+    await r.check(Phase.AWAIT_REVIEW)
+    assert w.claude_jobs[-1].attempt == 1
+
+
+async def test_U14_ui_cancel_in_auth_parked_returning_to_push(ts2_env):
+    w = World(new_key())
+
+    def auth_fails(world, req):
+        world.github_ok = False
+        raise Fail(errors.GITHUB_AUTH_FAILED).error()
+
+    w.script[api.PUSH_BRANCH] = [auth_fails]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.PUSH and state.attempt == 1
+        w.github_ok = True
+        await cancel_then_rerun(r, w)
+
+
+async def test_U14_ui_cancel_in_waiting_after_key_gone(ts2_env):
+    w = World(new_key())
+    present = w.sites
+
+    def owner_removes_tag(world, req):
+        world.remove_tag()
+        return removed(world, req)
+
+    w.script[api.CLAUDE_EDIT] = [owner_removes_tag]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.WAITING)
+        assert state.attempt == 0
+        w.sites = present
+        await cancel_then_rerun(r, w)
+
+
+async def test_U14_ui_cancel_in_waiting_after_condition_flap(ts2_env):
+    w = World(new_key())
+
+    def flap(world, req):
+        world.verdict = Verdict.PENDING
+        raise Fail(errors.CONDITION_NOT_MET).error()
+
+    w.script[api.PUSH_BRANCH] = [flap]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.WAITING)
+        assert state.attempt == 0
+        w.verdict = Verdict.MET
+        await cancel_then_rerun(r, w)

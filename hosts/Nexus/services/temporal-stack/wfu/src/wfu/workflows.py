@@ -76,7 +76,8 @@ _STUBS = {
 
 _TERMINAL = (Phase.DONE, Phase.GONE)
 _UNCOUNTED = (Phase.EDIT, Phase.PUSH, Phase.AUTH_PARKED_CLAUDE)
-"""Phases whose attempt is in progress, not yet counted."""
+"""Phases whose attempt is in progress, not yet counted (AUTH_PARKED_GITHUB
+too when it returns to one of them)."""
 
 
 def poll_jitter(key: TagKey, poll: int) -> timedelta:
@@ -223,7 +224,7 @@ class WaitForUpstream:
             record = self._record(
                 Phase.CANCELLED,
                 RecordNote.CANCELLED,
-                uncounted=self._s.phase in _UNCOUNTED,
+                uncounted=self._uncounted(),
             )
             self._s.phase = Phase.CANCELLED
             self._publish()
@@ -300,6 +301,21 @@ class WaitForUpstream:
         except ActivityError:
             workflow.logger.warning("comment %s failed", notice_id)
 
+    def _uncounted(self) -> bool:
+        s = self._s
+        return s.phase in _UNCOUNTED or (
+            s.phase == Phase.AUTH_PARKED_GITHUB and s.auth_return_phase in _UNCOUNTED
+        )
+
+    def _uncounted_to_waiting(self) -> None:
+        """Back to WAITING from an attempt that ended uncounted (the key absent
+        at EDIT, or a non-final push's KeyGone or ConditionNotMet without a
+        PR): records written from WAITING count only the attempts completed
+        before it."""
+        s = self._s
+        s.attempt = max(s.attempt - 1, 0)
+        s.phase = Phase.WAITING
+
     def _record(
         self, phase: Phase, note: RecordNote | None = None, *, uncounted: bool
     ) -> RecordComment:
@@ -321,7 +337,7 @@ class WaitForUpstream:
         ``record_written`` on success. False when that parked
         AUTH_PARKED(github)."""
         s = self._s
-        record = self._record(phase, note, uncounted=s.phase in _UNCOUNTED)
+        record = self._record(phase, note, uncounted=self._uncounted())
         try:
             await self._run(api.WRITE_RECORD, record)
         except ActivityError as err:
@@ -688,7 +704,7 @@ class WaitForUpstream:
             await self._gone()
             return
         if presence == _Presence.ABSENT_ONCE:
-            s.phase = Phase.WAITING
+            self._uncounted_to_waiting()
             return
         assert s.base_sha is not None
         job_id = str(workflow.uuid4())
@@ -786,12 +802,17 @@ class WaitForUpstream:
             return
         s.pending_push = None
         if kind == errors.KEY_GONE:
-            s.phase = Phase.WAITING
+            if request.final:
+                s.phase = Phase.WAITING
+            else:
+                self._uncounted_to_waiting()
         elif kind == errors.CONDITION_NOT_MET:
             if s.pr is not None:
                 await self._park(ParkReason.CONDITION_FLAPPED)
-            else:
+            elif request.final:
                 s.phase = Phase.WAITING
+            else:
+                self._uncounted_to_waiting()
         elif kind == errors.PR_CLOSED:
             self._closed(err)
         elif kind == errors.POLICY_VIOLATION:
