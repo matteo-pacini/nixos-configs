@@ -297,6 +297,8 @@ async def test_F02_backoff_grows_in_prepare(ts2_env):
 async def test_Z01_pr_closed_at_marker_update(ts2_env):
     w = World(new_key(), ci=red_first())
     w.script[api.OPEN_OR_UPDATE_PR] = [
+        # The PR's creation and the marker refresh after it.
+        lambda world, key, draft, log: world.open_pr(draft, log),
         lambda world, key, draft, log: world.open_pr(draft, log),
         Fail(errors.PR_CLOSED, errors.PrClosedDetails(False)),
     ]
