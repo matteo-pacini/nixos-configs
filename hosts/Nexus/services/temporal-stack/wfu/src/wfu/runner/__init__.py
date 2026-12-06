@@ -48,12 +48,13 @@ class Channel:
     """The connection: buffered reads from fd 0, whole-line writes to fd 1.
 
     Once the request and bundle are read, ``watch`` treats any further input,
-    EOF or error from the relay as the end of the job.
+    EOF or error from the relay as the end of the job, until ``finish``.
     """
 
     def __init__(self) -> None:
         self._buf = b""
         self._write_lock = threading.Lock()
+        self._finished = threading.Event()
 
     def _fill(self) -> bool:
         chunk = os.read(0, 1 << 20)
@@ -94,6 +95,11 @@ class Channel:
             except OSError:
                 kill_group()
 
+    def finish(self, line: Result | Failure) -> None:
+        """Send the final line; the relay closing after it is not a kill."""
+        self._finished.set()
+        self.send(line)
+
     def watch(self) -> None:
         """Start the thread that kills the job on EOF, HUP or stray input."""
 
@@ -101,8 +107,9 @@ class Channel:
             try:
                 os.read(0, 1)
             finally:
-                log("relay disconnected; killing the job")
-                kill_group()
+                if not self._finished.is_set():
+                    log("relay disconnected; killing the job")
+                    kill_group()
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -163,6 +170,8 @@ class Heartbeat:
 
 
 def claude_env(home: str) -> dict[str, str]:
+    """The CLI's added environment; OSError when the OAuth credential is
+    configured but unreadable."""
     env = git_env(home)
     del env["PATH"]
     creds = os.environ.get("CREDENTIALS_DIRECTORY")
@@ -204,10 +213,14 @@ def run_job(
     except GitError:
         agents_md = ""
     repo = os.path.realpath(repo)
+    try:
+        env = claude_env(home)
+    except OSError as e:
+        return failure(errors.CLAUDE_AUTH_FAILED, 0, f"claude-oauth: {e.strerror}")
 
     hb.sessions = 1
     hb.beat()
-    end = asyncio.run(session.run(repo, home, req, agents_md, claude_env(home), log))
+    end = asyncio.run(session.run(repo, home, req, agents_md, env, log))
     sessions = 1 if end.counted else 0
     if end.error_type is not None:
         return failure(end.error_type, sessions, end.detail, reset_at=end.reset_at)
@@ -221,6 +234,7 @@ def run_job(
                 "diff",
                 "--no-ext-diff",
                 "--no-textconv",
+                "--binary",
                 req.start_sha,
                 "HEAD",
             )
@@ -277,4 +291,4 @@ def main() -> None:
         line = failure(errors.RUNNER_FAILED, hb.sessions, f"crash: {type(e).__name__}")
     hb.stop()
     shutil.rmtree(jobs, ignore_errors=True)
-    ch.send(line)
+    ch.finish(line)

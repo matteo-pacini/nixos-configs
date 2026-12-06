@@ -100,8 +100,11 @@ def parse_line(line: bytes) -> Progress | Result | Failure:
     if isinstance(value, Failure):
         if value.error_type not in FAILURE_TYPES or not DETAIL.fullmatch(value.detail):
             raise ValueError("invalid failure")
-        if value.reset_at is not None and value.error_type != errors.CLAUDE_USAGE_LIMIT:
-            raise ValueError("reset_at without a usage limit")
+        if value.reset_at is not None and (
+            value.error_type != errors.CLAUDE_USAGE_LIMIT
+            or value.reset_at.utcoffset() is None
+        ):
+            raise ValueError("reset_at naive or without a usage limit")
     return value
 
 
@@ -115,24 +118,31 @@ async def exchange(
     """Send the request and bundle, then read until the final line.
 
     Returns None when the connection ends before any line; raises
-    ``Malformed`` for a protocol break after it. ``on_progress`` gets the
-    session count of every progress line after the first. The write side is
-    left open: closing it tells the runner to kill the job.
+    ``Malformed`` for a protocol break after it, and when sending stalls or
+    no line comes for three ``timing.RUNNER_HEARTBEAT`` intervals.
+    ``on_progress`` gets the session count of every progress line after the
+    first. The write side is left open: closing it tells the runner to kill
+    the job.
     """
+    deadline = 3 * timing.RUNNER_HEARTBEAT.total_seconds()
     line = json.dumps(asdict(request), default=_json_default).encode() + b"\n"
     try:
         writer.write(line + struct.pack(">Q", len(bundle)) + bundle)
-        await writer.drain()
+        await asyncio.wait_for(writer.drain(), deadline)
     except ConnectionError:
         pass
+    except TimeoutError as e:
+        raise Malformed("runner stopped reading", 0) from e
     sessions, lines = 0, 0
     while True:
         try:
-            raw = await reader.readline()
+            raw = await asyncio.wait_for(reader.readline(), deadline)
         except ConnectionError:
             raw = b""
         except ValueError as e:
             raise Malformed("line too long", sessions) from e
+        except TimeoutError as e:
+            raise Malformed("runner silent", sessions) from e
         if not raw:
             if lines == 0:
                 return None
@@ -252,10 +262,28 @@ async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
     with their details, before any runner connection. ``sessions_started``
     everywhere is the total for the job across activity attempts.
     """
-    from wfu import repo
-
     prev = _previous()
     activity.heartbeat(prev)
+    keep_alive = asyncio.create_task(_keep_alive(prev))
+    try:
+        return await _relay(req, prev, keep_alive)
+    finally:
+        keep_alive.cancel()
+
+
+async def _keep_alive(prev: RelayHeartbeat) -> None:
+    """Heartbeats ``prev`` every ``timing.RUNNER_HEARTBEAT`` while the core
+    calls, the bundle transfer and the runner's start give no progress."""
+    while True:
+        await asyncio.sleep(timing.RUNNER_HEARTBEAT.total_seconds())
+        activity.heartbeat(prev)
+
+
+async def _relay(
+    req: ClaudeEditRequest, prev: RelayHeartbeat, keep_alive: asyncio.Task
+) -> ClaudeOutcome:
+    from wfu import repo
+
     if (
         not 1 <= req.attempt <= timing.MAX_ATTEMPTS
         or not JOB_ID.fullmatch(req.job_id)
@@ -292,6 +320,7 @@ async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
     runs = prev.runs + 1
 
     def beat(sessions: int) -> None:
+        keep_alive.cancel()
         activity.heartbeat(
             RelayHeartbeat(prev.sessions_started + sessions, runs, prev.busy)
         )

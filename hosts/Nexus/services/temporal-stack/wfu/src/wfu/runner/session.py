@@ -47,6 +47,8 @@ PATH_FIELDS = ("file_path", "path", "notebook_path")
 PATTERN_FIELDS = {"Glob": "pattern", "Grep": "glob"}
 MAX_COMMIT_MESSAGE = 4096
 
+# AssistantMessage.error values of claude-code 2.1.334; the SDK's
+# AssistantMessageError Literal lists only some of them.
 AUTH_ERRORS = {
     "authentication_failed",
     "oauth_org_not_allowed",
@@ -54,8 +56,16 @@ AUTH_ERRORS = {
     "cloud_credential_error",
 }
 BILLING_ERRORS = {"billing_error", "account_on_hold"}
-"""``AssistantMessage.error`` values of claude-code 2.1.334; the SDK's
-``AssistantMessageError`` Literal lists only some of them."""
+
+SETTINGS = {
+    "permissions": {
+        "blockReadsOutsideWorkingDirectories": True,
+        "deny": ["Read(./.git/**)", "Edit(./.git/**)"],
+    }
+}
+"""The CLI's ``--settings``. The deny rules also keep ``.git`` out of Glob
+and Grep results, which no pattern check can: the CLI's Glob and Grep match
+dot directories, so ``*`` reaches ``.git``."""
 
 OUTPUT_SCHEMA = {
     "type": "object",
@@ -83,9 +93,10 @@ Rules:
   *.age, flake.nix, flake.lock, tests/, AGENTS.md, CLAUDE.md, .claude/,
   README.md, lib/ssh-mesh.nix or hosts/Nexus/services/temporal-stack/. Leave
   every other tag in place.
-- Run mcp__wfu__nixfmt_fix on every .nix file you changed, then commit once
-  with mcp__wfu__git_commit. The commit message follows the repository's
-  conventional-commit rules below and carries no trailer.
+- Run mcp__wfu__nixfmt_fix on every .nix file you changed, then commit with
+  mcp__wfu__git_commit; calling it again replaces that commit. The commit
+  message follows the repository's conventional-commit rules below and
+  carries no trailer.
 - If the removal is not safe or not possible without breaking a rule, change
   nothing, make no commit and answer status "cannot_remove".
 - If CI or lint facts are given, a previous attempt failed: fix what they
@@ -120,8 +131,8 @@ def deny_reason(repo: str, tool_name: str, tool_input: dict[str, Any]) -> str | 
     Denied: tools other than the file tools, ``mcp__wfu__*`` and the CLI's
     ``StructuredOutput`` (how the JSON-schema answer is given); a path field
     that resolves (links followed) outside ``repo`` or into ``repo/.git``;
-    a Glob ``pattern`` or Grep ``glob`` that is absolute, starts with ``~``,
-    contains ``..`` or names a ``.git`` segment.
+    a Glob ``pattern`` or Grep ``glob`` that is absolute, starts with ``~``
+    or contains ``..``. Matches inside ``.git`` are excluded by ``SETTINGS``.
     """
     if tool_name.startswith("mcp__wfu__") or tool_name == STRUCTURED_OUTPUT:
         return None
@@ -134,7 +145,7 @@ def deny_reason(repo: str, tool_name: str, tool_input: dict[str, Any]) -> str | 
     name = PATTERN_FIELDS.get(tool_name)
     value = tool_input.get(name) if name else None
     if value is not None and not _safe_pattern(value):
-        return f"{name} must be relative, without '..' or '.git'"
+        return f"{name} must be relative and without '..'"
     return None
 
 
@@ -149,9 +160,7 @@ def _inside_repo(repo: str, value: object) -> bool:
 def _safe_pattern(value: object) -> bool:
     if not isinstance(value, str) or "\0" in value:
         return False
-    if value.startswith(("/", "~")) or ".." in value:
-        return False
-    return ".git" not in value.replace("{", "/").replace(",", "/").split("/")
+    return not value.startswith(("/", "~")) and ".." not in value
 
 
 def _text(text: str, is_error: bool = False) -> dict[str, Any]:
@@ -181,7 +190,8 @@ def mcp_server(repo: str, home: str, start_sha: str):
 
     @tool(
         "git_commit",
-        "Stage every change to tracked files and commit it with this message.",
+        "Stage every change to tracked files and commit it with this message;"
+        " a later call replaces the session's commit, so there is always one.",
         {"message": str},
     )
     async def git_commit(args: dict[str, Any]) -> dict[str, Any]:
@@ -196,8 +206,10 @@ def mcp_server(repo: str, home: str, start_sha: str):
         staged = run_git("add", "--update")
         if staged.get("is_error"):
             return staged
+        head = git(repo, home, "rev-parse", "HEAD").strip()
+        amend = ["--amend"] if head != start_sha else []
         return run_git(
-            "commit", "--no-verify", "--no-gpg-sign", "--file=-", stdin=message
+            "commit", *amend, "--no-verify", "--no-gpg-sign", "--file=-", stdin=message
         )
 
     @tool(
@@ -266,9 +278,7 @@ def options(
         allowed_tools=FILE_TOOLS + MCP_TOOLS,
         disallowed_tools=DISALLOWED_TOOLS,
         setting_sources=[],
-        settings=json.dumps(
-            {"permissions": {"blockReadsOutsideWorkingDirectories": True}}
-        ),
+        settings=json.dumps(SETTINGS),
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[path_guard])]},
         system_prompt={
             "type": "preset",
@@ -309,7 +319,9 @@ def classify(
     ``result`` is the final result (a ``ResultError``'s data when the CLI
     exited non-zero after it); ``assistant_error`` the last raw
     ``AssistantMessage.error``; ``rejected_reset`` the ``resets_at`` of the
-    last ``rejected`` RateLimitEvent.
+    last ``rejected`` RateLimitEvent. Only the error itself makes a
+    usage-limit end (the CLI can go on past a rejection on overage);
+    ``rejected_reset`` is then its reset time.
     """
     data = asdict(result) if isinstance(result, ResultMessage) else (result or {})
     status = data.get("api_error_status")
@@ -317,11 +329,7 @@ def classify(
         return SessionEnd(errors.CLAUDE_AUTH_FAILED, detail=str(assistant_error))
     if assistant_error in BILLING_ERRORS:
         return SessionEnd(errors.CLAUDE_BILLING, detail=str(assistant_error))
-    if (
-        assistant_error == "rate_limit"
-        or status == 429
-        or (rejected_reset is not None and data.get("is_error", True))
-    ):
+    if assistant_error == "rate_limit" or status == 429:
         reset = (
             datetime.fromtimestamp(rejected_reset, UTC)
             if rejected_reset is not None
