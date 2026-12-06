@@ -75,6 +75,9 @@ _STUBS = {
 }
 
 _TERMINAL = (Phase.DONE, Phase.GONE)
+_CLOSING = (Phase.DONE, Phase.GONE, Phase.REJECTED, Phase.HUMAN_TOOK_OVER)
+"""Phases that end the key's #590 record: it is rewritten with them, and
+PREPARE ignores a record in one of them."""
 _UNCOUNTED = (Phase.EDIT, Phase.PUSH, Phase.AUTH_PARKED_CLAUDE)
 """Phases whose attempt is in progress, not yet counted (AUTH_PARKED_GITHUB
 too when it returns to one of them)."""
@@ -136,6 +139,7 @@ failure type (errors.py)."""
 _NO_SESSION = frozenset(
     {
         errors.GITHUB_TRANSIENT,
+        errors.INVALID_REQUEST,
         errors.PATCH_DOES_NOT_APPLY,
         errors.LEASE_REJECTED,
         errors.REF_NOT_FOUND,
@@ -223,13 +227,12 @@ class WaitForUpstream:
                 if phase in _TERMINAL:
                     return phase
                 self._backed_off = False
-                if phase != Phase.AUTH_PARKED_GITHUB and not await self._flush_notice():
-                    self._auth_github()
-                else:
-                    await self._handlers[phase]()
+                await self._handlers[phase]()
                 iterations += 1
                 # A handler may replace the state (PREPARE re-derives it).
                 s = self._s
+                if s.phase != phase and s.phase in _CLOSING and s.record_written:
+                    await self._close_record()
                 if s.phase in _TERMINAL:
                     self._publish()
                     return s.phase
@@ -374,31 +377,55 @@ class WaitForUpstream:
         uncounted: bool | None = None,
     ) -> bool:
         """Write the key's record, best-effort; ``uncounted`` defaults to
-        whether the current phase's attempt is in progress. Sets
-        ``record_written`` on success. False when that parked
+        whether the current phase's attempt is in progress. Until it succeeds
+        the record stays in ``pending_record`` for the parked poll to retry as
+        built. Sets ``record_written`` on success. False when that parked
         AUTH_PARKED(github)."""
         s = self._s
         if uncounted is None:
             uncounted = self._uncounted()
-        record = self._record(phase, note, uncounted=uncounted)
+        s.pending_record = self._record(phase, note, uncounted=uncounted)
+        return await self._retry_record()
+
+    async def _retry_record(self) -> bool:
+        """Write ``pending_record``; as ``_write_record``."""
+        s = self._s
+        record = s.pending_record
+        if record is None:
+            return True
         try:
             await self._run(api.WRITE_RECORD, record)
         except ActivityError as err:
             kind = _error_type(err)
             if kind == errors.GITHUB_AUTH_FAILED:
-                self._auth_github(phase)
+                self._auth_github(record.phase)
                 return False
             if kind == errors.TRACKING_ISSUE_UNAVAILABLE:
                 s.park_reason = ParkReason.TRACKING_ISSUE_UNAVAILABLE
+                s.pending_record = None
             return True
+        s.pending_record = None
         s.record_written = True
         return True
 
-    def _log(self, job_id: str, result: str) -> AttemptLog:
+    async def _close_record(self) -> None:
+        """Rewrite the key's record with the phase that ends it, best-effort
+        (no AUTH_PARKED: DONE and GONE end the workflow)."""
+        s = self._s
+        try:
+            await self._run(api.WRITE_RECORD, self._record(s.phase, uncounted=False))
+        except ActivityError:
+            workflow.logger.warning("closing record for %s failed", s.phase)
+        s.record_written = False
+        s.pending_record = None
+
+    def _log(self, job_id: str, result: str, attempts: int | None = None) -> AttemptLog:
+        """The PR marker's log; ``attempts`` (completed) defaults to the
+        current attempt."""
         s = self._s
         assert s.base_sha is not None
         return AttemptLog(
-            attempts=s.attempt,
+            attempts=s.attempt if attempts is None else attempts,
             sessions_used=s.sessions_used,
             base_sha=s.base_sha,
             wait_ci_started_at=s.wait_ci_started_at,
@@ -406,6 +433,41 @@ class WaitForUpstream:
             park_reason=s.park_reason,
             entries=[AttemptEntry(s.attempt, job_id, result, s.last_pushed_sha)],
         )
+
+    async def _update_marker(self, attempts: int, result: str) -> None:
+        """Refresh an existing PR's marker log (attempts completed, sessions,
+        deadlines), best-effort; GitHub auth AUTH_PARKs back to the current
+        phase."""
+        s = self._s
+        if s.pr is None or s.base_sha is None:
+            return
+        try:
+            await self._run(
+                api.OPEN_OR_UPDATE_PR,
+                s.key,
+                False,
+                self._log("marker", result, attempts),
+            )
+        except ActivityError as err:
+            if _error_type(err) == errors.GITHUB_AUTH_FAILED:
+                self._auth_github()
+            else:
+                workflow.logger.warning("marker update failed")
+
+    async def _count_failure(self, result: str) -> None:
+        """``_counted`` for a failure that pushed nothing, recorded in the
+        PR's marker when there is one (§3.1: the log is authoritative)."""
+        completed = self._s.attempt
+        self._counted()
+        await self._update_marker(completed, result)
+
+    def _pr_created(self, opened: PrInfo) -> None:
+        """WAIT_CI's clocks start at the PR's creation: CI runs on the PR."""
+        s = self._s
+        s.pr = opened.number
+        now = workflow.now()
+        s.wait_ci_started_at = s.condition_checked_at = now
+        s.ci_poll_step = 0
 
     # Transitions shared by phases
 
@@ -451,10 +513,11 @@ class WaitForUpstream:
                 facts,
             )
             auth_failed = auth_failed or not await self._flush_notice()
+        s.pending_record = self._record(Phase.NEEDS_HUMAN, note, uncounted=uncounted)
         if auth_failed:
             self._auth_github()
             return
-        await self._write_record(Phase.NEEDS_HUMAN, note, uncounted=uncounted)
+        await self._retry_record()
 
     async def _flush_notice(self) -> bool:
         """Post ``pending_notice``, best-effort. False, keeping it pending,
@@ -706,16 +769,21 @@ class WaitForUpstream:
             gone_seen_on=s.gone_seen_on,
             read_backoff_step=s.read_backoff_step,
         )
-        if found.record is not None:
-            s.attempt = found.record.attempts_counted
-            s.sessions_used = max(s.sessions_used, found.record.sessions_used)
+        # A record a closing phase rewrote belongs to an earlier, finished
+        # wait (the key may have been removed and added again).
+        record = found.record
+        if record is not None and record.phase in _CLOSING:
+            record = None
+        if record is not None:
+            s.attempt = record.attempts_counted
+            s.sessions_used = max(s.sessions_used, record.sessions_used)
+            s.record_written = True
         pr = found.pr
         if pr is not None:
-            await self._adopt_pr(found, pr)
+            await self._adopt_pr(found, pr, record)
             return
-        if found.record is not None and found.record.phase == Phase.NEEDS_HUMAN:
-            s.park_reason = found.record.park_reason
-            s.record_written = True
+        if record is not None and record.phase == Phase.NEEDS_HUMAN:
+            s.park_reason = record.park_reason
             s.phase = Phase.NEEDS_HUMAN
             return
         if found.branch is not None and found.branch.bot_only:
@@ -725,7 +793,7 @@ class WaitForUpstream:
             s.wait_ci_started_at = s.condition_checked_at = workflow.now()
             opened = await self._open_pr(False, "adopted")
             if opened is not None:
-                s.pr = opened.number
+                self._pr_created(opened)
                 s.phase = Phase.WAIT_CI
             return
         scan: ScanResult | None = await self._read(api.SCAN_MASTER)
@@ -753,7 +821,11 @@ class WaitForUpstream:
             s.attempt += 1
             s.phase = Phase.EDIT
 
-    async def _adopt_pr(self, found: Record, pr: PrInfo) -> None:
+    async def _adopt_pr(
+        self, found: Record, pr: PrInfo, record: RecordComment | None
+    ) -> None:
+        """Adopt the key's PR; attempts and sessions are the larger of the
+        marker log's and the record's."""
         s = self._s
         if pr.status == PrStatus.MERGED:
             s.phase = Phase.DONE
@@ -769,7 +841,7 @@ class WaitForUpstream:
         s.last_pushed_sha = pr.head_sha
         log = found.log
         if log is not None:
-            s.attempt = log.attempts
+            s.attempt = max(s.attempt, log.attempts)
             s.base_sha = log.base_sha
             s.sessions_used = max(s.sessions_used, log.sessions_used)
             s.wait_ci_started_at = log.wait_ci_started_at
@@ -777,11 +849,12 @@ class WaitForUpstream:
         elif found.branch is not None:
             s.base_sha = found.branch.base_sha
         s.attempt = max(s.attempt, 1)
-        if found.record is not None and found.record.phase == Phase.NEEDS_HUMAN:
+        if record is not None and record.phase == Phase.NEEDS_HUMAN:
             # Parked with its PR, draft or since marked ready: the parked
-            # loop's ready → watch edge applies from here.
-            s.park_reason = found.record.park_reason
-            s.record_written = True
+            # loop's ready → watch edge applies from here, unless the park's
+            # own draft conversion never succeeded.
+            s.park_reason = record.park_reason
+            s.draft_pending = record.note == RecordNote.DRAFT_FAILED and not pr.draft
             s.phase = Phase.NEEDS_HUMAN
             return
         if pr.draft:
@@ -790,13 +863,19 @@ class WaitForUpstream:
             reason = (log.park_reason if log else None) or ParkReason.ADOPTED_DRAFT
             await self._park(reason, draft=False, comment=False)
             return
+        if s.base_sha is None:
+            # No marker and no branch: nothing to rebuild an attempt on.
+            await self._park(ParkReason.PATCH_DOES_NOT_APPLY)
+            return
         ci = await self._read(api.CI_STATUS, s.key, pr.head_sha)
         if ci is None:
             return
         now = workflow.now()
         if ci.state == CiState.GREEN:
-            s.await_review_started_at = s.await_review_started_at or now
             s.phase = Phase.AWAIT_REVIEW
+            if s.await_review_started_at is None:
+                s.await_review_started_at = now
+                await self._update_marker(s.attempt, "ci_green")
         elif ci.state == CiState.RED:
             s.ci_run = ci.run_id
             self._counted()
@@ -854,7 +933,7 @@ class WaitForUpstream:
                 )
                 s.pending_reset_at = now + wait
             elif kind in (errors.CLAUDE_NO_CHANGE, errors.CLAUDE_BUDGET_EXCEEDED):
-                self._counted()
+                await self._count_failure("no_change")
             elif kind in (errors.CLAUDE_AUTH_FAILED, errors.CLAUDE_BILLING):
                 await self._auth_claude()
             elif kind == errors.GITHUB_AUTH_FAILED:
@@ -867,6 +946,9 @@ class WaitForUpstream:
                 s.phase = Phase.HUMAN_TOOK_OVER
             elif kind == errors.REF_NOT_FOUND:
                 await self._park(ParkReason.REF_NOT_FOUND)
+            elif kind == errors.INVALID_REQUEST:
+                # The carried state no longer makes a valid request.
+                s.phase = Phase.PREPARE
             elif kind == errors.CONDITION_NOT_MET:
                 if s.pr is not None:
                     await self._park(ParkReason.CONDITION_FLAPPED)
@@ -913,9 +995,11 @@ class WaitForUpstream:
             await self._push_failed(err, request)
             return
         self._pushed(result.head)
+        created = s.pr is None
         opened = await self._open_pr(False, request.job_id)
         if opened is not None:
-            s.pr = opened.number
+            if created:
+                self._pr_created(opened)
             s.pending_push = None
             s.phase = Phase.WAIT_CI
 
@@ -933,10 +1017,14 @@ class WaitForUpstream:
             else:
                 self._uncounted_to_waiting()
         elif kind == errors.CONDITION_NOT_MET:
-            if s.pr is not None:
+            if request.final:
+                # The final patch may have landed (a lost completion): as at
+                # FINAL's PR open, park rather than let adoption reopen it.
+                await self._park(
+                    ParkReason.CONDITION_FLAPPED, note=RecordNote.FINAL_PUSHED
+                )
+            elif s.pr is not None:
                 await self._park(ParkReason.CONDITION_FLAPPED)
-            elif request.final:
-                s.phase = Phase.WAITING
             else:
                 self._uncounted_to_waiting()
         elif kind == errors.PR_CLOSED:
@@ -957,7 +1045,7 @@ class WaitForUpstream:
                 if request.diff.count("\n") <= timing.LAST_PUSHABLE_MAX_LINES
                 else None
             )
-            self._counted()
+            await self._count_failure("lint_failed")
         else:
             await self._park(ParkReason.SIDE_EFFECT_FAILED)
 
@@ -1027,6 +1115,7 @@ class WaitForUpstream:
             s.ci_run = None
             s.await_review_started_at = now
             s.phase = Phase.AWAIT_REVIEW
+            await self._update_marker(s.attempt, "ci_green")
             return
         if ci.state == CiState.RED:
             # A run without an id is never "seen before": no re-poll can
@@ -1126,6 +1215,12 @@ class WaitForUpstream:
                             return
                     else:
                         s.draft_pending = False
+            if s.pending_notice is not None and not pr_open:
+                # A PR-bound notice for a PR that is no longer open.
+                s.pending_notice = None
+        if not await self._flush_notice():
+            self._auth_github()
+            return
         scan: ScanResult | None = await self._read(api.SCAN_MASTER)
         if scan is None:
             return
@@ -1143,7 +1238,9 @@ class WaitForUpstream:
         ):
             return
         if not s.record_written:
-            await self._write_record(Phase.NEEDS_HUMAN)
+            if s.pending_record is None:
+                s.pending_record = self._record(Phase.NEEDS_HUMAN, uncounted=False)
+            await self._retry_record()
         elif s.pr is None:
             found: Record | None = await self._read(api.FIND_RECORD_FOR_KEY, s.key)
             if found is not None and found.record is None and found.pr is None:
@@ -1165,6 +1262,16 @@ class WaitForUpstream:
     async def _auth_parked_claude(self) -> None:
         s = self._s
         await workflow.sleep(timing.CLAUDE_AUTH_RETRY)
+        if s.pending_notice is not None:
+            if s.pr is not None:
+                state = await self._read(api.PR_STATE, s.key)
+                if state is None:
+                    return
+                if state.pr is None or state.pr.status != PrStatus.OPEN:
+                    s.pending_notice = None
+            if not await self._flush_notice():
+                self._auth_github()
+                return
         s.phase = s.auth_return_phase or Phase.EDIT
         s.auth_return_phase = None
         s.park_reason = None

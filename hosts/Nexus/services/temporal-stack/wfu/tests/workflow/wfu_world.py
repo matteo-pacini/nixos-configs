@@ -27,7 +27,6 @@ from temporalio.converter import value_to_type
 from temporalio.exceptions import ApplicationError
 
 from wfu import api, errors, timing
-from wfu.errors import SessionDetails
 from wfu.models import (
     AttemptLog,
     BranchInfo,
@@ -95,13 +94,15 @@ def removed(world: "World", req: ClaudeEditRequest, sessions: int = 1) -> Claude
     """A successful edit from where the relay would start: the remote bot
     head unless the request asks for a fresh base.
 
-    Raises what the relay raises before reaching the runner: RunnerFailed for
-    an attempt outside 1..MAX_ATTEMPTS, PatchDoesNotApply when the branch is
-    not above ``base_sha`` and no fresh base is asked for
-    (``repo.prepare_bundle``).
+    Raises what the relay raises before reaching the runner: InvalidRequest
+    for an attempt outside 1..MAX_ATTEMPTS or a ``base_sha`` that is not one
+    of this World's master commits (where the key's site would be missing),
+    PatchDoesNotApply when the branch is not above ``base_sha`` and no fresh
+    base is asked for (``repo.prepare_bundle``).
     """
-    if not 1 <= req.attempt <= timing.MAX_ATTEMPTS:
-        raise Fail(errors.RUNNER_FAILED, SessionDetails(0), non_retryable=True).error()
+    known = {sha(n) for n in range(1, world.master + 1)}
+    if not 1 <= req.attempt <= timing.MAX_ATTEMPTS or req.base_sha not in known:
+        raise Fail(errors.INVALID_REQUEST, non_retryable=True).error()
     if (
         world.branch is not None
         and not req.fresh_base
@@ -259,8 +260,10 @@ class World:
         return PushResult(commit)
 
     def open_pr(self, draft: bool, log: AttemptLog) -> PrInfo:
-        """open_or_update_pr as the real one behaves on this World."""
-        if self.verdict != Verdict.MET:
+        """open_or_update_pr as the real one behaves on this World: creating
+        the PR re-checks the condition, updating an existing PR's marker does
+        not."""
+        if self.pr is None and self.verdict != Verdict.MET:
             raise Fail(errors.CONDITION_NOT_MET).error()
         assert self.branch is not None
         self.log = log
