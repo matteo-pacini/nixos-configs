@@ -202,6 +202,7 @@ async def main() -> None:
                     "conclusion": "success",
                     "head_sha": body["sha"],
                     "head_branch": body["branch"],
+                    "head_repository": {"full_name": REPO},
                     "event": "pull_request",
                     "path": ".github/workflows/pr-build.yml",
                 }
