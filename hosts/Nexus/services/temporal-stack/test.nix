@@ -1,9 +1,11 @@
 # VM test of the temporal stack (default.nix beside it), on Nexus' packages:
 #   nix build -L .#checks.x86_64-linux.nexus-temporal-tests
 # The host node imports the real module. Test-only: the external interface is
-# eth1, a dummy token stands in for the agenix secret, and Caddy and the
-# backup copy (caddy.nix, backup.nix) are not here. The VMs have no internet,
-# so Claude Code runs only offline (--version); a real API call is not tested.
+# eth1, dummy files stand in for the agenix secrets, the agent container
+# resolves api.anthropic.com (and evil.example) to the internet node, and
+# Caddy and the backup copy (caddy.nix, backup.nix) are not here. The VMs have
+# no internet, so Claude Code runs only offline (--version); a real API call
+# is not tested.
 #
 # Network: one LAN segment carrying a private node (lan, 192.168.1.2) and an
 # "internet" node on a public-looking address (internet, 203.0.113.10). The
@@ -53,6 +55,15 @@ pkgs.testers.runNixOSTest {
     { lib, ... }:
     {
       imports = [ (web 80) ];
+      # Plain HTTP on 443: the agent's proxy tunnels it without looking.
+      networking.firewall.allowedTCPPorts = [ 443 ];
+      systemd.services.web443 = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          ExecStart = "${pkgs.python3}/bin/python3 -m http.server 443";
+          WorkingDirectory = "/tmp";
+        };
+      };
       networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
         {
           address = "203.0.113.10";
@@ -73,7 +84,12 @@ pkgs.testers.runNixOSTest {
             type = lib.types.attrsOf (lib.types.attrsOf lib.types.str);
           };
           config.age.secrets."nexus/claude-oauth".path = "/etc/test-claude-oauth";
+          config.age.secrets."nexus/github-app-key".path = "/etc/test-github-app-key";
         }
+      ];
+      containers.agent.config.networking.hosts."203.0.113.10" = [
+        "api.anthropic.com"
+        "evil.example"
       ];
       virtualisation.memorySize = 4096;
       virtualisation.cores = 4;
@@ -100,6 +116,7 @@ pkgs.testers.runNixOSTest {
       networking.nat.externalInterface = lib.mkForce "eth1";
 
       environment.etc."test-claude-oauth".text = "test-dummy-token";
+      environment.etc."test-github-app-key".text = "test-dummy-app-key";
       environment.systemPackages = [ pkgs.curl ];
     };
 
@@ -126,6 +143,7 @@ pkgs.testers.runNixOSTest {
     def dump():
         for c in ("temporal", "agent"):
             host.execute(f"nixos-container run {c} -- journalctl -b --no-pager -o short-monotonic -n 300 >&2")
+            host.execute(f"nixos-container run {c} -- systemctl status --no-pager --state=failed -n 50 >&2")
 
     def wait_temporal():
         host.wait_until_succeeds(tc("systemctl is-active temporal-schema.service"), timeout=300)
@@ -166,6 +184,34 @@ pkgs.testers.runNixOSTest {
 
     def blocked(cmd):
         host.fail(cmd)
+
+    PY = "${pkgs.python3}/bin/python3"
+    SOCK = "/run/claude-runner.sock"
+    PROXY = "http://127.0.0.1:8888"
+
+    def unix(user, script):
+        # A Python snippet as `user` in the agent, with `s` connected to the
+        # runner socket.
+        return ac(PY + " -c " + shlex.quote(
+            "import json, socket\n"
+            "s = socket.socket(socket.AF_UNIX)\n"
+            "s.settimeout(30)\n"
+            f"s.connect({SOCK!r})\n" + script
+        ), user)
+
+    def runner_unit():
+        out = host.succeed(ac("systemctl list-units 'claude-runner@*' --plain --no-legend --state=active"))
+        units = [l.split()[0] for l in out.splitlines() if l.strip()]
+        assert len(units) == 1, out
+        return units[0]
+
+    def claude_egress(api, evil, direct):
+        # uid claude: through the proxy to the allowlisted host (api) and to
+        # another (evil), and straight to the internet node (direct).
+        via = CURL + f" -x {PROXY}"
+        (host.succeed if api else host.fail)(ac(via + " -p http://api.anthropic.com:443/ | grep -x 200", "claude"))
+        (host.succeed if evil else host.fail)(ac(via + " -p http://evil.example:443/ | grep -x 200", "claude"))
+        (host.succeed if direct else host.fail)(ac(CURL + " http://203.0.113.10/ | grep -x 200", "claude"))
 
     try:
         start_all()
@@ -289,11 +335,100 @@ pkgs.testers.runNixOSTest {
             blocked(ac(f"cat {cred}", "nobody"))
             blocked(ac(f"journalctl -b --no-pager | grep -q {TOKEN}"))
 
+        def namespace_applied():
+            host.wait_until_succeeds(tc("systemctl show -p SubState --value temporal-namespace | grep -x exited"), timeout=120)
+            host.succeed(tc("systemctl show -p ExecMainStatus temporal-namespace | grep -x ExecMainStatus=0"))
+            tcli = f"{TCLI} --address 127.0.0.1:7233"
+            d = json.loads(host.succeed(tc(f"{tcli} operator namespace describe -o json")))
+            assert d["config"]["workflowExecutionRetentionTtl"] == "2592000s", d["config"]
+            sas = json.loads(host.succeed(tc(f"{tcli} operator search-attribute list -o json")))
+            for name in ("WfuState", "WfuKey"):
+                assert sas["customAttributes"].get(name) == "INDEXED_VALUE_TYPE_KEYWORD", sas
+
+        with subtest("namespace: 30d retention, WaitForUpstream search attributes"):
+            namespace_applied()
+
+        with subtest("WaitForUpstream: runner socket for uid wfu only"):
+            host.wait_for_unit("multi-user.target")
+            host.succeed(ac(f"stat -c '%U %a' {SOCK} | grep -x 'wfu 600'"))
+            for user in ("claude", "nobody"):
+                blocked(unix(user, "pass"))
+
+        with subtest("WaitForUpstream: stderr stays off the protocol"):
+            host.succeed(ac("systemctl show -p StandardError --value claude-runner@x.service | grep -x journal"))
+            out = host.succeed(unix("wfu",
+                "s.sendall(b'not a request\\n'); s.shutdown(socket.SHUT_WR)\n"
+                "buf = bytes()\n"
+                "while chunk := s.recv(65536): buf += chunk\n"
+                "lines = [l for l in buf.split(b'\\n') if l]\n"
+                "assert all(json.loads(l)['type'] for l in lines), buf\n"
+                "print(len(lines))"))
+            host.log(f"runner answered {out.strip()} protocol lines")
+
+        with subtest("WaitForUpstream: one runner at a time; credentials confined per uid"):
+            host.succeed(ac(f"systemd-run --unit=hold-runner -p User=wfu {PY} -c "
+                + shlex.quote(f"import socket, time; s = socket.socket(socket.AF_UNIX); s.connect({SOCK!r}); time.sleep(600)")))
+            host.wait_until_succeeds(ac("systemctl list-units 'claude-runner@*' --plain --no-legend --state=active | grep -q ."), timeout=30)
+            unit = runner_unit()
+            # A second connection is closed without a byte; no second instance.
+            host.succeed(unix("wfu", "assert not s.recv(1)"))
+            assert runner_unit() == unit
+            runner_cred = f"/run/credentials/{unit}/claude-oauth"
+            host.succeed(ac(f"grep -qx {TOKEN} {runner_cred}", "claude"))
+            worker_cred = "/run/credentials/wfu-worker.service/github-app-key"
+            host.succeed(ac(f"grep -qx test-dummy-app-key {worker_cred}", "wfu"))
+            for user in ("wfu", "agent-worker", "nobody"):
+                blocked(ac(f"cat {runner_cred}", user))
+            for user in ("claude", "agent-worker", "nobody"):
+                blocked(ac(f"cat {worker_cred}", user))
+            for user in ("claude", "wfu"):
+                uid = int(host.succeed(ac(f"id -u {user}")))
+                assert uid < 1000, (user, uid)
+            pid = host.succeed(ac(f"systemctl show -p MainPID --value {unit}")).strip()
+            env = dict(
+                kv.split("=", 1)
+                for kv in host.succeed(ac(f"cat /proc/{pid}/environ")).split("\0")
+                if "=" in kv
+            )
+            assert env["HTTPS_PROXY"] == PROXY, env
+            assert not [k for k in env if k.startswith("ANTHROPIC_")], env
+            host.succeed(ac("systemctl stop hold-runner"))
+            host.wait_until_succeeds(ac("! systemctl list-units 'claude-runner@*' --plain --no-legend --state=active | grep -q ."), timeout=30)
+
+        with subtest("WaitForUpstream egress: uid claude only through the proxy, to the API only"):
+            host.wait_until_succeeds(ac("systemctl is-active tinyproxy"), timeout=60)
+            host.succeed(ac(tcp(T, 7233), "wfu"))
+            host.succeed(ac(CURL + " http://203.0.113.10/ | grep -x 200", "wfu"))
+            claude_egress(api=True, evil=False, direct=False)
+            for addr, port in ((T, 7233), ("10.250.0.5", 8000), ("203.0.113.1", 8000), ("203.0.113.10", 443), ("192.168.1.2", 80)):
+                blocked(ac(tcp(addr, port), "claude"))
+            # CONNECT to the allowlisted host on another port.
+            blocked(ac(CURL + f" -x {PROXY} -p http://api.anthropic.com:80/ | grep -x 200", "claude"))
+
+        with subtest("WaitForUpstream egress: nft alone (proxy stopped)"):
+            host.succeed(ac("systemctl stop tinyproxy"))
+            claude_egress(api=False, evil=False, direct=False)
+            blocked(ac(tcp("203.0.113.10", 443), "claude"))
+            blocked(ac(tcp(T, 7233), "claude"))
+            host.succeed(ac(tcp("203.0.113.10", 443), "wfu"))
+            host.succeed(ac("systemctl start tinyproxy"))
+            host.wait_until_succeeds(ac(tcp("127.0.0.1", 8888), "claude"), timeout=30)
+
+        with subtest("WaitForUpstream egress: proxy alone (nft table removed)"):
+            host.succeed(ac("nft delete table inet claude-egress"))
+            # Control: without the table, uid claude gets straight out.
+            claude_egress(api=True, evil=False, direct=True)
+            blocked(ac(CURL + f" -x {PROXY} -p http://api.anthropic.com:80/ | grep -x 200", "claude"))
+            blocked(ac(CURL + f" -x {PROXY} http://evil.example/ | grep -x 200", "claude"))
+            host.succeed(ac("systemctl restart nftables"))
+            claude_egress(api=True, evil=False, direct=False)
+
         with subtest("restart container@temporal: schema reruns cleanly, workflows still run"):
             host.succeed("systemctl restart container@temporal.service")
             host.wait_for_unit("container@temporal.service")
             wait_temporal()
             host.succeed(tc("systemctl show -p ExecMainStatus temporal-schema | grep -x ExecMainStatus=0"))
+            namespace_applied()
             hello()
 
         with subtest("restart container@agent: worker returns, workflows still run"):

@@ -3,9 +3,13 @@
 # temporal (10.250.0.2): PostgreSQL 16, the Temporal server and its web UI.
 #   It may answer the agent on 7233 and the host on 8233 (Caddy), and opens
 #   no connection out of the container.
-# agent (10.250.0.6): the worker, with Claude Code on its PATH and the
-#   subscription token as a systemd credential. It may reach the internet and
-#   temporal:7233, nothing on the LAN, the tailnet or the host.
+# agent (10.250.0.6): the hello worker, with Claude Code on its PATH and the
+#   subscription token as a systemd credential, and WaitForUpstream (wfu/):
+#   wfu-worker (uid wfu) holds the GitHub App key, and hands each edit over
+#   claude-runner.socket to a claude-runner@ instance (uid claude) holding the
+#   subscription token. uid claude reaches nothing but loopback, and through
+#   tinyproxy only api.anthropic.com:443. The container may reach the internet
+#   and temporal:7233, nothing on the LAN, the tailnet or the host.
 #
 # Isolation from the host's Nix: a container gets the host's /nix/store and
 # nix DB read-only and its nix-daemon socket, and container root talks to that
@@ -39,6 +43,20 @@ let
   };
   frontendPort = 7233;
   uiPort = 8233;
+
+  wfu = import ./wfu { inherit pkgs; };
+  runnerSocket = "/run/claude-runner.sock";
+  proxyPort = 8888;
+  # The WaitForUpstream GitHub App (design §6.4): empty until it is created
+  # and installed. slug is the App's URL name; botUserId is the id field of
+  # `gh api '/users/<slug>[bot]'`.
+  githubApp = {
+    appId = "";
+    clientId = "";
+    installationId = "";
+    slug = "";
+    botUserId = "";
+  };
 
   isolation = {
     privateUsers = "pick";
@@ -280,14 +298,24 @@ in
           PrivateTmp = true;
         };
         # Waits out the frontend's start-up: both commands fail until it
-        # answers.
+        # answers. The rest retries the same way and is idempotent, so every
+        # boot reapplies it.
         script = ''
-          ns() {
-            temporal operator namespace "$1" --namespace default \
+          t() {
+            temporal operator "$@" --namespace default \
               --address 127.0.0.1:${toString frontendPort}
           }
-          until ns describe >/dev/null 2>&1 || ns create; do
+          until t namespace describe >/dev/null 2>&1 || t namespace create; do
             sleep 2
+          done
+          until t namespace update --retention 30d; do
+            sleep 2
+          done
+          # WaitForUpstream's (wfu/src/wfu/api.py: SA_STATE, SA_KEY).
+          for sa in WfuState WfuKey; do
+            until t search-attribute create --name "$sa" --type Keyword; do
+              sleep 2
+            done
           done
         '';
       };
@@ -321,6 +349,7 @@ in
     # configuration changes; a new token alone does not.
     extraFlags = isolation.extraFlags ++ [
       "--load-credential=claude-oauth:${config.age.secrets."nexus/claude-oauth".path}"
+      "--load-credential=github-app-key:${config.age.secrets."nexus/github-app-key".path}"
     ];
 
     config = {
@@ -372,6 +401,136 @@ in
               ];
             } (builtins.readFile ./worker.py)
           }
+        '';
+      };
+
+      users.users.wfu = {
+        isSystemUser = true;
+        group = "wfu";
+        home = "/var/lib/wfu";
+      };
+      users.groups.wfu = { };
+      users.users.claude = {
+        isSystemUser = true;
+        group = "claude";
+        home = "/var/lib/claude-runner";
+      };
+      users.groups.claude = { };
+
+      systemd.services.wfu-worker = {
+        description = "WaitForUpstream Temporal worker";
+        wantedBy = [ "multi-user.target" ];
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        path = [
+          pkgs.git
+          pkgs.nixfmt
+          pkgs.bash
+        ];
+        environment = {
+          TEMPORAL_ADDRESS = "${temporal.localAddress}:${toString frontendPort}";
+          HOME = "/var/lib/wfu";
+          WFU_GITHUB_REPO = "matteo-pacini/nixos-configs";
+          WFU_TRACKING_ISSUE = "590";
+          WFU_GITHUB_APP_ID = githubApp.appId;
+          WFU_GITHUB_CLIENT_ID = githubApp.clientId;
+          WFU_GITHUB_INSTALLATION_ID = githubApp.installationId;
+          WFU_GITHUB_APP_KEY = "%d/github-app-key";
+          WFU_BOT_LOGIN = "${githubApp.slug}[bot]";
+          WFU_BOT_EMAIL = "${githubApp.botUserId}+${githubApp.slug}[bot]@users.noreply.github.com";
+          WFU_RUNNER_SOCKET = runnerSocket;
+        };
+        serviceConfig = {
+          ExecStart = "${wfu.package}/bin/wfu-worker";
+          User = "wfu";
+          Group = "wfu";
+          StateDirectory = "wfu";
+          StateDirectoryMode = "0700";
+          LoadCredential = "github-app-key";
+          MemoryMax = "1G";
+          Restart = "on-failure";
+          RestartSec = 10;
+        };
+      };
+
+      # One connection, one runner instance; while one is open, systemd
+      # accepts and closes any other unanswered.
+      systemd.sockets.claude-runner = {
+        description = "Claude runner for WaitForUpstream edits";
+        wantedBy = [ "sockets.target" ];
+        socketConfig = {
+          ListenStream = runnerSocket;
+          SocketUser = "wfu";
+          SocketGroup = "wfu";
+          SocketMode = "0600";
+          Accept = true;
+          MaxConnections = 1;
+        };
+      };
+      systemd.services."claude-runner@" = {
+        description = "Claude runner for one WaitForUpstream edit";
+        path = [
+          pkgs.claude-code
+          pkgs.git
+          pkgs.nixfmt
+        ];
+        # No ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or apiKeyHelper: each
+        # outranks the OAuth token.
+        environment = {
+          HOME = "/var/lib/claude-runner";
+          CLAUDE_CONFIG_DIR = "/var/lib/claude-runner/.claude";
+          WFU_CLAUDE_BIN = "${pkgs.claude-code}/bin/claude";
+          HTTPS_PROXY = "http://127.0.0.1:${toString proxyPort}";
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+          ENABLE_CLAUDEAI_MCP_SERVERS = "false";
+          DISABLE_TELEMETRY = "1";
+          DISABLE_ERROR_REPORTING = "1";
+        };
+        serviceConfig = {
+          ExecStart = "${wfu.runnerEnv}/bin/claude-runner";
+          User = "claude";
+          Group = "claude";
+          LoadCredential = "claude-oauth";
+          # The socket carries the protocol only.
+          StandardInput = "socket";
+          StandardOutput = "socket";
+          StandardError = "journal";
+          StateDirectory = "claude-runner";
+          StateDirectoryMode = "0700";
+          PrivateTmp = true;
+          NoNewPrivileges = true;
+          RuntimeMaxSec = "40m";
+        };
+      };
+
+      # uid claude's only way out: CONNECT to the Anthropic API on 443.
+      services.tinyproxy = {
+        enable = true;
+        settings = {
+          Listen = "127.0.0.1";
+          Port = proxyPort;
+          FilterDefaultDeny = true;
+          ConnectPort = 443;
+          Filter = pkgs.writeText "claude-proxy-allow" ''
+            ^api\.anthropic\.com$
+          '';
+        };
+      };
+
+      networking.nftables = {
+        enable = true;
+        tables.claude-egress = {
+          family = "inet";
+          content = ''
+            chain output {
+              type filter hook output priority filter; policy accept;
+              meta skuid "claude" oifname != "lo" drop
+            }
+          '';
+        };
+        # The build-time check runs where no user claude exists.
+        preCheckRuleset = ''
+          sed -i 's/skuid "claude"/skuid 0/' ruleset.conf
         '';
       };
     };
