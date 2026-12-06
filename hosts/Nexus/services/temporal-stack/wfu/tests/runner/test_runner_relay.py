@@ -4,6 +4,7 @@ talking to a scripted fake runner on a unix socket."""
 import asyncio
 import json
 import struct
+import sys
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -346,3 +347,49 @@ async def test_U14_cancel_closes_the_runner_connection(
     with pytest.raises(asyncio.CancelledError):
         await task
     await asyncio.wait_for(fake.eof.wait(), 5)
+
+
+async def final_prepare_error(
+    fake: FakeRunner, core: FakeCore, monkeypatch: pytest.MonkeyPatch, error_type: str
+) -> ApplicationError:
+    async def prepare_bundle(key, base_sha, fresh_base):
+        raise ApplicationError("from core", {"why": "base"}, type=error_type)
+
+    monkeypatch.setattr(sys.modules["wfu.repo"], "prepare_bundle", prepare_bundle)
+    fake.scripts = [PROGRESS0 + result()]
+    err = await Env().error(req())
+    assert fake.requests == [] and fake.scripts
+    return err
+
+
+async def test_P08_prepare_patch_does_not_apply_is_final(
+    fake: FakeRunner, core: FakeCore, monkeypatch: pytest.MonkeyPatch
+):
+    err = await final_prepare_error(
+        fake, core, monkeypatch, errors.PATCH_DOES_NOT_APPLY
+    )
+    assert (err.type, err.non_retryable, err.message) == (
+        errors.PATCH_DOES_NOT_APPLY,
+        True,
+        "from core",
+    )
+    assert err.details == ({"why": "base"},)
+
+
+async def test_U06_prepare_lease_rejected_is_final(
+    fake: FakeRunner, core: FakeCore, monkeypatch: pytest.MonkeyPatch
+):
+    err = await final_prepare_error(fake, core, monkeypatch, errors.LEASE_REJECTED)
+    assert (err.type, err.non_retryable) == (errors.LEASE_REJECTED, True)
+    assert err.details == ({"why": "base"},)
+
+
+async def test_P08_other_prepare_errors_pass_through_unchanged(
+    fake: FakeRunner, core: FakeCore, monkeypatch: pytest.MonkeyPatch
+):
+    async def prepare_bundle(key, base_sha, fresh_base):
+        raise ApplicationError("transient", type=errors.GITHUB_TRANSIENT)
+
+    monkeypatch.setattr(sys.modules["wfu.repo"], "prepare_bundle", prepare_bundle)
+    err = await Env().error(req())
+    assert (err.type, err.non_retryable) == (errors.GITHUB_TRANSIENT, False)

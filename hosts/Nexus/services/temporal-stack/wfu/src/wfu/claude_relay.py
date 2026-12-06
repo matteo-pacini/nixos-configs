@@ -58,6 +58,11 @@ FAILURE_TYPES = {
 }
 
 
+FINAL_PREPARE_ERRORS = {errors.PATCH_DOES_NOT_APPLY, errors.LEASE_REJECTED}
+"""``prepare_bundle`` errors that a retry cannot change; claude_edit's retry
+policy does not list them, so they are re-raised non-retryable."""
+
+
 class Malformed(Exception):
     """The runner broke the protocol after its first line. ``sessions`` is
     the last count it reported."""
@@ -242,7 +247,9 @@ async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
     runner's ``Failure`` types with ``SessionDetails`` (``UsageLimitDetails``
     for ``ClaudeUsageLimit``, ``PolicyDetails`` for ``PolicyViolation``),
     ``ClaudeNoChange`` for a removal without a usable diff or message, and
-    ``RunnerFailed`` for a crash or a protocol break. ``sessions_started``
+    ``RunnerFailed`` for a crash or a protocol break. ``prepare_bundle``'s
+    ``PatchDoesNotApply`` and ``LeaseRejected`` are re-raised non-retryable,
+    with their details, before any runner connection. ``sessions_started``
     everywhere is the total for the job across activity attempts.
     """
     from wfu import repo
@@ -260,7 +267,16 @@ async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
             errors.SessionDetails(prev.sessions_started),
             non_retryable=True,
         )
-    start_sha, bundle = await repo.prepare_bundle(req.key, req.base_sha, req.fresh_base)
+    try:
+        start_sha, bundle = await repo.prepare_bundle(
+            req.key, req.base_sha, req.fresh_base
+        )
+    except ApplicationError as e:
+        if e.type not in FINAL_PREPARE_ERRORS:
+            raise
+        raise ApplicationError(
+            e.message, *e.details, type=e.type, non_retryable=True
+        ) from e
     sites, evidence = await repo.prompt_context(req.key, start_sha)
     request = RunnerRequest(
         version=protocol.VERSION,
