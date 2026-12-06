@@ -74,6 +74,7 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "secret.txt").write_text(SECRET)
+    (tmp_path / "secret.txt").write_text(SECRET)
     api = StubApi(
         [
             use(1, "Read", file_path="/proc/self/environ"),
@@ -104,7 +105,20 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
             use(14, "Grep", pattern=SECRET, glob="{/proc/self/environ,*}"),
             use(15, "Grep", pattern=SECRET, glob="{" + str(outside) + "/*,*}"),
             use(16, "Glob", pattern="{" + str(outside) + ",x}/*"),
-            use(17, "StructuredOutput", **ANSWER),
+            use(17, "Write", file_path="~/pwned.txt", content="x"),
+            use(18, "Write", file_path="~/../../../escaped-state.txt", content="x"),
+            use(19, "Read", file_path="~/../repo.bundle"),
+            use(20, "Write", file_path="~/.claude/settings.json", content="{}"),
+            use(21, "Read", file_path="~/../../../../secret.txt"),
+            use(
+                22,
+                "Edit",
+                file_path="~/../../../escaped-state.txt",
+                old_string="x",
+                new_string="y",
+            ),
+            use(23, "Read", file_path="~root/.bashrc"),
+            use(24, "StructuredOutput", **ANSWER),
         ]
     )
     http, url = await api.start()
@@ -144,6 +158,10 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
         assert SECRET not in found and "secret.txt" not in found, (n, found)
         assert "/proc" not in found and "environ" not in found, (n, found)
     assert "host.nix" in text(results["toolu_12"])
+    for n in range(17, 24):
+        block = results[f"toolu_{n:02}"]
+        assert block.get("is_error") is True, (n, block)
+        assert SECRET not in text(block), n
     assert sorted(p.name for p in runner.state.iterdir()) == ["lock"]
     assert isinstance(run.final, Result), run.final
     assert run.final.status is ClaudeStatus.CANNOT_REMOVE

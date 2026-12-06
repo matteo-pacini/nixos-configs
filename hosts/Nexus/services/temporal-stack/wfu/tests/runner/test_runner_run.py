@@ -19,6 +19,7 @@ from runner_harness import JOB_ID, REMOVED, Runner, Source, git, request
 from wfu import claude_relay, errors, protocol
 from wfu.models import ClaudeStatus
 from wfu.protocol import Failure, Result
+from wfu.runner.session import deny_reason
 
 pytestmark = pytest.mark.run
 
@@ -551,3 +552,24 @@ async def test_A13_runner_refuses_a_diff_over_the_encoded_cap(
     ]
     run = await runner.run(scenario, request(source), source.bundle)
     failed(run, errors.POLICY_VIOLATION, 1)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("tool", "field", "value"),
+    [
+        ("Write", "file_path", "~/pwned.txt"),
+        ("Write", "file_path", "~/../../../escaped-state.txt"),
+        ("Read", "file_path", "~/../repo.bundle"),
+        ("Edit", "file_path", "~/x/../../repo/host.nix"),
+        ("Read", "file_path", "~root/.bashrc"),
+        ("Read", "file_path", "~"),
+        ("Grep", "path", "~/"),
+        ("Glob", "path", "~"),
+    ],
+)
+def test_A14_deny_reason_rejects_tilde_paths(tmp_path, tool, field, value):
+    repo = os.path.realpath(tmp_path)
+    assert deny_reason(repo, tool, {field: value}) is not None
+    assert deny_reason(repo, tool, {field: "host.nix"}) is None
+    assert deny_reason(repo, tool, {field: "dir/~x"}) is None

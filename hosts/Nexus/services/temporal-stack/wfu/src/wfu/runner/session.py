@@ -130,7 +130,8 @@ def deny_reason(repo: str, tool_name: str, tool_input: dict[str, Any]) -> str | 
 
     Denied: tools other than the file tools, ``mcp__wfu__*`` and the CLI's
     ``StructuredOutput`` (how the JSON-schema answer is given); a path field
-    that resolves (links followed) outside ``repo`` or into ``repo/.git``;
+    that starts with ``~`` (whatever the CLI would expand it to), or that
+    resolves (links followed) outside ``repo`` or into ``repo/.git``;
     a Glob ``pattern`` or Grep ``glob`` that is absolute, starts with ``~``
     or contains ``..``. Matches inside ``.git`` are excluded by ``SETTINGS``.
     """
@@ -150,7 +151,12 @@ def deny_reason(repo: str, tool_name: str, tool_input: dict[str, Any]) -> str | 
 
 
 def _inside_repo(repo: str, value: object) -> bool:
-    if not isinstance(value, str) or not value or "\0" in value:
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\0" in value
+        or value.startswith("~")
+    ):
         return False
     rel = os.path.relpath(os.path.realpath(os.path.join(repo, value)), repo)
     first = rel.split(os.sep, 1)[0]
