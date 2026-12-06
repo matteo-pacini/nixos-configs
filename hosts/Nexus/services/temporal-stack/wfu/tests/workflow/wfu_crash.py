@@ -103,4 +103,6 @@ async def run_scenario(
         assert len({j.job_id for j in w.claude_jobs}) == 1
         assert len(w.ref_updates) == 1 and w.prs_opened == [100]
         parks = 1 if phase == "needs_human" else 0
-        assert w.calls[api.COMMENT] == parks and len(w.records) == parks
+        assert w.calls[api.COMMENT] == parks
+        # A park's record, then its rewrite when the merge ends the key.
+        assert [r.phase for r in w.records] == [Phase.NEEDS_HUMAN, Phase.DONE] * parks

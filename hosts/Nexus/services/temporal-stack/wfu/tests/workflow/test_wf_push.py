@@ -55,8 +55,9 @@ async def test_P01_first_push(ts2_env):
         assert w.pr is not None and not w.pr.draft and w.prs_opened == [100]
         assert w.ref_updates == [w.pr.head_sha] == [state.last_pushed_sha]
         assert w.log is not None and w.log.attempts == 1 and w.log.base_sha == sha(1)
-        # The PR open, then the marker refresh on entering AWAIT_REVIEW.
-        assert (await r.facts()).activities[api.OPEN_OR_UPDATE_PR] == 2
+        # The PR open, then marker refreshes at its creation and on entering
+        # AWAIT_REVIEW.
+        assert (await r.facts()).activities[api.OPEN_OR_UPDATE_PR] == 3
 
 
 async def test_P02_lost_completion_attempt_1(ts2_env):
@@ -103,7 +104,7 @@ async def test_P04_pr_open_after_can(ts2_env, monkeypatch):
         await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=5))
         await r.check(Phase.AWAIT_REVIEW)
         facts = await r.facts()
-        assert facts.activities[api.OPEN_OR_UPDATE_PR] == 2 and w.prs_opened == [100]
+        assert facts.activities[api.OPEN_OR_UPDATE_PR] == 3 and w.prs_opened == [100]
         assert facts.continued >= 7
 
 
@@ -319,7 +320,10 @@ async def test_P22_final_push_condition_not_met(ts2_env):
     w = lint_thrice_then(flap)
     async with Run(ts2_env, w) as r:
         await r.start()
-        await r.check(Phase.WAITING)
+        # The final patch may have landed: park, never WAITING.
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.CONDITION_FLAPPED
+        assert w.record is not None and w.record.note == RecordNote.FINAL_PUSHED
         assert w.ref_updates == [] and w.prs_opened == []
 
 

@@ -483,13 +483,15 @@ class WaitForUpstream:
         self._counted()
         await self._update_marker(completed, entry)
 
-    def _pr_created(self, opened: PrInfo) -> None:
-        """WAIT_CI's clocks start at the PR's creation: CI runs on the PR."""
+    async def _pr_created(self, opened: PrInfo) -> None:
+        """WAIT_CI's clocks start at the PR's creation, since CI runs on the
+        PR; the marker, written before the PR existed, gets that start."""
         s = self._s
         s.pr = opened.number
         now = workflow.now()
         s.wait_ci_started_at = s.condition_checked_at = now
         s.ci_poll_step = 0
+        await self._update_marker(s.attempt)
 
     # Transitions shared by phases
 
@@ -824,8 +826,8 @@ class WaitForUpstream:
             s.wait_ci_started_at = s.condition_checked_at = workflow.now()
             opened = await self._open_pr(False, None)
             if opened is not None:
-                self._pr_created(opened)
                 s.phase = Phase.WAIT_CI
+                await self._pr_created(opened)
             return
         scan: ScanResult | None = await self._read(api.SCAN_MASTER)
         if scan is None:
@@ -1030,10 +1032,10 @@ class WaitForUpstream:
         created = s.pr is None
         opened = await self._open_pr(False, request.job_id, request.notes)
         if opened is not None:
-            if created:
-                self._pr_created(opened)
             s.pending_push = None
             s.phase = Phase.WAIT_CI
+            if created:
+                await self._pr_created(opened)
 
     async def _push_failed(self, err: ActivityError, request: PushRequest) -> None:
         """push_branch's errors, for PUSH and FINAL alike (design §3.2)."""

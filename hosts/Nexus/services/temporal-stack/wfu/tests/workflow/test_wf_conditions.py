@@ -25,8 +25,9 @@ async def test_C01_merged_met_first_poll(ts2_env):
         await r.check(Phase.DONE, done=True)
         facts = await r.facts()
         assert facts.activities[api.CLAUDE_EDIT] == 1
-        # The PR open, then the marker refresh on entering AWAIT_REVIEW.
-        assert facts.activities[api.OPEN_OR_UPDATE_PR] == 2
+        # The PR open, then marker refreshes at its creation and on entering
+        # AWAIT_REVIEW.
+        assert facts.activities[api.OPEN_OR_UPDATE_PR] == 3
         assert w.prs_opened == [100] and len(w.ref_updates) == 1
 
 
