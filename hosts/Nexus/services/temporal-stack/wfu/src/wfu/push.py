@@ -15,6 +15,7 @@ from wfu.models import (
     ConditionResult,
     CiFacts,
     LintFact,
+    LockRevs,
     PrStatus,
     PushRequest,
     PushResult,
@@ -26,6 +27,29 @@ _SHA = re.compile(r"[0-9a-f]{40}")
 MAX_MESSAGE = 8000
 COMMITS_SH = ".github/scripts/lint/commits.sh"
 _DONE = object()
+
+BAD_SUBJECT = "subject is not type(scope): summary"
+FOREIGN_CLOSE = "closing keyword before a foreign ref"
+COMMITS_FAILED = "failed"
+PARSE_ERROR = "parse error"
+NOT_FORMATTED = "not formatted"
+LINT_MESSAGES = tags.LINT_MESSAGES + (
+    BAD_SUBJECT,
+    FOREIGN_CLOSE,
+    COMMITS_FAILED,
+    PARSE_ERROR,
+    NOT_FORMATTED,
+)
+"""Every ``LintFact.message`` core produces (here and in ``wfu.cifacts``):
+fixed templates, so a fact whose message is not one of these is not ours."""
+LINT_TOOLS = ("repo-lint", "commits.sh", "nixfmt", "tag-grammar")
+"""Every ``LintFact.tool`` core produces."""
+# GitHub starts no workflow for a head commit carrying one of these, so the
+# bot PR would wait for a CI run that never comes.
+_SKIP_CI = re.compile(
+    r"\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks:\s*true\s*$",
+    re.I | re.M,
+)
 
 
 def _beat() -> None:
@@ -51,6 +75,7 @@ def _validate(req: PushRequest) -> None:
         or len(m) > MAX_MESSAGE
         or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", m)
         or render.BIDI.search(m)
+        or _SKIP_CI.search(m)
         or not m.split("\n", 1)[0].strip()
     ):
         raise _policy("message", "commit message rejected")
@@ -144,13 +169,11 @@ async def _commits_sh(master: str, base: str, c: str, body: str) -> list[LintFac
     facts = []
     for line in out.decode(errors="replace").splitlines():
         if "subject is not" in line:
-            facts.append(LintFact("commits.sh", "subject is not type(scope): summary"))
+            facts.append(LintFact("commits.sh", BAD_SUBJECT))
         elif "closing keyword" in line:
             where = "PR body" if line.startswith("PR body") else None
-            facts.append(
-                LintFact("commits.sh", "closing keyword before a foreign ref", where)
-            )
-    return facts or [LintFact("commits.sh", "failed")]
+            facts.append(LintFact("commits.sh", FOREIGN_CLOSE, where))
+    return facts or [LintFact("commits.sh", COMMITS_FAILED)]
 
 
 async def _nixfmt(c: str, path: str) -> LintFact | None:
@@ -161,8 +184,8 @@ async def _nixfmt(c: str, path: str) -> LintFact | None:
     if code == 0:
         return None
     if m := re.search(r"<stdin>:(\d+):(\d+):", out.decode(errors="replace")):
-        return LintFact("nixfmt", "parse error", f"{path}:{m[1]}:{m[2]}")
-    return LintFact("nixfmt", "not formatted", path)
+        return LintFact("nixfmt", PARSE_ERROR, f"{path}:{m[1]}:{m[2]}")
+    return LintFact("nixfmt", NOT_FORMATTED, path)
 
 
 async def lints(
@@ -204,8 +227,7 @@ async def _raise_if_pr_closed(key: TagKey) -> None:
             )
 
 
-async def _condition(key: TagKey, master: str) -> ConditionResult:
-    lock = await repo.lock_revs(master)
+async def _condition(key: TagKey, lock: LockRevs) -> ConditionResult:
     result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
     if result.verdict != Verdict.MET:
         raise ApplicationError(
@@ -245,25 +267,41 @@ async def push(req: PushRequest) -> PushResult:
         remote = await repo.remote_head(key)
         if remote is None:
             await _raise_if_pr_closed(key)
-        if not await repo.sites(key, master):
-            raise ApplicationError(
-                "the key is gone from master", type=errors.KEY_GONE, non_retryable=True
-            )
         for sha in (req.base_sha, req.start_sha):
             if not await repo.exists(sha):
                 raise repo.patch_error("unknown base or start SHA")
+        # By path: a site whose line merely moved on master is still there.
+        on_master = {s.path for s in await repo.sites(key, master)}
+        on_base = {s.path for s in await repo.sites(key, req.base_sha)}
+        if not on_master or not on_base <= on_master:
+            raise ApplicationError(
+                "a site of the key is gone from master",
+                type=errors.KEY_GONE,
+                non_retryable=True,
+            )
 
         c = await build_commit(req)
         lease = await _compare(req, c, remote)
+        if lease is not _DONE:
+            await repo.validate_base(req.base_sha, master)
+            if remote is None and not await _first_parent_of_master(
+                req.base_sha, master
+            ):
+                raise repo.patch_error("a new branch's base must be a master tip")
+        lock = await repo.lock_revs(master)
+    if lease is _DONE and not req.final:
+        return PushResult(c)
+
+    # Outside the lock: a version refresh can take minutes, and other
+    # activities need the clone meanwhile. The lease still guards the push.
+    result = await _condition(key, lock)
+    _beat()
+
+    async with repo.locked():
         if lease is _DONE:
-            return await _done(req, master, c)
-
-        await repo.validate_base(req.base_sha, master)
-        if remote is None and not await _first_parent_of_master(req.base_sha, master):
-            raise repo.patch_error("a new branch's base must be a master tip")
-
-        result = await _condition(key, master)
-        _beat()
+            changes = await gate.changes(req.base_sha, c)
+            _, facts = await _body_and_lints(req, master, c, result, changes)
+            return PushResult(c, CiFacts(lint=facts) if facts else None)
 
         changes = await gate.check(key, req.base_sha, c)
         body, facts = await _body_and_lints(req, master, c, result, changes)
@@ -308,13 +346,4 @@ async def push(req: PushRequest) -> PushResult:
                 return PushResult(c, CiFacts(lint=facts) if facts else None)
             raise repo.lease_error("the remote moved during the push") from None
         await repo.git("update-ref", f"refs/remotes/origin/{key.branch}", c)
-    return PushResult(c, CiFacts(lint=facts) if facts else None)
-
-
-async def _done(req: PushRequest, master: str, c: str) -> PushResult:
-    if not req.final:
-        return PushResult(c)
-    result = await _condition(req.key, master)
-    changes = await gate.changes(req.base_sha, c)
-    _, facts = await _body_and_lints(req, master, c, result, changes)
     return PushResult(c, CiFacts(lint=facts) if facts else None)

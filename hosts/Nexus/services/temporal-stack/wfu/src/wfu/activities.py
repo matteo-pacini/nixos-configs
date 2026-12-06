@@ -22,6 +22,7 @@ from wfu import (
     cifacts,
     errors,
     evidence,
+    gate,
     github,
     push,
     records,
@@ -99,6 +100,10 @@ async def scan_master() -> ScanResult:
 
 @activity.defn(name=api.CHECK_CONDITION)
 async def check_condition(key: TagKey) -> ConditionResult:
+    return await evidence.heartbeating(_check_condition(key))
+
+
+async def _check_condition(key: TagKey) -> ConditionResult:
     async with repo.locked():
         lock = await repo.lock_revs(await repo.fetch())
     # WAITING polls up to POLL_JITTER early; a full EVIDENCE_REFRESH_MIN
@@ -170,7 +175,7 @@ async def probe_github() -> None:
 
 @activity.defn(name=api.PUSH_BRANCH)
 async def push_branch(req: PushRequest) -> PushResult:
-    return await push.push(req)
+    return await evidence.heartbeating(push.push(req))
 
 
 def _pr_closed(info: PrInfo) -> ApplicationError:
@@ -190,6 +195,11 @@ async def _draft(node_id: str) -> None:
 
 @activity.defn(name=api.OPEN_OR_UPDATE_PR)
 async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
+    return await evidence.heartbeating(_open_or_update_pr(key, draft, log))
+
+
+async def _open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
+    adopting = await records.latest_pr(key) is None
     async with repo.locked():
         master = await repo.fetch()
         branch = await repo.branch_info(key)
@@ -201,6 +211,10 @@ async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo
             raise repo.patch_error("the key has no branch")
         if not branch.bot_only:
             raise repo.lease_error("branch has a commit not by the bot")
+        if adopting:
+            # Commit e-mails are not authenticated: a branch that only looks
+            # bot-made must pass the gate before it becomes a PR.
+            await gate.check(key, branch.base_sha, branch.head_sha)
         lock = await repo.lock_revs(master)
         sites = await repo.sites(key, branch.base_sha)
         message = (await repo.git("log", "-1", "--format=%B", branch.head_sha)).decode()
@@ -310,7 +324,7 @@ async def ci_status(key: TagKey, head: str) -> CiStatus:
         .check()
         .json()["workflow_runs"]
     )
-    runs = [r for r in runs if cifacts.is_pr_build(r) and r.get("head_sha") == head]
+    runs = [r for r in runs if cifacts.is_ours(r, key) and r.get("head_sha") == head]
     if not runs:
         return CiStatus(
             CiState.CONFLICT if mergeable is False else CiState.NO_RUN,
@@ -398,7 +412,11 @@ async def comment(req: CommentRequest) -> None:
         ):
             return
         body = render.notice_comment(
-            req.key, req.kind, req.notice_id, req.park_reason, req.facts
+            req.key,
+            req.kind,
+            req.notice_id,
+            req.park_reason,
+            cifacts.sanitize(req.facts) if req.facts else None,
         )
         (
             await github.api(

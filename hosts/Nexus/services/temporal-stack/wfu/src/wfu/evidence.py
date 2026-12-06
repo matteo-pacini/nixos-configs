@@ -21,14 +21,19 @@ HEARTBEAT_EVERY = 10.0
 
 
 async def heartbeating(aw: Awaitable[T]) -> T:
-    """Await ``aw``, heartbeating meanwhile when inside an activity."""
+    """Await ``aw``, heartbeating meanwhile when inside an activity.
+    Cancelling the caller cancels ``aw``."""
     task = asyncio.ensure_future(aw)
-    while True:
-        done, _ = await asyncio.wait({task}, timeout=HEARTBEAT_EVERY)
-        if done:
-            return task.result()
-        if activity.in_activity():
-            activity.heartbeat()
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=HEARTBEAT_EVERY)
+            if done:
+                return task.result()
+            if activity.in_activity():
+                activity.heartbeat()
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
 
 
 def _path(key: TagKey) -> Path:

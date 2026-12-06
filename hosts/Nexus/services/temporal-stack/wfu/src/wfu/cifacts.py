@@ -11,7 +11,7 @@ from typing import Any
 
 from temporalio.exceptions import ApplicationError
 
-from wfu import errors, github, repo
+from wfu import errors, github, push, repo, tags
 from wfu.models import CiErrorClass, CiFacts, CiFailure, LintFact, TagKey
 
 PR_BUILD = ".github/workflows/pr-build.yml"
@@ -22,15 +22,31 @@ def is_pr_build(run: dict[str, Any]) -> bool:
     return str(run.get("path", "")).split("@", 1)[0] == PR_BUILD
 
 
+def is_ours(run: dict[str, Any], key: TagKey) -> bool:
+    """A pr-build run of the key's branch in our repository: a fork PR on
+    the same SHA (or a same-named fork branch) is someone else's run."""
+    repo_name = ((run.get("head_repository") or {}).get("full_name") or "").lower()
+    return (
+        is_pr_build(run)
+        and run.get("head_branch") == key.branch
+        and repo_name == github.repo().lower()
+    )
+
+
 JOB_CLASSES = {
     "eval": CiErrorClass.EVAL,
     "repo-lint": CiErrorClass.LINT,
     "herdr-tests": CiErrorClass.TEST,
     "brightfalls-tests": CiErrorClass.TEST,
     "nexus-temporal-tests": CiErrorClass.TEST,
+    "wfu-tests": CiErrorClass.TEST,
+    "nexus-temporal-changes": CiErrorClass.EVAL,
     "pr-build": CiErrorClass.BUILD,
 }
 """pr-build.yml job ids; a job's display name is the id, or ``id (matrix…)``."""
+INFRA_JOBS = ("pr-diff-comment",)
+"""pr-build.yml jobs whose failure says nothing about the patch. With
+JOB_CLASSES they cover every job of pr-build.yml."""
 INFRA_STEPS = (
     "Checkout",
     "Install Nix",
@@ -53,7 +69,8 @@ TRANSIENT_RE = re.compile(
     r"Could not resolve host|No space left on device|lost communication with the server|"
     r"received a shutdown signal|HTTP error 5\d\d"
 )
-_PRINTABLE = re.compile(r"[ -~]{1,120}")
+_PRINTABLE = re.compile(r"[A-Za-z0-9 ._,()'/+-]{1,120}")
+_FACT_LOCATION = re.compile(r"[A-Za-z0-9_./+-]{1,200}(:\d{1,6}){0,2}|PR body")
 _TIMESTAMP = re.compile(r"^\ufeff?\S+Z ", re.M)
 _ESCAPES = re.compile(
     r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]"
@@ -72,7 +89,10 @@ def _job_id(name: str) -> str:
 
 
 def is_infra_step(name: str) -> bool:
-    if name.startswith("Post ") or name in GENERATED_STEPS:
+    if name in GENERATED_STEPS:
+        return True
+    # GitHub's post-run steps are named "Post <step>".
+    if name.startswith("Post ") and is_infra_step(name.removeprefix("Post ")):
         return True
     return name in INFRA_STEPS or any(
         name.startswith(f"Run {a}@") for a in INFRA_ACTIONS
@@ -84,7 +104,10 @@ def failed_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def is_infra_job(job: dict[str, Any]) -> bool:
-    """A failed job whose failed steps are all infrastructure steps."""
+    """A failed job of INFRA_JOBS, or one whose failed steps are all
+    infrastructure steps."""
+    if _job_id(job.get("name", "")) in INFRA_JOBS:
+        return True
     steps = failed_steps(job)
     return bool(steps) and all(is_infra_step(s.get("name", "")) for s in steps)
 
@@ -115,25 +138,56 @@ _LINT = (
     (
         re.compile(r"^([\w./+-]+):(\d+): malformed tag", re.M),
         "repo-lint",
-        "malformed tag",
+        tags.MALFORMED,
     ),
     (
         re.compile(r"^([\w./+-]+):(\d+): tag in a patch file", re.M),
         "repo-lint",
-        "tag in a patch file",
+        tags.IN_PATCH,
     ),
-    (re.compile(r"^([\w./+-]+\.nix): not formatted", re.M), "nixfmt", "not formatted"),
+    (
+        re.compile(r"^([\w./+-]+\.nix): not formatted", re.M),
+        "nixfmt",
+        push.NOT_FORMATTED,
+    ),
     (
         re.compile(r"^()()[0-9a-f]{12}: subject is not", re.M),
         "commits.sh",
-        "subject is not type(scope): summary",
+        push.BAD_SUBJECT,
     ),
     (
         re.compile(r"^()()(?:[0-9a-f]{12}|PR body): closing keyword", re.M),
         "commits.sh",
-        "closing keyword before a foreign ref",
+        push.FOREIGN_CLOSE,
     ),
 )
+
+
+def sanitize(facts: CiFacts) -> CiFacts:
+    """``facts`` from an untrusted source (workflow state) cut down to what
+    core itself produces: known lint tools and messages, plain names,
+    path-shaped locations and identifier names."""
+
+    def location(loc: str | None) -> str | None:
+        return loc if loc and _FACT_LOCATION.fullmatch(loc) else None
+
+    failures = [
+        CiFailure(
+            job=_name(f.job),
+            step=_name(f.step),
+            error_class=CiErrorClass(f.error_class),
+            exit_code=f.exit_code if isinstance(f.exit_code, int) else None,
+            location=location(f.location),
+            names=[n for n in f.names if _IDENT.fullmatch(n)][:MAX_NAMES],
+        )
+        for f in facts.failures
+    ]
+    lint = [
+        LintFact(f.tool, f.message, location(f.location))
+        for f in facts.lint
+        if f.tool in push.LINT_TOOLS and f.message in push.LINT_MESSAGES
+    ]
+    return CiFacts(failures, lint, bool(facts.degraded))
 
 
 async def lint_facts(log: str, head: str) -> list[LintFact]:
@@ -154,7 +208,11 @@ async def lint_facts(log: str, head: str) -> list[LintFact]:
 def classify(job: dict[str, Any], step: str, log: str) -> CiErrorClass:
     if job.get("conclusion") == "timed_out":
         return CiErrorClass.TIMEOUT
-    if is_infra_step(step) or TRANSIENT_RE.search(log):
+    if (
+        _job_id(job.get("name", "")) in INFRA_JOBS
+        or is_infra_step(step)
+        or TRANSIENT_RE.search(log)
+    ):
         return CiErrorClass.INFRA
     return JOB_CLASSES.get(_job_id(job.get("name", "")), CiErrorClass.UNKNOWN)
 
@@ -195,7 +253,7 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
     if resp.status == 404:
         return CiFacts(degraded=True)
     run = resp.check().json()
-    if not is_pr_build(run) or run.get("head_branch") != key.branch:
+    if not is_ours(run, key):
         return CiFacts(degraded=True)
     head = run["head_sha"]
     attempt = int(run_attempt or run.get("run_attempt") or 1)

@@ -13,6 +13,10 @@ from wfu.models import TagKey
 MAX_FILES = 10
 MAX_CHANGED_LINES = 500
 MAX_NEW_LINES = 20
+MAX_NEW_LINE_BYTES = 200
+MAX_NEW_BYTES = 4096
+"""Bytes of one genuinely new line, and of all of them: line counts alone
+do not bound new content."""
 SYMLINK, GITLINK, EXEC = "120000", "160000", "100755"
 _STATUS_RULES = {
     "A": "added_file",
@@ -92,6 +96,8 @@ def evaluate(
     change may be pushed. ``key_left``: the key still has a site at head."""
     out: list[tuple[str, str]] = []
     new_total = 0
+    gone_total = 0
+    new_bytes = 0
     for c in changes:
         if c.status not in ("M", "D"):
             out.append((_STATUS_RULES.get(c.status, "status"), c.path))
@@ -111,22 +117,32 @@ def evaluate(
             out.append(("binary", c.path))
         if not all(map(_utf8, (c.path, c.old_path))):
             out.append(("non_utf8_path", c.path))
+        if any(ch in p for p in (c.path, c.old_path) for ch in "\t\n"):
+            out.append(("control_char_path", c.path))
         if policy.is_denied(c.path) or policy.is_denied(c.old_path):
             out.append(("denied_path", c.path))
-        genuinely_new = Counter(map(_norm, c.new)) - Counter(map(_norm, c.old))
+        old, new = Counter(map(_norm, c.old)), Counter(map(_norm, c.new))
+        genuinely_new = new - old
         new_total += genuinely_new.total()
+        new_bytes += sum(len(line.encode()) * n for line, n in genuinely_new.items())
+        if any(len(line.encode()) > MAX_NEW_LINE_BYTES for line in genuinely_new):
+            out.append(("new_line_too_long", c.path))
+        # Symmetric with genuinely_new: a reordered or reindented line is
+        # neither new nor deleted, so it cannot pay for new lines.
+        gone_total += (old - new).total()
         if any(tripwire(line) for line in genuinely_new):
             out.append(("tripwire", c.path))
         if _other_tags(c.old, key) != _other_tags(c.new, key):
             out.append(("other_tags_changed", c.path))
-    deleted = sum(c.deleted for c in changes)
     if len(changes) > MAX_FILES:
         out.append(("too_many_files", ""))
     if sum(c.added + c.deleted for c in changes) > MAX_CHANGED_LINES:
         out.append(("too_many_lines", ""))
     if new_total > MAX_NEW_LINES:
         out.append(("too_many_new_lines", ""))
-    if new_total > deleted:
+    if new_bytes > MAX_NEW_BYTES:
+        out.append(("too_many_new_bytes", ""))
+    if new_total > gone_total:
         out.append(("not_removal_dominant", ""))
     if key_left:
         out.append(("key_not_removed", ""))
@@ -168,7 +184,7 @@ async def changes(base: str, head: str) -> list[FileChange]:
     by_path = {c.path: c for c in out}
     j = 0
     while j < len(stats) - 1:
-        added, deleted, name = stats[j].decode(errors="surrogateescape").split("\t")
+        added, deleted, name = stats[j].decode(errors="surrogateescape").split("\t", 2)
         if name:
             j += 1
         else:

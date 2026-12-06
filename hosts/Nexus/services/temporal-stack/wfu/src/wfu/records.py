@@ -61,9 +61,11 @@ async def bot_comments(issue: int, permissions: dict[str, str]) -> list[dict[str
 async def pr_log(
     key: TagKey, pr: int, permissions: dict[str, str] = github.PULLS_READ
 ) -> tuple[int, AttemptLog] | None:
-    """The PR marker comment's id and attempt log."""
+    """The PR marker comment's id and attempt log. Only a comment that
+    starts as a marker comment counts: a notice quoting facts may contain
+    marker text."""
     for c in await bot_comments(pr, permissions):
-        if render.log_marker(key) in c["body"] and (
+        if c["body"].startswith(render.log_header(key)) and (
             log := render.parse_log(key, c["body"])
         ):
             return c["id"], log

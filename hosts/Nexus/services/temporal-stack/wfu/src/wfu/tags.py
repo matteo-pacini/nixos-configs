@@ -135,6 +135,12 @@ def scan(hits: Iterable[GrepHit]) -> list[ScannedTag]:
     ]
 
 
+MALFORMED = "malformed tag"
+IN_PATCH = "tag in a patch file"
+LINT_MESSAGES = (MALFORMED, IN_PATCH)
+"""Every message ``lint`` produces."""
+
+
 def lint(path: str, lines: Iterable[tuple[int, str]]) -> list[str]:
     """wait-for.sh's findings for one file's lines, as ``path:line: problem``."""
     out = []
@@ -143,7 +149,7 @@ def lint(path: str, lines: Iterable[tuple[int, str]]) -> list[str]:
         if not is_tag_line(text):
             continue
         if patch:
-            out.append(f"{path}:{n}: tag in a patch file")
+            out.append(f"{path}:{n}: {IN_PATCH}")
         elif not well_formed(text):
-            out.append(f"{path}:{n}: malformed tag")
+            out.append(f"{path}:{n}: {MALFORMED}")
     return out

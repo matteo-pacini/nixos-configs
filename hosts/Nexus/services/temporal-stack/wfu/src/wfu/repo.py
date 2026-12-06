@@ -26,7 +26,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from wfu import errors, evidence, github, render, tags, timing
-from wfu.models import BranchInfo, LockRevs, TagKey, TagSite
+from wfu.models import BranchInfo, LockRevs, TagKey, TagSite, Verdict
 
 LOCK = asyncio.Lock()
 MASTER = "refs/remotes/origin/master"
@@ -334,7 +334,8 @@ async def prompt_context(key: TagKey, start_sha: str) -> tuple[list[TagSite], st
 
     The sites are those at the base of the key's branch when ``start_sha``
     is its remote head (a later attempt, whose start has none left), else
-    those at ``start_sha``.
+    those at ``start_sha``. Raises ConditionNotMet when the condition no
+    longer holds, so no session starts on a flapped condition.
     """
     async with locked():
         master = await fetch()
@@ -346,4 +347,8 @@ async def prompt_context(key: TagKey, start_sha: str) -> tuple[list[TagSite], st
         key_sites = await sites(key, at)
         lock = await lock_revs(master)
     result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
+    if result.verdict != Verdict.MET:
+        raise ApplicationError(
+            "condition no longer met", type=errors.CONDITION_NOT_MET, non_retryable=True
+        )
     return key_sites, render.evidence_sentence(key, result)

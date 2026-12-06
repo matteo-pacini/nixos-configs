@@ -120,10 +120,15 @@ def _find(tag: str, h16: str, body: str) -> Any:
     return json.loads(m[1]) if m else None
 
 
+def log_header(key: TagKey) -> str:
+    """How every PR marker comment of ``key`` starts."""
+    return f"Removal attempts for {_code(key.key)}: "
+
+
 def log_comment(key: TagKey, log: AttemptLog) -> str:
     """The PR marker comment."""
     lines = [
-        f"Removal attempts for {_code(key.key)}: {log.attempts}, Claude sessions: {log.sessions_used}, base {_code(log.base_sha[:12])}.",
+        f"{log_header(key)}{log.attempts}, Claude sessions: {log.sessions_used}, base {_code(log.base_sha[:12])}.",
     ]
     if log.park_reason:
         lines.append(f"Parked for a human: {_code(log.park_reason)}.")
