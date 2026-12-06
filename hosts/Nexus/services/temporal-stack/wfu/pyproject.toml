@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+# Runtime dependencies come from Nix (the worker's and the checks' Python
+# environments), so none are declared here.
+[project]
+name = "wfu"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[project.scripts]
+wfu-worker = "wfu.worker:main"
+claude-runner = "wfu.runner:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "--strict-markers"
+markers = [
+  "ts2: workflow rows on the time-skipping dev server (authority)",
+  "ts1: rows also run on the Java test server (fast path)",
+  "devr: dev server killed and restarted on the same database file",
+  "act: activities against fake GitHub/Hydra/GitLab and a bare git remote",
+  "run: the runner with a stub claude CLI",
+  "stubapi: the real claude-code CLI against a loopback Messages API",
+  "unit: pure functions",
+  "replay: Replayer over committed histories",
+]
