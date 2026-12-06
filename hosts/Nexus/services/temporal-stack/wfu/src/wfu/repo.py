@@ -1,0 +1,265 @@
+"""The worker's own clean clone of the repository and every git call made
+on it (design §5).
+
+The clone lives at ``$WFU_STATE_DIR/repo`` and is fetched from
+``$WFU_GIT_URL`` (default ``https://github.com/$WFU_REPO.git``). Git runs
+with hooks, fsmonitor, system and global config off. The installation token
+reaches git only as an ``http.<origin>.extraheader`` entry in the
+subprocess environment (``GIT_CONFIG_COUNT``), never in argv, the
+process environment or a file. Operations that use the clone hold ``LOCK``.
+"""
+
+import asyncio
+import base64
+import json
+import os
+import tempfile
+from pathlib import Path
+
+from temporalio.exceptions import ApplicationError
+
+from wfu import errors, evidence, github, render, tags, timing
+from wfu.models import BranchInfo, LockRevs, TagKey, TagSite
+
+LOCK = asyncio.Lock()
+MASTER = "refs/remotes/origin/master"
+
+
+class GitError(Exception):
+    def __init__(self, args: tuple[str, ...], code: int, stderr: bytes) -> None:
+        super().__init__(f"git {args[0]} exited {code}")
+        self.code = code
+        self.stderr = stderr
+
+
+def path() -> Path:
+    return Path(os.environ.get("WFU_STATE_DIR", "/var/lib/wfu")) / "repo"
+
+
+def remote_url() -> str:
+    return os.environ.get("WFU_GIT_URL", f"https://github.com/{github.repo()}.git")
+
+
+def _env(token: str | None, extra: dict[str, str] | None) -> dict[str, str]:
+    config = [
+        ("core.hooksPath", "/dev/null"),
+        ("core.fsmonitor", "false"),
+        ("core.symlinks", "false"),
+    ]
+    if token:
+        cred = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        config.append(("http.https://github.com/.extraheader", f"AUTHORIZATION: basic {cred}"))
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("GIT_", "CREDENTIALS_DIRECTORY", "GITHUB_"))
+    }
+    env |= {
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_COUNT": str(len(config)),
+    }
+    for i, (k, v) in enumerate(config):
+        env[f"GIT_CONFIG_KEY_{i}"] = k
+        env[f"GIT_CONFIG_VALUE_{i}"] = v
+    return env | (extra or {})
+
+
+async def git(
+    *args: str,
+    input: bytes | None = None,
+    token: str | None = None,
+    env: dict[str, str] | None = None,
+    cwd: Path | None = None,
+    check: bool = True,
+) -> bytes:
+    """Run git in the clone; stdout. Raises GitError on a non-zero exit when
+    ``check``."""
+    proc = await asyncio.create_subprocess_exec(
+        "git",
+        *args,
+        cwd=cwd or path(),
+        env=_env(token, env),
+        stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    out, err = await proc.communicate(input)
+    if check and proc.returncode:
+        raise GitError(args, proc.returncode, err)
+    return out
+
+
+async def run(*argv: str, cwd: Path, env: dict[str, str], input: bytes | None = None) -> tuple[int, bytes]:
+    """Run a non-git tool with the clone's git environment; (exit code,
+    stdout + stderr)."""
+    proc = await asyncio.create_subprocess_exec(
+        *argv,
+        cwd=cwd,
+        env=_env(None, env),
+        stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    out, _ = await proc.communicate(input)
+    return proc.returncode or 0, out
+
+
+async def fetch(permissions: dict[str, str] = github.READ) -> str:
+    """Create the clone if needed and fetch master and every ``wait-for/*``
+    branch (pruned); returns master's SHA. Caller holds LOCK."""
+    if not (path() / ".git").exists():
+        path().mkdir(parents=True, exist_ok=True)
+        await git("init", "-q", "-b", "wfu-unused")
+    await git("config", "remote.origin.url", remote_url())
+    await git(
+        "fetch",
+        "-q",
+        "--prune",
+        "--no-tags",
+        "origin",
+        f"+refs/heads/master:{MASTER}",
+        "+refs/heads/wait-for/*:refs/remotes/origin/wait-for/*",
+        token=await github.token(permissions),
+    )
+    return await rev_parse(MASTER)
+
+
+async def rev_parse(rev: str) -> str:
+    return (await git("rev-parse", "--verify", "-q", f"{rev}^{{commit}}")).decode().strip()
+
+
+async def remote_head(key: TagKey) -> str | None:
+    out = await git("rev-parse", "--verify", "-q", f"refs/remotes/origin/{key.branch}", check=False)
+    return out.decode().strip() or None
+
+
+async def is_ancestor(a: str, b: str) -> bool:
+    return not (await git_status("merge-base", "--is-ancestor", a, b))
+
+
+async def git_status(*args: str) -> int:
+    """Exit code of a git call in the clone."""
+    try:
+        await git(*args)
+        return 0
+    except GitError as e:
+        return e.code
+
+
+async def count(a: str, b: str) -> int:
+    """Commits in ``a..b``."""
+    return int(await git("rev-list", "--count", f"{a}..{b}"))
+
+
+async def exists(sha: str) -> bool:
+    return not await git_status("cat-file", "-e", f"{sha}^{{commit}}")
+
+
+async def show(rev: str, file: str) -> bytes | None:
+    if await git_status("cat-file", "-e", f"{rev}:{file}"):
+        return None
+    return await git("cat-file", "blob", f"{rev}:{file}")
+
+
+async def grep_tags(rev: str) -> list[tags.GrepHit]:
+    out = await git(
+        "grep", "-nIE", tags.GREP_PATTERN, rev, "--", *tags.GREP_EXCLUDES, check=False
+    )
+    return tags.parse_grep(out.decode(errors="replace"), rev)
+
+
+async def sites(key: TagKey, rev: str) -> list[TagSite]:
+    for t in tags.scan(await grep_tags(rev)):
+        if t.key == key:
+            return t.sites
+    return []
+
+
+async def lock_revs(rev: str) -> LockRevs:
+    lock = json.loads(await git("cat-file", "blob", f"{rev}:flake.lock"))
+    nodes = lock["nodes"]
+    root = nodes[lock.get("root", "root")]["inputs"]
+    return LockRevs(
+        nodes[root["nixpkgs"]]["locked"]["rev"],
+        nodes[root["nixpkgs-master"]]["locked"]["rev"],
+    )
+
+
+async def bot_only(base: str, head: str) -> bool:
+    """Every commit in ``base..head`` is authored and committed by the bot."""
+    out = await git("log", "--format=%ae %ce", f"{base}..{head}")
+    email = github.bot_email()
+    return all(line == f"{email} {email}" for line in out.decode().splitlines())
+
+
+async def branch_info(key: TagKey) -> BranchInfo | None:
+    """The key's remote branch as last fetched. Caller holds LOCK."""
+    head = await remote_head(key)
+    if head is None:
+        return None
+    above = (await git("rev-list", "--first-parent", head, "--not", MASTER)).decode().split()
+    base = (await rev_parse(f"{above[-1]}^1")) if above else head
+    return BranchInfo(key.branch, head, base, await bot_only(base, head))
+
+
+def patch_error(msg: str) -> ApplicationError:
+    return ApplicationError(msg, type=errors.PATCH_DOES_NOT_APPLY, non_retryable=True)
+
+
+def lease_error(msg: str) -> ApplicationError:
+    return ApplicationError(msg, type=errors.LEASE_REJECTED, non_retryable=True)
+
+
+async def validate_base(base_sha: str, master: str) -> None:
+    """``base_sha`` is an ancestor of master at most
+    ``timing.BASE_MAX_BEHIND`` commits behind; PatchDoesNotApply if not."""
+    if not await exists(base_sha) or not await is_ancestor(base_sha, master):
+        raise patch_error("base is not on master")
+    if await count(base_sha, master) > timing.BASE_MAX_BEHIND:
+        raise patch_error("base is too far behind master")
+
+
+async def prepare_bundle(key: TagKey, base_sha: str, fresh_base: bool) -> tuple[str, bytes]:
+    """``(start_sha, bundle)`` for a Claude job.
+
+    ``start_sha`` is the remote bot head when the key's branch exists and
+    ``fresh_base`` is false, else ``base_sha``. The bundle holds master and
+    the key's branch (``refs/remotes/origin/...``), so both SHAs. Raises
+    PatchDoesNotApply when ``base_sha`` is not on master within
+    ``BASE_MAX_BEHIND`` or the branch is not above it, LeaseRejected when the
+    branch has a commit not by the bot.
+    """
+    async with LOCK:
+        master = await fetch()
+        await validate_base(base_sha, master)
+        head = await remote_head(key)
+        refs = [MASTER]
+        start = base_sha
+        if head is not None:
+            refs.append(f"refs/remotes/origin/{key.branch}")
+            if not fresh_base:
+                if not await is_ancestor(base_sha, head):
+                    raise patch_error("branch is not above base")
+                if not await bot_only(base_sha, head):
+                    raise lease_error("branch has a commit not by the bot")
+                start = head
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "b.bundle"
+            await git("bundle", "create", "-q", str(out), *refs)
+            return start, out.read_bytes()
+
+
+async def prompt_context(key: TagKey, start_sha: str) -> tuple[list[TagSite], str]:
+    """The key's sites at ``start_sha`` and the evidence sentence from the
+    evidence cache (refreshed when older than
+    ``timing.EVIDENCE_REUSE_MAX_AGE``), restricted strings only."""
+    async with LOCK:
+        master = await fetch()
+        if not await exists(start_sha):
+            raise patch_error("start_sha unknown")
+        key_sites = await sites(key, start_sha)
+        lock = await lock_revs(master)
+    result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
+    return key_sites, render.evidence_sentence(key, result)

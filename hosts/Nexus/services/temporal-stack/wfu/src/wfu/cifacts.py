@@ -1,0 +1,191 @@
+"""pr-build classification and structured CI facts (design §4.4).
+
+Facts carry no free text from logs: job and step names come from the run's
+metadata (our workflow file), locations must name a file of the repo at the
+run's head, names must occur in our diff, and lint messages are fixed
+templates chosen by pattern.
+"""
+
+import re
+from typing import Any
+
+from wfu import github, repo
+from wfu.models import CiErrorClass, CiFacts, CiFailure, LintFact, TagKey
+
+PR_BUILD = ".github/workflows/pr-build.yml"
+JOB_CLASSES = {
+    "eval": CiErrorClass.EVAL,
+    "repo-lint": CiErrorClass.LINT,
+    "herdr-tests": CiErrorClass.TEST,
+    "brightfalls-tests": CiErrorClass.TEST,
+    "nexus-temporal-tests": CiErrorClass.TEST,
+    "pr-build": CiErrorClass.BUILD,
+}
+"""pr-build.yml job ids; a job's display name is the id, or ``id (matrix…)``."""
+INFRA_STEPS = (
+    "Checkout",
+    "Install Nix",
+    "Allow unprivileged user namespaces",
+    "Enable KVM",
+    "Connect to tailnet",
+    "Route attic cache over the tailnet",
+    "Configure Attic cache",
+    "Fetch Aurora's prebuilt outputs",
+)
+"""pr-build.yml step names whose failure is infrastructure, not the patch."""
+INFRA_ACTIONS = ("wimpysworld/nothing-but-nix",)
+"""Unnamed ``uses:`` steps, displayed as ``Run <action>@<version>``."""
+GENERATED_STEPS = ("Set up job", "Complete job")
+FAILED = ("failure", "timed_out")
+TRANSIENT_RE = re.compile(
+    r"error sending request for url|Gateway Time-?out|50[234] |Connection (reset|refused|timed out)|"
+    r"Could not resolve host|No space left on device|lost communication with the server|"
+    r"received a shutdown signal|HTTP error 5\d\d"
+)
+_PRINTABLE = re.compile(r"[ -~]{1,120}")
+_TIMESTAMP = re.compile(r"^﻿?\S+Z ", re.M)
+_ESCAPES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]")
+_LOCATION = re.compile(r"([A-Za-z0-9_+-][A-Za-z0-9_./+-]*\.[a-z]{1,4}):(\d{1,6}):(\d{1,4})")
+_QUOTED = re.compile(r"['‘\"]([A-Za-z_][A-Za-z0-9_'-]{1,39})['’\"]")
+_EXIT = re.compile(r"##\[error\]Process completed with exit code (\d+)\.")
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_'-]{1,39}")
+MAX_NAMES = 10
+
+
+def _job_id(name: str) -> str:
+    return name.split(" (", 1)[0]
+
+
+def is_infra_step(name: str) -> bool:
+    if name.startswith("Post ") or name in GENERATED_STEPS:
+        return True
+    return name in INFRA_STEPS or any(name.startswith(f"Run {a}@") for a in INFRA_ACTIONS)
+
+
+def failed_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
+    return [s for s in job.get("steps") or [] if s.get("conclusion") in FAILED]
+
+
+def is_infra_job(job: dict[str, Any]) -> bool:
+    """A failed job whose failed steps are all infrastructure steps."""
+    steps = failed_steps(job)
+    return bool(steps) and all(is_infra_step(s.get("name", "")) for s in steps)
+
+
+def clean_log(text: str) -> str:
+    return _ESCAPES.sub("", _TIMESTAMP.sub("", text))
+
+
+def _name(s: Any) -> str:
+    return s if isinstance(s, str) and _PRINTABLE.fullmatch(s) else "?"
+
+
+async def _tracked(head: str, path: str) -> bool:
+    return not await repo.git_status("cat-file", "-e", f"{head}:{path}")
+
+
+async def _location(log: str, head: str) -> str | None:
+    for m in _LOCATION.finditer(log):
+        path = m[1]
+        # Store paths and runner checkouts prefix the repo path.
+        for candidate in (path, re.sub(r"^.*?-source/", "", path)):
+            if ".." not in candidate.split("/") and await _tracked(head, candidate):
+                return f"{candidate}:{m[2]}:{m[3]}"
+    return None
+
+
+_LINT = (
+    (re.compile(r"^([\w./+-]+):(\d+): malformed tag", re.M), "repo-lint", "malformed tag"),
+    (re.compile(r"^([\w./+-]+):(\d+): tag in a patch file", re.M), "repo-lint", "tag in a patch file"),
+    (re.compile(r"^([\w./+-]+\.nix): not formatted", re.M), "nixfmt", "not formatted"),
+    (re.compile(r"^()()[0-9a-f]{12}: subject is not", re.M), "commits.sh", "subject is not type(scope): summary"),
+    (re.compile(r"^()()(?:[0-9a-f]{12}|PR body): closing keyword", re.M), "commits.sh", "closing keyword before a foreign ref"),
+)
+
+
+async def lint_facts(log: str, head: str) -> list[LintFact]:
+    """Findings of repo-lint, nixfmt and commits.sh in a cleaned log, as
+    fixed messages with locations checked against the repo at ``head``."""
+    out = []
+    for pattern, tool, message in _LINT:
+        for m in pattern.finditer(log):
+            loc = None
+            if m[1] and await _tracked(head, m[1]):
+                loc = f"{m[1]}:{m[2]}" if m[2] else m[1]
+            elif m[1]:
+                continue
+            out.append(LintFact(tool, message, loc))
+    return out
+
+
+def classify(job: dict[str, Any], step: str, log: str) -> CiErrorClass:
+    if job.get("conclusion") == "timed_out":
+        return CiErrorClass.TIMEOUT
+    if is_infra_step(step) or TRANSIENT_RE.search(log):
+        return CiErrorClass.INFRA
+    return JOB_CLASSES.get(_job_id(job.get("name", "")), CiErrorClass.UNKNOWN)
+
+
+async def _job_log(job_id: int) -> str | None:
+    resp = await github.api("GET", f"/repos/{github.repo()}/actions/jobs/{job_id}/logs", github.CI)
+    if resp.status != 200:
+        return None
+    return clean_log(resp.body.decode("utf-8", errors="replace"))
+
+
+async def _diff_idents(head: str) -> set[str]:
+    base = (await repo.git("merge-base", repo.MASTER, head)).decode().strip()
+    diff = (await repo.git("diff", "--no-ext-diff", "--no-textconv", "-U0", base, head)).decode(errors="replace")
+    words: set[str] = set()
+    for line in diff.splitlines():
+        if line[:1] in "+-" and not line.startswith(("+++", "---")):
+            words.update(_IDENT.findall(line))
+    return words
+
+
+async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFacts:
+    """Facts of a red pr-build run of the key's branch; ``run_attempt`` None
+    means the run's latest attempt. A run of another workflow or branch, or
+    missing logs, give degraded (possibly empty) facts, never an error."""
+    resp = await github.api("GET", f"/repos/{github.repo()}/actions/runs/{int(run_id)}", github.CI)
+    if resp.status == 404:
+        return CiFacts(degraded=True)
+    run = resp.check().json()
+    if run.get("path") != PR_BUILD or run.get("head_branch") != key.branch:
+        return CiFacts(degraded=True)
+    head = run["head_sha"]
+    attempt = int(run_attempt or run.get("run_attempt") or 1)
+    jobs = (
+        await github.api("GET", f"/repos/{github.repo()}/actions/runs/{int(run_id)}/attempts/{attempt}/jobs?per_page=100", github.CI)
+    ).check().json()["jobs"]
+    async with repo.LOCK:
+        await repo.fetch()
+        if not await repo.exists(head):
+            return CiFacts(degraded=True)
+        idents = await _diff_idents(head)
+        failures: list[CiFailure] = []
+        lint: list[LintFact] = []
+        degraded = False
+        for job in jobs:
+            if job.get("conclusion") not in FAILED:
+                continue
+            log = await _job_log(job["id"])
+            if log is None:
+                degraded, log = True, ""
+            exits = _EXIT.findall(log)
+            names = sorted({m for m in _QUOTED.findall(log) if m in idents})[:MAX_NAMES]
+            location = await _location(log, head)
+            for step in failed_steps(job) or [{"name": ""}]:
+                failures.append(
+                    CiFailure(
+                        job=_name(job.get("name")),
+                        step=_name(step.get("name")) if step.get("name") else "?",
+                        error_class=classify(job, step.get("name", ""), log),
+                        exit_code=int(exits[-1]) if exits else None,
+                        location=location,
+                        names=names,
+                    )
+                )
+            if JOB_CLASSES.get(_job_id(job.get("name", ""))) == CiErrorClass.LINT:
+                lint += await lint_facts(log, head)
+    return CiFacts(failures, lint, degraded)

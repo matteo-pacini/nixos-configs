@@ -1,0 +1,333 @@
+"""Every activity except ``claude_edit`` (design §3.3), registered under the
+names and signatures fixed in ``wfu.api``. ``ACTIVITIES`` lists them for the
+worker."""
+
+import json
+import os
+from pathlib import Path
+
+from temporalio import activity
+from temporalio.client import WorkflowExecutionStatus
+from temporalio.common import (
+    SearchAttributePair,
+    TypedSearchAttributes,
+    WorkflowIDConflictPolicy,
+    WorkflowIDReusePolicy,
+)
+from temporalio.exceptions import ApplicationError
+from temporalio.service import RPCError, RPCStatusCode
+
+from wfu import api, cifacts, errors, evidence, github, push, records, render, repo, tags, timing
+from wfu.errors import PrClosedDetails
+from wfu.models import (
+    AttemptLog,
+    CiState,
+    CiStatus,
+    CommentRequest,
+    ConditionResult,
+    Phase,
+    PrInfo,
+    PrState,
+    PrStatus,
+    PushRequest,
+    PushResult,
+    Record,
+    RecordComment,
+    ScanResult,
+    TagKey,
+    Verdict,
+)
+
+_DRAFT = """mutation($id: ID!) {
+  convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } }
+}"""
+
+
+def _scan_state() -> Path:
+    return Path(os.environ.get("WFU_STATE_DIR", "/var/lib/wfu")) / "scan.json"
+
+
+def _accept_scan(sha: str, keys: list[str]) -> None:
+    """Design §2.1's sanity rule; raises SuspiciousScan (retryable)."""
+    path = _scan_state()
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        state = {}
+    accepted, suspect = state.get("accepted"), state.get("suspect")
+    gone = set(accepted["keys"]) - set(keys) if accepted else set()
+    if not keys or len(gone) > timing.SCAN_MAX_DISAPPEARED:
+        if not (suspect and suspect["keys"] == keys and suspect["sha"] != sha):
+            if not suspect or suspect["keys"] != keys:
+                _write(path, state | {"suspect": {"sha": sha, "keys": keys}})
+            raise ApplicationError(
+                f"suspicious scan: {len(keys)} keys, {len(gone)} gone", type=errors.SUSPICIOUS_SCAN
+            )
+    _write(path, {"accepted": {"sha": sha, "keys": keys}})
+
+
+def _write(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.rename(path)
+
+
+@activity.defn(name=api.SCAN_MASTER)
+async def scan_master() -> ScanResult:
+    async with repo.LOCK:
+        sha = await repo.fetch()
+        hits = await repo.grep_tags(sha)
+        lock = await repo.lock_revs(sha)
+    scanned = tags.scan(hits)
+    _accept_scan(sha, [t.key.key for t in scanned])
+    return ScanResult(sha, lock, scanned)
+
+
+@activity.defn(name=api.CHECK_CONDITION)
+async def check_condition(key: TagKey) -> ConditionResult:
+    async with repo.LOCK:
+        lock = await repo.lock_revs(await repo.fetch())
+    return await evidence.get(key, lock, timing.EVIDENCE_REFRESH_MIN)
+
+
+@activity.defn(name=api.ENSURE_WAIT_WORKFLOWS)
+async def ensure_wait_workflows(keys: list[TagKey]) -> int:
+    client = activity.client()
+    started = 0
+    for key in keys:
+        try:
+            try:
+                desc = await client.get_workflow_handle(key.workflow_id).describe()
+                if desc.status == WorkflowExecutionStatus.RUNNING:
+                    continue
+            except RPCError as e:
+                if e.status != RPCStatusCode.NOT_FOUND:
+                    raise
+            await client.start_workflow(
+                api.WAIT_FOR_UPSTREAM,
+                args=[key, None],
+                id=key.workflow_id,
+                task_queue=api.TASK_QUEUE,
+                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+                search_attributes=TypedSearchAttributes(
+                    [SearchAttributePair(api.SA_KEY, key.key), SearchAttributePair(api.SA_STATE, Phase.WAITING.value)]
+                ),
+            )
+            started += 1
+        except Exception:
+            activity.logger.exception("starting the workflow of %s failed", key.workflow_id)
+    return started
+
+
+@activity.defn(name=api.FIND_RECORD_FOR_KEY)
+async def find_record_for_key(key: TagKey) -> Record:
+    pr = await records.latest_pr(key)
+    log = None
+    if pr:
+        found = await records.pr_log(key, pr["number"])
+        log = found[1] if found else None
+    async with repo.LOCK:
+        await repo.fetch()
+        branch = await repo.branch_info(key)
+    found_record = await records.record_comment(key)
+    return Record(
+        pr=records.pr_info(pr) if pr else None,
+        log=log,
+        branch=branch,
+        record=found_record[1] if found_record else None,
+    )
+
+
+@activity.defn(name=api.PROBE_GITHUB)
+async def probe_github() -> None:
+    github.forget_tokens()
+    await github.token({"metadata": "read"})
+
+
+@activity.defn(name=api.PUSH_BRANCH)
+async def push_branch(req: PushRequest) -> PushResult:
+    return await push.push(req)
+
+
+def _pr_closed(info: PrInfo) -> ApplicationError:
+    return ApplicationError(
+        "the key's PR is closed",
+        PrClosedDetails(info.status == PrStatus.MERGED),
+        type=errors.PR_CLOSED,
+        non_retryable=True,
+    )
+
+
+async def _draft(node_id: str) -> None:
+    resp = (await github.graphql(_DRAFT, {"id": node_id}, github.PULLS)).check()
+    if resp.json().get("errors"):
+        raise ApplicationError("convertPullRequestToDraft failed", type="HttpError")
+
+
+@activity.defn(name=api.OPEN_OR_UPDATE_PR)
+async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
+    async with repo.LOCK:
+        master = await repo.fetch(github.PULLS)
+        branch = await repo.branch_info(key)
+        if branch is None:
+            if (pr := await records.latest_pr(key)) and records.pr_info(pr).status != PrStatus.OPEN:
+                raise _pr_closed(records.pr_info(pr))
+            raise repo.patch_error("the key has no branch")
+        if not branch.bot_only:
+            raise repo.lease_error("branch has a commit not by the bot")
+        lock = await repo.lock_revs(master)
+        sites = await repo.sites(key, branch.base_sha)
+        message = (await repo.git("log", "-1", "--format=%B", branch.head_sha)).decode()
+    result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
+    if result.verdict != Verdict.MET:
+        raise ApplicationError("condition no longer met", type=errors.CONDITION_NOT_MET, non_retryable=True)
+    body = render.pr_body(key, sites, result, message)
+    path = f"/repos/{github.repo()}/pulls"
+    async with records.key_lock(key):
+        pr = await records.latest_pr(key)
+        if pr and records.pr_info(pr).status != PrStatus.OPEN:
+            raise _pr_closed(records.pr_info(pr))
+        if pr is None:
+            resp = await github.api(
+                "POST",
+                path,
+                github.PULLS,
+                {"title": render.pr_title(key), "head": key.branch, "base": "master", "body": body, "draft": draft},
+            )
+            if resp.status == 422:
+                pr = await records.latest_pr(key)
+                if pr is None:
+                    resp.check()
+            else:
+                pr = resp.check().json()
+        else:
+            if pr.get("body") != body:
+                (await github.api("PATCH", f"{path}/{pr['number']}", github.PULLS, {"body": body})).check()
+            if draft and not pr.get("draft"):
+                await _draft(pr["node_id"])
+                pr = pr | {"draft": True}
+        assert pr is not None
+        number = pr["number"]
+        marker = render.log_comment(key, log)
+        existing = await records.pr_log(key, number)
+        if existing is None:
+            reviewer = os.environ.get("WFU_REVIEWER", github.owner())
+            resp = await github.api("POST", f"{path}/{number}/requested_reviewers", github.PULLS, {"reviewers": [reviewer]})
+            if resp.status != 422:
+                resp.check()
+            (await github.api("POST", f"/repos/{github.repo()}/issues/{number}/comments", github.PULLS, {"body": marker})).check()
+        elif render.parse_log(key, marker) != existing[1]:
+            (await github.api("PATCH", f"/repos/{github.repo()}/issues/comments/{existing[0]}", github.PULLS, {"body": marker})).check()
+    return records.pr_info(pr)
+
+
+@activity.defn(name=api.CI_STATUS)
+async def ci_status(key: TagKey, head: str) -> CiStatus:
+    pr = await records.latest_pr(key, github.CI)
+    if pr is None or pr["state"] != "open" or pr["head"]["sha"] != head:
+        return CiStatus(CiState.PENDING)
+    full = (await github.api("GET", f"/repos/{github.repo()}/pulls/{pr['number']}", github.CI)).check().json()
+    mergeable = full.get("mergeable")
+    async with repo.LOCK:
+        master = await repo.fetch()
+        branch = await repo.branch_info(key)
+        behind = await repo.count(branch.base_sha, master) if branch else None
+    runs = (
+        await github.api(
+            "GET",
+            f"/repos/{github.repo()}/actions/workflows/pr-build.yml/runs?head_sha={head}&event=pull_request&per_page=100",
+            github.CI,
+        )
+    ).check().json()["workflow_runs"]
+    runs = [r for r in runs if r.get("path") == cifacts.PR_BUILD and r.get("head_sha") == head]
+    if not runs:
+        return CiStatus(CiState.CONFLICT if mergeable is False else CiState.NO_RUN, mergeable=mergeable, behind_by=behind)
+    run = max(runs, key=lambda r: r["run_number"])
+
+    def status(state: CiState) -> CiStatus:
+        return CiStatus(state, run["id"], run.get("run_attempt"), run.get("conclusion"), mergeable, behind)
+
+    if run.get("status") != "completed":
+        return status(CiState.PENDING)
+    conclusion = run.get("conclusion")
+    if conclusion in ("success", "failure"):
+        jobs = (
+            await github.api("GET", f"/repos/{github.repo()}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100", github.CI)
+        ).check().json()["jobs"]
+        if conclusion == "success":
+            ok = all(j.get("conclusion") in ("success", "skipped") for j in jobs)
+            return status(CiState.GREEN if ok else CiState.ABNORMAL)
+        failed = [j for j in jobs if j.get("conclusion") in cifacts.FAILED]
+        return status(CiState.INFRA if failed and all(map(cifacts.is_infra_job, failed)) else CiState.RED)
+    if conclusion == "timed_out":
+        return status(CiState.RED)
+    if conclusion == "cancelled":
+        return status(CiState.CANCELLED)
+    return status(CiState.ABNORMAL)
+
+
+@activity.defn(name=api.PR_STATE)
+async def pr_state(key: TagKey) -> PrState:
+    pr = await records.latest_pr(key)
+    if pr is None:
+        return PrState(None)
+    n = pr["number"]
+    full = (await github.api("GET", f"/repos/{github.repo()}/pulls/{n}", github.PULLS)).check().json()
+    commits = await github.paginate(f"/repos/{github.repo()}/pulls/{n}/commits", github.PULLS)
+    email = github.bot_email()
+    non_bot = any(
+        c["commit"]["author"]["email"] != email or c["commit"]["committer"]["email"] != email for c in commits
+    )
+    return PrState(records.pr_info(full), non_bot, full.get("mergeable"))
+
+
+@activity.defn(name=api.COMMENT)
+async def comment(req: CommentRequest) -> None:
+    pr = await records.latest_pr(req.key)
+    if pr and pr["state"] == "open":
+        marker = render.notice_marker(req.key, req.notice_id)
+        if any(marker in c["body"] for c in await records.bot_comments(pr["number"], github.PULLS)):
+            return
+        body = render.notice_comment(req.key, req.kind, req.notice_id, req.park_reason, req.facts)
+        (await github.api("POST", f"/repos/{github.repo()}/issues/{pr['number']}/comments", github.PULLS, {"body": body})).check()
+        return
+    await records.put_record(
+        req.key, notice={"id": req.notice_id, "kind": req.kind.value, "park_reason": req.park_reason}
+    )
+
+
+@activity.defn(name=api.CONVERT_TO_DRAFT)
+async def convert_to_draft(key: TagKey) -> None:
+    pr = await records.latest_pr(key)
+    if pr and pr["state"] == "open" and not pr.get("draft"):
+        await _draft(pr["node_id"])
+
+
+@activity.defn(name=api.WRITE_RECORD)
+async def write_record(record: RecordComment) -> None:
+    await records.put_record(record.key, record=record)
+
+
+@activity.defn(name=api.RENDER_TRACKING_ISSUE)
+async def render_tracking_issue() -> None:
+    await records.render_tracking_issue()
+
+
+ACTIVITIES = [
+    scan_master,
+    check_condition,
+    ensure_wait_workflows,
+    find_record_for_key,
+    probe_github,
+    push_branch,
+    open_or_update_pr,
+    ci_status,
+    pr_state,
+    comment,
+    convert_to_draft,
+    write_record,
+    render_tracking_issue,
+]
+"""Every activity on queue ``wfu``."""
