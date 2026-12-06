@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 import pytest
 from runner_harness import JOB_ID, REMOVED, Runner, Source, git, request
 
-from wfu import claude_relay, errors
+from wfu import claude_relay, errors, protocol
 from wfu.models import ClaudeStatus
 from wfu.protocol import Failure, Result
 
@@ -124,6 +124,17 @@ async def test_A04_dead_token_is_auth_failed(runner: Runner, source: Source):
     run = await runner.run(
         api_error("authentication_failed", 401), request(source), source.bundle
     )
+    failed(run, errors.CLAUDE_AUTH_FAILED, 0)
+
+
+async def test_A04_auth_failure_after_a_tool_call_counts(
+    runner: Runner, source: Source
+):
+    run = await runner.run(
+        [TOOL_USE, *api_error("authentication_failed", 401)],
+        request(source),
+        source.bundle,
+    )
     failed(run, errors.CLAUDE_AUTH_FAILED, 1)
 
 
@@ -139,7 +150,7 @@ async def test_A05_org_not_allowed_on_hold_billing(
     runner: Runner, source: Source, error: str, error_type: str
 ):
     run = await runner.run([TEXT, *api_error(error)], request(source), source.bundle)
-    failed(run, error_type, 1)
+    failed(run, error_type, 0)
 
 
 @pytest.mark.parametrize(
@@ -526,3 +537,17 @@ async def test_I09_job_leaves_only_the_lock(runner: Runner, source: Source):
     home = runner.state / "jobs" / JOB_ID / "home"
     assert invocation["env"]["CLAUDE_CONFIG_DIR"] == str(home / ".claude")
     assert sorted(p.name for p in runner.state.iterdir()) == ["lock"]
+
+
+async def test_A13_runner_refuses_a_diff_over_the_encoded_cap(
+    runner: Runner, source: Source
+):
+    times = protocol.MAX_DIFF // 6 + 100
+    assert 2 * times < protocol.MAX_DIFF
+    scenario = [
+        TOOL_USE,
+        {"write": {"path": "host.nix", "content": "\u00e9", "repeat": times}},
+        *REMOVE[2:],
+    ]
+    run = await runner.run(scenario, request(source), source.bundle)
+    failed(run, errors.POLICY_VIOLATION, 1)

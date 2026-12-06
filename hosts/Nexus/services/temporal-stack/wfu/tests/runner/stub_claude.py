@@ -11,7 +11,8 @@ Steps, run after the first user message:
   {"result": {...}}           a result message over success defaults
   {"hook": {"tool_name", "tool_input"}}  call the PreToolUse hook, log reply
   {"mcp": {"tool", "args"}}   call a tool of the "wfu" SDK MCP server, log reply
-  {"write": {"path", "content"}}  write a file under the cwd (an Edit)
+  {"write": {"path", "content", "repeat"?}}  write a file under the cwd (an
+                              Edit), ``content`` repeated ``repeat`` times
   {"sleep": seconds}
   {"exit": code}
 Without an exit step the stub waits for stdin EOF and exits 0.
@@ -190,7 +191,7 @@ def main() -> None:
             log({"mcp": step["mcp"]["tool"], "reply": reply})
         elif "write" in step:
             with open(step["write"]["path"], "w") as f:
-                f.write(step["write"]["content"])
+                f.write(step["write"]["content"] * step["write"].get("repeat", 1))
         elif "sleep" in step:
             time.sleep(step["sleep"])
         elif "exit" in step:

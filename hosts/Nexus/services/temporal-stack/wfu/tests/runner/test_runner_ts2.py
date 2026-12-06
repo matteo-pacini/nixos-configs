@@ -162,7 +162,7 @@ async def test_A08_ts2_heartbeat_timeouts_hit_the_run_cap(
 async def test_A13_ts2_non_ascii_diff_is_policy_violation_not_payload_error(
     client, tmp_path, monkeypatch, core
 ):
-    diff = "diff --git a/x b/x\n+" + "\u00e9" * 500_000 + "\n"
+    diff = "diff --git a/x b/x\n+" + "\u00e9" * (protocol.MAX_DIFF // 2 - 100) + "\n"
     assert len(diff.encode()) <= protocol.MAX_DIFF
     big = PROGRESS0 + PROGRESS1 + result(diff=diff)
     out, fake = await edit(client, tmp_path, monkeypatch, [big] * 4)

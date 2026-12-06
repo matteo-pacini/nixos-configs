@@ -10,11 +10,12 @@ from aiohttp import web
 
 @dataclass
 class StubApi:
-    """``turns`` are lists of content blocks (``text`` or ``tool_use``); once
-    they run out, every answer is a plain text end_turn. ``requests`` holds
+    """``turns`` are lists of content blocks (``text`` or ``tool_use``), or
+    ``{"status", "body", "headers"?}`` for an HTTP error answer; once they run out, every
+    answer is a plain text end_turn. ``requests`` holds
     (method, path, JSON body or None) for every request received."""
 
-    turns: list[list[dict]]
+    turns: list[list[dict] | dict]
     requests: list[tuple[str, str, dict | None]] = field(default_factory=list)
 
     def messages(self) -> list[dict]:
@@ -28,6 +29,10 @@ class StubApi:
         if request.path.endswith("/count_tokens"):
             return web.json_response({"input_tokens": 1})
         blocks = self.turns.pop(0) if self.turns else [{"type": "text", "text": "done"}]
+        if isinstance(blocks, dict):
+            return web.json_response(
+                blocks["body"], status=blocks["status"], headers=blocks.get("headers")
+            )
         stop = (
             "tool_use" if any(b["type"] == "tool_use" for b in blocks) else "end_turn"
         )

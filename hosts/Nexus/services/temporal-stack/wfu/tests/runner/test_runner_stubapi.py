@@ -10,8 +10,9 @@ from claude_agent_sdk import ResultMessage, query
 from runner_harness import Runner, Source, git, request
 from stub_api import StubApi
 
+from wfu import errors
 from wfu.models import ClaudeStatus
-from wfu.protocol import Result
+from wfu.protocol import Failure, Result
 from wfu.runner import session
 
 pytestmark = [
@@ -183,3 +184,29 @@ async def test_A14_block_reads_outside_without_path_guard(
         assert block.get("is_error") is True, block
         assert SECRET not in text(block)
     assert final is not None and final.structured_output == ANSWER
+
+
+async def test_A04_real_cli_auth_refusal_starts_no_counted_session(
+    tmp_path: Path, source: Source
+):
+    refused = {
+        "status": 401,
+        "body": {
+            "type": "error",
+            "error": {"type": "authentication_error", "message": "invalid x-api-key"},
+        },
+        "headers": {"x-should-retry": "false"},
+    }
+    api = StubApi([refused] * 20)
+    http, url = await api.start()
+    try:
+        runner = Runner(tmp_path, Path(os.environ["WFU_CLAUDE_BIN"]))
+        runner.extra_env = cli_env(url)
+        run = await runner.run([], request(source), source.bundle)
+    finally:
+        await http.cleanup()
+    assert isinstance(run.final, Failure), run.final
+    assert (run.final.error_type, run.final.sessions_started) == (
+        errors.CLAUDE_AUTH_FAILED,
+        0,
+    )
