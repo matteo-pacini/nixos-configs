@@ -13,9 +13,23 @@ from temporalio.client import WorkflowExecutionStatus, WorkflowFailureError
 from temporalio.exceptions import CancelledError
 
 from wfu import api, errors, timing
-from wfu.models import CiState, CommentKind, ParkReason, Phase, RecordNote, Verdict
+from wfu.errors import LintDetails, SessionDetails
+from wfu.models import (
+    AttemptLog,
+    BranchInfo,
+    CiFacts,
+    CiState,
+    CommentKind,
+    ParkReason,
+    Phase,
+    PrInfo,
+    PrStatus,
+    RecordNote,
+    Verdict,
+)
+from wfu.workflows import Reconcile
 from wfu_harness import Run
-from wfu_world import Fail, World, ci, new_key, red_first, removed
+from wfu_world import Fail, World, ci, new_key, red, red_first, removed, sha
 
 pytestmark = [pytest.mark.ts2, pytest.mark.asyncio(loop_scope="module")]
 
@@ -398,3 +412,105 @@ async def test_U14_ui_cancel_in_waiting_after_condition_flap(ts2_env):
         assert state.attempt == 0
         w.verdict = Verdict.MET
         await cancel_then_rerun(r, w)
+
+
+async def reconcile_restart(r: Run, w: World, run: str) -> None:
+    """Reconcile starts the key again (it is not running)."""
+    await r.client.execute_workflow(
+        Reconcile.run, id=f"reconcile-{run}", task_queue=api.TASK_QUEUE
+    )
+    assert w.started[-1] == w.key
+    r.first_run = None
+    await r.settle()
+
+
+async def test_U14_ui_cancel_in_needs_human_at_attempt_3(ts2_env):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [Fail(errors.CLAUDE_NO_CHANGE, SessionDetails(1))] * 3
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.check(Phase.NEEDS_HUMAN)
+        park = w.record
+        await r.handle().cancel()
+        with pytest.raises(WorkflowFailureError):
+            await r.handle().result()
+        # The park record stays: a cancel does not un-park the key.
+        assert w.record == park and park is not None
+        assert park.phase == Phase.NEEDS_HUMAN
+        await reconcile_restart(r, w, "u14-nh")
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
+        await r.ff(timedelta(days=1))
+        await r.check(Phase.NEEDS_HUMAN)
+        assert [j.attempt for j in w.claude_jobs] == [1, 2, 3]
+
+
+async def test_U14_ui_cancel_in_final_at_attempt_3(ts2_env, monkeypatch):
+    monkeypatch.setattr(timing, "PUSH_HEARTBEAT", timedelta(seconds=2))
+    w = World(new_key())
+    lint = Fail(errors.LOCAL_LINT_FAILED, LintDetails(CiFacts()))
+
+    def third_lint_then_hold(world, req):
+        world.hold[api.PUSH_BRANCH] = asyncio.Event()
+        raise lint.error()
+
+    w.script[api.PUSH_BRANCH] = [lint, lint, third_lint_then_hold]
+    async with Run(ts2_env, w) as r:
+        await r.start(settle=False)
+        for _ in range(200):
+            if w.entered[api.PUSH_BRANCH]:
+                break
+            await asyncio.sleep(0.05)
+        state = await r.state()
+        assert state.phase == Phase.FINAL and state.attempt == 3
+        await r.handle().cancel()
+        with pytest.raises(WorkflowFailureError):
+            await r.handle().result()
+        assert w.record is not None and w.record.phase == Phase.CANCELLED
+        assert w.record.attempts_counted == 3
+        for _ in range(200):
+            if w.cancelled[api.PUSH_BRANCH]:
+                break
+            await asyncio.sleep(0.05)
+        assert w.cancelled[api.PUSH_BRANCH] == 1
+        w.hold[api.PUSH_BRANCH].set()
+        await reconcile_restart(r, w, "u14-final")
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
+        assert [j.attempt for j in w.claude_jobs] == [1, 2, 3]
+        assert w.ref_updates == [] and w.prs_opened == []
+
+
+async def test_U05_restart_after_takeover_at_attempt_3(ts2_env):
+    w = World(new_key(), ci=red())
+    w.pr = PrInfo(100, PrStatus.OPEN, False, sha(9))
+    w.log = AttemptLog(3, 3, sha(1))
+    w.branch = BranchInfo(w.key.branch, sha(9), sha(1), False)
+    w.non_bot_commit = True
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.check(Phase.HUMAN_TOOK_OVER)
+        assert w.drafts == 0 and w.comments == {} and w.claude_jobs == []
+        w.merge()
+        await r.check(Phase.DONE, done=True)
+
+
+async def test_U09_key_gone_with_pr_then_merged(ts2_env):
+    w = World(new_key(), ci=red_first())
+
+    def owner_removes_tag(world, req):
+        world.remove_tag()
+        return removed(world, req)
+
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req: removed(world, req),
+        owner_removes_tag,
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.until(Phase.WAITING, step=timedelta(minutes=10))
+        assert state.pr == 100
+        w.merge()
+        w.advance_master()
+        await r.check(Phase.DONE, done=True)
+        assert w.comments == {} and w.records == []

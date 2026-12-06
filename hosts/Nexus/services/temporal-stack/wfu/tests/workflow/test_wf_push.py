@@ -20,7 +20,7 @@ from wfu.models import (
     WfuState,
 )
 from wfu_harness import Run
-from wfu_world import Fail, World, ci, new_key, red, red_first, removed, sha
+from wfu_world import Fail, World, ci, new_key, red, red_first, removed, run_of, sha
 
 pytestmark = [pytest.mark.ts2, pytest.mark.asyncio(loop_scope="module")]
 
@@ -413,3 +413,50 @@ async def test_P11_oversized_lint_fails_push_nothing(ts2_env):
         assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
         assert len(w.pushes) == 3 and not any(p.final for p in w.pushes)
         assert w.ref_updates == [] and w.prs_opened == []
+
+
+async def test_P07_fresh_base_then_lint_fail(ts2_env):
+    w = World(new_key(), ci=red_first(behind_by=30))
+    w.script[api.PUSH_BRANCH] = [default_push, lint()]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.WAIT_CI, step=timedelta(minutes=1))
+        w.advance_master(30)
+        await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=30))
+        await r.check(Phase.AWAIT_REVIEW)
+        jobs = [(j.attempt, j.fresh_base, j.base_sha) for j in w.claude_jobs]
+        assert jobs == [(1, False, sha(1)), (2, True, sha(31)), (3, True, sha(31))]
+        assert w.pushes[2].expected_remote == w.ref_updates[0]
+        assert len(w.ref_updates) == 2 and w.prs_opened == [100]
+
+
+async def test_P22_merged_just_before_final(ts2_env):
+    w = World(new_key())
+    reds: dict[str, int] = {}
+
+    def red_then_merged_at_3(world, head):
+        reds[head] = reds.get(head, 0) + 1
+        if len(world.claude_jobs) == 3 and reds[head] == 2:
+            world.merge()
+        return CiStatus(CiState.RED, run_id=run_of(head))
+
+    w.ci = red_then_merged_at_3
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.check(Phase.DONE, done=True)
+        assert len(w.claude_jobs) == 3 and w.drafts == 0 and w.comments == {}
+        assert w.records == []
+
+
+async def test_P19_condition_flap_at_edit_with_pr(ts2_env):
+    w = World(new_key(), ci=red_first())
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req: removed(world, req),
+        Fail(errors.CONDITION_NOT_MET, non_retryable=True),
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.NEEDS_HUMAN, step=timedelta(minutes=10))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.CONDITION_FLAPPED
+        assert w.pr is not None and w.pr.draft and len(w.pushes) == 1

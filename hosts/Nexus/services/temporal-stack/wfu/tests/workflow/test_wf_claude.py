@@ -16,6 +16,7 @@ from wfu.models import (
     ParkReason,
     Phase,
     RelayHeartbeat,
+    WfuState,
 )
 from wfu_harness import Run
 from wfu_world import Fail, World, new_key
@@ -249,3 +250,14 @@ async def test_A13_policy_violation_from_claude_edit(ts2_env):
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.POLICY_VIOLATION
         assert state.sessions_used == 1 and w.pushes == []
+
+
+async def test_A16_usage_limit_as_sixth_session(ts2_env):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [limit(timedelta(days=6), sessions=1)]
+    async with Run(ts2_env, w) as r:
+        await r.start(WfuState(w.key, sessions_used=5))
+        await r.ff(timedelta(hours=1))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.SESSIONS_EXHAUSTED
+        assert state.sessions_used == 6 and len(w.claude_jobs) == 1

@@ -221,17 +221,20 @@ class WaitForUpstream:
                 ):
                     workflow.continue_as_new(args=[s.key, s])
         except asyncio.CancelledError:
+            s = self._s
+            # A park's record stays: only the owner deleting it un-parks the
+            # key (M-29), and a restart parks again from it.
+            parked = Phase.NEEDS_HUMAN in (s.phase, s.auth_return_phase)
             record = self._record(
-                Phase.CANCELLED,
-                RecordNote.CANCELLED,
-                uncounted=self._uncounted(),
+                Phase.CANCELLED, RecordNote.CANCELLED, uncounted=self._uncounted()
             )
-            self._s.phase = Phase.CANCELLED
+            s.phase = Phase.CANCELLED
             self._publish()
-            try:
-                await self._run(api.WRITE_RECORD, record)
-            except ActivityError:
-                workflow.logger.warning("recording the cancellation failed")
+            if not parked:
+                try:
+                    await self._run(api.WRITE_RECORD, record)
+                except ActivityError:
+                    workflow.logger.warning("recording the cancellation failed")
             raise
 
     def _publish(self) -> None:
@@ -454,8 +457,18 @@ class WaitForUpstream:
 
     async def _gone(self) -> None:
         """The key is gone: GONE, unless its PR is open (then park once with a
-        comment; design R4-N2)."""
+        comment; design R4-N2). The PR's state is read first: merged → DONE,
+        closed → GONE."""
         s = self._s
+        if s.pr is not None:
+            state = await self._read(api.PR_STATE, s.key)
+            if state is None:
+                return
+            if state.pr is not None and state.pr.status == PrStatus.MERGED:
+                s.phase = Phase.DONE
+                return
+            if state.pr is None or state.pr.status == PrStatus.CLOSED:
+                s.pr = None
         if s.pr is None:
             s.phase = Phase.GONE
             return
@@ -560,6 +573,9 @@ class WaitForUpstream:
             s.ci_run = None
         s.last_pushed_sha = head
         s.last_pushable = None
+        # Only now: until the regenerated branch is pushed, the next attempt
+        # must still start from base_sha, not the old bot head.
+        s.fresh_base = False
 
     # Phases
 
@@ -638,6 +654,9 @@ class WaitForUpstream:
             s.phase = Phase.WAITING
         elif result.verdict == Verdict.NEEDS_HUMAN:
             await self._park(ParkReason.CONDITION_NEEDS_HUMAN)
+        elif s.attempt >= timing.MAX_ATTEMPTS:
+            s.base_sha = scan.master_sha
+            s.phase = Phase.FINAL
         else:
             s.base_sha = scan.master_sha
             s.attempt += 1
@@ -650,6 +669,10 @@ class WaitForUpstream:
             return
         if pr.status == PrStatus.CLOSED:
             s.phase = Phase.REJECTED
+            return
+        if found.branch is not None and not found.branch.bot_only:
+            s.pr = pr.number
+            s.phase = Phase.HUMAN_TOOK_OVER
             return
         s.pr = pr.number
         s.last_pushed_sha = pr.head_sha
@@ -686,14 +709,14 @@ class WaitForUpstream:
 
     async def _edit(self) -> None:
         s = self._s
+        if s.sessions_used >= timing.MAX_SESSIONS:
+            await self._park(ParkReason.SESSIONS_EXHAUSTED)
+            return
         if s.pending_reset_at is not None:
             now = workflow.now()
             if now < s.pending_reset_at:
                 await workflow.sleep(s.pending_reset_at - now)
             s.pending_reset_at = None
-        if s.sessions_used >= timing.MAX_SESSIONS:
-            await self._park(ParkReason.SESSIONS_EXHAUSTED)
-            return
         if s.pr is not None and not await self._pr_gate():
             return
         scan: ScanResult | None = await self._read(api.SCAN_MASTER)
@@ -745,6 +768,13 @@ class WaitForUpstream:
                 await self._park(ParkReason.PATCH_DOES_NOT_APPLY)
             elif kind == errors.LEASE_REJECTED:
                 s.phase = Phase.HUMAN_TOOK_OVER
+            elif kind == errors.REF_NOT_FOUND:
+                await self._park(ParkReason.REF_NOT_FOUND)
+            elif kind == errors.CONDITION_NOT_MET:
+                if s.pr is not None:
+                    await self._park(ParkReason.CONDITION_FLAPPED)
+                else:
+                    self._uncounted_to_waiting()
             else:
                 await self._backoff()
             return
@@ -763,7 +793,6 @@ class WaitForUpstream:
             commit_ts=commit_ts,
             expected_remote=s.last_pushed_sha,
         )
-        s.fresh_base = False
         s.lint_facts = None
         s.ci_run = None
         s.phase = Phase.PUSH
@@ -838,7 +867,8 @@ class WaitForUpstream:
     async def _final(self) -> None:
         s = self._s
         if s.pr is not None:
-            await self._park(ParkReason.ATTEMPTS_EXHAUSTED)
+            if await self._pr_gate():
+                await self._park(ParkReason.ATTEMPTS_EXHAUSTED)
             return
         pushable = s.last_pushable
         if (

@@ -233,3 +233,30 @@ async def test_C22_condition_flaps_in_wait_ci(ts2_env, monkeypatch):
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.CONDITION_FLAPPED
         assert w.pr is not None and w.pr.draft
+
+
+async def test_C08_ref_not_found_at_edit(ts2_env):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [Fail(errors.REF_NOT_FOUND, non_retryable=True)]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.REF_NOT_FOUND
+        assert w.calls[api.CLAUDE_EDIT] == 1 and w.pushes == []
+
+
+async def test_C04_condition_flap_at_edit_no_pr(ts2_env):
+    w = World(new_key())
+
+    def flap(world, req):
+        world.verdict = Verdict.PENDING
+        raise Fail(errors.CONDITION_NOT_MET, non_retryable=True).error()
+
+    w.script[api.CLAUDE_EDIT] = [flap]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.WAITING)
+        assert state.attempt == 0 and w.pushes == [] and w.records == []
+        w.verdict = Verdict.MET
+        await r.until(Phase.AWAIT_REVIEW, step=timedelta(hours=13))
+        assert [j.attempt for j in w.claude_jobs] == [1, 1]

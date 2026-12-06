@@ -26,7 +26,8 @@ from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.converter import value_to_type
 from temporalio.exceptions import ApplicationError
 
-from wfu import api, errors
+from wfu import api, errors, timing
+from wfu.errors import SessionDetails
 from wfu.models import (
     AttemptLog,
     BranchInfo,
@@ -92,7 +93,21 @@ def prior_sessions() -> int:
 
 def removed(world: "World", req: ClaudeEditRequest, sessions: int = 1) -> ClaudeOutcome:
     """A successful edit from where the relay would start: the remote bot
-    head unless the request asks for a fresh base."""
+    head unless the request asks for a fresh base.
+
+    Raises what the relay raises before reaching the runner: RunnerFailed for
+    an attempt outside 1..MAX_ATTEMPTS, PatchDoesNotApply when the branch is
+    not above ``base_sha`` and no fresh base is asked for
+    (``repo.prepare_bundle``).
+    """
+    if not 1 <= req.attempt <= timing.MAX_ATTEMPTS:
+        raise Fail(errors.RUNNER_FAILED, SessionDetails(0), non_retryable=True).error()
+    if (
+        world.branch is not None
+        and not req.fresh_base
+        and world.branch.base_sha != req.base_sha
+    ):
+        raise Fail(errors.PATCH_DOES_NOT_APPLY, non_retryable=True).error()
     start = (
         world.branch.head_sha
         if world.branch is not None and not req.fresh_base
