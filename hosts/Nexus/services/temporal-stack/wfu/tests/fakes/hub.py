@@ -73,6 +73,8 @@ class Hub:
         self.contents: dict[tuple[str, str], str] = {}
         self.discussions: dict[tuple[str, int], dict[str, Any] | None] = {}
         self.graphql_status = 200
+        self.graphql_errors: list[dict[str, Any]] | None = None
+        """Answered with HTTP 200 to every GraphQL query when set."""
         self.runs: list[dict[str, Any]] = []
         self.jobs: dict[int, list[dict[str, Any]]] = {}
         self.attempt_jobs: dict[tuple[int, int], list[dict[str, Any]]] = {}
@@ -403,6 +405,8 @@ class Hub:
     def _graphql(self, body: dict[str, Any]) -> web.Response:
         if self.graphql_status != 200:
             return web.json_response({"message": "no"}, status=self.graphql_status)
+        if self.graphql_errors is not None:
+            return web.json_response({"data": None, "errors": self.graphql_errors})
         q, v = body["query"], body["variables"]
         if "convertPullRequestToDraft" in q:
             for p in self.pulls.values():
