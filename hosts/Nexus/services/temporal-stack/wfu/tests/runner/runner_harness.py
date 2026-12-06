@@ -112,6 +112,8 @@ class Runner:
 
     def __post_init__(self) -> None:
         self.extra_env: dict[str, str] = {}
+        self.launch_prefix = ""
+        """Python run in the runner process before ``LAUNCH``."""
         self.state = self.tmp / "state"
         self.state.mkdir()
         self.log_path = self.tmp / "stub.log"
@@ -128,7 +130,7 @@ class Runner:
         env.pop("CREDENTIALS_DIRECTORY", None)
         env.update(self.extra_env)
         proc = subprocess.Popen(
-            [sys.executable, "-c", LAUNCH],
+            [sys.executable, "-c", self.launch_prefix + LAUNCH],
             stdin=theirs,
             stdout=theirs,
             env=env,
@@ -175,6 +177,9 @@ class FakeCore:
     calls: list[tuple] = field(default_factory=list)
     facts: object = None
     base_sites: list[TagSite] = field(default_factory=lambda: [TagSite("host.nix", 3)])
+    context_sites: list[TagSite] = field(
+        default_factory=lambda: [TagSite("host.nix", 3)]
+    )
 
 
 @pytest.fixture
@@ -187,7 +192,7 @@ def core(monkeypatch: pytest.MonkeyPatch) -> FakeCore:
 
     async def prompt_context(key, start_sha):
         fake.calls.append(("prompt_context", key, start_sha))
-        return [TagSite("host.nix", 3)], "Upstream PR NixOS/nixpkgs#1 is merged."
+        return fake.context_sites, "Upstream PR NixOS/nixpkgs#1 is merged."
 
     async def fetch_facts(key, run_id, run_attempt):
         fake.calls.append(("fetch_facts", key, run_id, run_attempt))

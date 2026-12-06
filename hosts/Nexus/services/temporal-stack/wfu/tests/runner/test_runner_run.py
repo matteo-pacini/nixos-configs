@@ -573,3 +573,16 @@ def test_A14_deny_reason_rejects_tilde_paths(tmp_path, tool, field, value):
     assert deny_reason(repo, tool, {field: value}) is not None
     assert deny_reason(repo, tool, {field: "host.nix"}) is None
     assert deny_reason(repo, tool, {field: "dir/~x"}) is None
+
+
+async def test_A12_busy_refusal_exits_cleanly_when_the_relay_closes(
+    runner: Runner, source: Source
+):
+    # The runner lingers 1s at exit, so the relay's close lands while the
+    # EOF watcher could still kill it.
+    runner.launch_prefix = "import atexit, time; atexit.register(time.sleep, 1);"
+    with open(runner.state / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        run = await runner.run(REMOVE, request(source), source.bundle)
+    failed(run, errors.RUNNER_BUSY, 0)
+    assert run.returncode == 0

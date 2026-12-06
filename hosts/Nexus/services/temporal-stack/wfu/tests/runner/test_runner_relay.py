@@ -33,6 +33,7 @@ from wfu.models import (
     ClaudeStatus,
     LintFact,
     RelayHeartbeat,
+    TagSite,
 )
 
 pytestmark = pytest.mark.act
@@ -360,7 +361,7 @@ async def test_P08_prepare_patch_does_not_apply_is_final(
         True,
         "from core",
     )
-    assert err.details == ({"why": "base"},)
+    assert err.details == ({"why": "base"}, errors.SessionDetails(0))
 
 
 async def test_U06_prepare_lease_rejected_is_final(
@@ -368,7 +369,7 @@ async def test_U06_prepare_lease_rejected_is_final(
 ):
     err = await final_prepare_error(fake, core, monkeypatch, errors.LEASE_REJECTED)
     assert (err.type, err.non_retryable) == (errors.LEASE_REJECTED, True)
-    assert err.details == ({"why": "base"},)
+    assert err.details == ({"why": "base"}, errors.SessionDetails(0))
 
 
 async def test_P08_other_prepare_errors_pass_through_unchanged(
@@ -510,3 +511,73 @@ async def test_A13_no_site_at_base_never_reaches_the_runner(
     assert ("sites", KEY, "b" * 40) in core.calls
     assert not any(c[0] == "prompt_context" for c in core.calls)
     assert fake.requests == []
+
+
+async def test_A13_request_carries_the_sites_at_base(fake: FakeRunner, core: FakeCore):
+    core.base_sites = [TagSite("a.nix", 4)]
+    core.context_sites = []
+    fake.scripts = [PROGRESS0 + result()]
+    await Env().attempt(req())
+    assert fake.requests[0]["sites"] == [{"path": "a.nix", "line": 4}]
+
+
+@pytest.mark.parametrize(
+    ("call", "error"),
+    [
+        (
+            "prepare_bundle",
+            ApplicationError("token", type=errors.GITHUB_AUTH_FAILED),
+        ),
+        (
+            "prepare_bundle",
+            ApplicationError(
+                "slow",
+                type=errors.GITHUB_TRANSIENT,
+                next_retry_delay=timedelta(seconds=42),
+            ),
+        ),
+        (
+            "prepare_bundle",
+            ApplicationError(
+                "behind", {"why": "base"}, type=errors.PATCH_DOES_NOT_APPLY
+            ),
+        ),
+        (
+            "sites",
+            RuntimeError("git grep failed"),
+        ),
+        (
+            "prompt_context",
+            ApplicationError("flap", type=errors.CONDITION_NOT_MET, non_retryable=True),
+        ),
+        (
+            "fetch_facts",
+            ApplicationError("gone", type=errors.REF_NOT_FOUND),
+        ),
+    ],
+    ids=["auth", "transient", "patch", "plain", "condition", "facts"],
+)
+async def test_A07_pre_runner_error_on_a_retry_reports_earlier_sessions(
+    fake: FakeRunner,
+    core: FakeCore,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+    error: Exception,
+):
+    async def fail(*args):
+        raise error
+
+    module = "wfu.cifacts" if call == "fetch_facts" else "wfu.repo"
+    monkeypatch.setattr(sys.modules[module], call, fail)
+    fake.scripts = [PROGRESS0 + result()]
+    err = await Env(RelayHeartbeat(2, 1, 0)).error(req(ci_run=7))
+    assert fake.requests == []
+    assert err.details[-1] == errors.SessionDetails(2)
+    if isinstance(error, ApplicationError):
+        assert err.type == error.type and err.message == error.message
+        assert err.details[:-1] == error.details
+        assert err.next_retry_delay == error.next_retry_delay
+        final = error.non_retryable or error.type == errors.PATCH_DOES_NOT_APPLY
+        assert err.non_retryable == final
+    else:
+        assert (err.type, err.non_retryable) == ("RuntimeError", False)
