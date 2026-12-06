@@ -216,7 +216,7 @@ let
           root = ./.;
           fileset = lib.fileset.unions [
             ./pyproject.toml
-            (lib.fileset.maybeMissing ./tests)
+            ./tests
           ];
         };
         WFU_TEMPORAL_CLI = "${pkgs.temporal-cli}/bin/temporal";
@@ -233,7 +233,10 @@ let
         cp -r --no-preserve=mode "$src" wfu
         cd wfu
         export HOME=$TMPDIR
-        pytest -p no:cacheprovider -ra
+        pytest -p no:cacheprovider -ra --junitxml="$TMPDIR/junit.xml"
+        # A skip is a harness that did not run (an unset variable, a failed
+        # import), so it fails the check like a failure; -ra above says why.
+        python3 -c 'import sys, xml.etree.ElementTree as E; n = sum(int(s.get("skipped", 0)) for s in E.parse(sys.argv[1]).iter("testsuite")); sys.exit(f"wfu-tests: {n} skipped" if n else 0)' "$TMPDIR/junit.xml"
         touch $out
       '';
 in
