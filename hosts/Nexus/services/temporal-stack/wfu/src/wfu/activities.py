@@ -36,6 +36,7 @@ from wfu.models import (
     AttemptLog,
     CiState,
     CiStatus,
+    CommentKind,
     CommentRequest,
     ConditionResult,
     Phase,
@@ -199,14 +200,19 @@ async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo
 
 
 async def _open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
-    adopting = await records.latest_pr(key) is None
+    pr = await records.latest_pr(key)
+    if pr and records.pr_info(pr).status == PrStatus.OPEN:
+        # A marker update: push_branch judged this head already, and the
+        # PR's body, draft state and reviewers stay as they are.
+        async with records.key_lock(key):
+            await _write_marker(key, pr["number"], log, request_review=False)
+        return records.pr_info(pr)
+    adopting = pr is None
     async with repo.locked():
         master = await repo.fetch()
         branch = await repo.branch_info(key)
         if branch is None:
-            if (pr := await records.latest_pr(key)) and records.pr_info(
-                pr
-            ).status != PrStatus.OPEN:
+            if pr:
                 raise _pr_closed(records.pr_info(pr))
             raise repo.patch_error("the key has no branch")
         if not branch.bot_only:
@@ -224,7 +230,6 @@ async def _open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInf
             "condition no longer met", type=errors.CONDITION_NOT_MET, non_retryable=True
         )
     body = render.pr_body(key, sites, result, message)
-    path = f"/repos/{github.repo()}/pulls"
     async with records.key_lock(key):
         pr = await records.latest_pr(key)
         if pr and records.pr_info(pr).status != PrStatus.OPEN:
@@ -232,7 +237,7 @@ async def _open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInf
         if pr is None:
             resp = await github.api(
                 "POST",
-                path,
+                f"/repos/{github.repo()}/pulls",
                 github.PULLS,
                 {
                     "title": render.pr_title(key),
@@ -248,50 +253,49 @@ async def _open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInf
                     resp.check()
             else:
                 pr = resp.check().json()
-        else:
-            if pr.get("body") != body:
-                (
-                    await github.api(
-                        "PATCH", f"{path}/{pr['number']}", github.PULLS, {"body": body}
-                    )
-                ).check()
-            if draft and not pr.get("draft"):
-                await _draft(pr["node_id"])
-                pr = pr | {"draft": True}
         assert pr is not None
-        number = pr["number"]
-        existing = await records.pr_log(key, number)
-        if existing is not None:
-            log = records.merge_log(existing[1], log)
-        marker = render.log_comment(key, log)
-        if existing is None:
+        await _write_marker(key, pr["number"], log, request_review=True)
+    return records.pr_info(pr)
+
+
+async def _write_marker(
+    key: TagKey, number: int, log: AttemptLog, request_review: bool
+) -> None:
+    """Create or update the PR's marker comment, its entries merged by
+    attempt. With ``request_review``, a PR still without a marker also gets
+    its reviewer requested first. Caller holds the key lock."""
+    existing = await records.pr_log(key, number)
+    if existing is not None:
+        log = records.merge_log(existing[1], log)
+    marker = render.log_comment(key, log)
+    if existing is None:
+        if request_review:
             reviewer = os.environ.get("WFU_REVIEWER", github.owner())
             resp = await github.api(
                 "POST",
-                f"{path}/{number}/requested_reviewers",
+                f"/repos/{github.repo()}/pulls/{number}/requested_reviewers",
                 github.PULLS,
                 {"reviewers": [reviewer]},
             )
             if resp.status != 422:
                 resp.check()
-            (
-                await github.api(
-                    "POST",
-                    f"/repos/{github.repo()}/issues/{number}/comments",
-                    github.PULLS,
-                    {"body": marker},
-                )
-            ).check()
-        elif render.parse_log(key, marker) != existing[1]:
-            (
-                await github.api(
-                    "PATCH",
-                    f"/repos/{github.repo()}/issues/comments/{existing[0]}",
-                    github.PULLS,
-                    {"body": marker},
-                )
-            ).check()
-    return records.pr_info(pr)
+        (
+            await github.api(
+                "POST",
+                f"/repos/{github.repo()}/issues/{number}/comments",
+                github.PULLS,
+                {"body": marker},
+            )
+        ).check()
+    elif render.parse_log(key, marker) != existing[1]:
+        (
+            await github.api(
+                "PATCH",
+                f"/repos/{github.repo()}/issues/comments/{existing[0]}",
+                github.PULLS,
+                {"body": marker},
+            )
+        ).check()
 
 
 @activity.defn(name=api.CI_STATUS)
@@ -401,6 +405,11 @@ async def pr_state(key: TagKey) -> PrState:
     return PrState(records.pr_info(full), non_bot, full.get("mergeable"))
 
 
+RECORD_NOTICES = (CommentKind.CLAUDE_AUTH,)
+"""Notice kinds that go to the key's record comment when the key has no open
+PR. The others are about a PR and are dropped without one."""
+
+
 @activity.defn(name=api.COMMENT)
 async def comment(req: CommentRequest) -> None:
     pr = await records.latest_pr(req.key)
@@ -426,6 +435,8 @@ async def comment(req: CommentRequest) -> None:
                 {"body": body},
             )
         ).check()
+        return
+    if req.kind not in RECORD_NOTICES:
         return
     await records.put_record(
         req.key,

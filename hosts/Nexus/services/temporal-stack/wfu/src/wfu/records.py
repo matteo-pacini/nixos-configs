@@ -11,7 +11,7 @@ from typing import Any
 from temporalio.exceptions import ApplicationError
 
 from wfu import errors, github, render
-from wfu.models import AttemptLog, PrInfo, PrStatus, RecordComment, TagKey
+from wfu.models import AttemptLog, Phase, PrInfo, PrStatus, RecordComment, TagKey
 
 _key_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
@@ -155,13 +155,19 @@ async def put_record(
             await _write_refused(resp)
 
 
+ENDED = (Phase.DONE, Phase.GONE, Phase.REJECTED, Phase.HUMAN_TOOK_OVER)
+"""Phases in which a key is finished or in the owner's hands; the
+tracking-issue table leaves their records out."""
+
+
 async def render_tracking_issue() -> None:
-    """Rewrite the tracking issue body as the derived table, if it changed."""
+    """Rewrite the tracking issue body as the table derived from the records
+    not in an ENDED phase, if it changed."""
     await check_tracking_issue()
     records = [
         r
         for c in await bot_comments(tracking_issue(), github.ISSUES_READ)
-        if (r := render.parse_any_record(c["body"]))
+        if (r := render.parse_any_record(c["body"])) and r.phase not in ENDED
     ]
     body = render.tracking_table(records)
     path = f"/repos/{github.repo()}/issues/{tracking_issue()}"
