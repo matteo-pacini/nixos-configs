@@ -55,6 +55,13 @@ TRACKING_ISSUE_UNAVAILABLE = "TrackingIssueUnavailable"
 """Raised by write_record and render_tracking_issue when the tracking issue
 is closed, locked or deleted; the workflow parks with
 ``ParkReason.TRACKING_ISSUE_UNAVAILABLE``."""
+INVALID_REQUEST = "InvalidRequest"
+"""Details: ``SessionDetails``, the job's session total so far (earlier
+attempts' ``RelayHeartbeat.sessions_started``, not necessarily 0).
+claude_edit's request contradicts the contract or the repo (attempt out of
+range, missing job_id or base_sha, the key has no site at base_sha); raised
+non-retryable before this attempt starts a session. The workflow
+re-derives at PREPARE."""
 
 
 @dataclass(frozen=True)

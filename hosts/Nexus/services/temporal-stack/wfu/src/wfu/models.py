@@ -495,6 +495,9 @@ class WfuState:
     that is still ready is not the owner's ready flip. ``pending_notice`` is
     a park's or AUTH_PARKED(claude)'s comment that GitHub auth failure kept
     from being posted; the parked loop posts it once auth works.
+    ``pending_record`` is the park's record exactly as built when it parked,
+    kept until write_record succeeds; the parked loop retries that record
+    unchanged.
     ``gone_seen_on`` is the master SHA of the last scan the key was absent
     from (None once present again). ``fresh_base`` asks the next EDIT to start
     from ``base_sha`` rather than the remote bot head. ``lint_facts`` feed the
@@ -529,3 +532,4 @@ class WfuState:
     record_written: bool = False
     draft_pending: bool = False
     pending_notice: CommentRequest | None = None
+    pending_record: RecordComment | None = None
