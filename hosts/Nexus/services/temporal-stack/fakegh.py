@@ -36,6 +36,16 @@ TAGGED = f"""{{ pkgs, ... }}:
   bar = 1;
 }}
 """
+# Never met: master keeps a tag after the merge, or the scan that follows
+# it finds none and holds as SuspiciousScan.
+OTHER = ("other/repo", 2)
+OTHER_FILE = "overlays/b.nix"
+OTHER_TAGGED = f"""{{ pkgs, ... }}:
+{{
+  # {MARKER} closed: other/repo#2
+  baz = pkgs.baz;
+}}
+"""
 LOCK = (
     '{"nodes": {"root": {"inputs": {"nixpkgs": "nixpkgs_2", "nixpkgs-master": "nixpkgs-master"}},'
     ' "nixpkgs_2": {"locked": {"rev": "' + "1" * 40 + '"}},'
@@ -139,6 +149,7 @@ async def main() -> None:
             ).read_text(),
             "AGENTS.md": "# Agent Instructions\n",
             TAG_FILE: TAGGED,
+            OTHER_FILE: OTHER_TAGGED,
         },
         "chore(test): seed",
     )
@@ -150,6 +161,7 @@ async def main() -> None:
         "title": "Wait for upstream",
     }
     hub.issues[UPSTREAM] = {"number": 1, "state": "open", "pull_request": {}}
+    hub.issues[OTHER] = {"number": 2, "state": "open", "state_reason": None}
     hub.pulls[UPSTREAM] = {
         "number": 1,
         "state": "open",
@@ -232,6 +244,7 @@ async def main() -> None:
                     if p["state"] == "open"
                 },
                 "master_tag_file": remote.show("master", TAG_FILE),
+                "tracking_issue": hub.issues[(REPO, 590)],
             }
         )
 

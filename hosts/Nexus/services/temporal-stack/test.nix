@@ -185,6 +185,19 @@ pkgs.testers.runNixOSTest {
     {
       imports = [ (web 80) ];
       networking.firewall.allowedTCPPorts = [ 443 ];
+      networking.firewall.allowedUDPPorts = [ 53 ];
+      # Logs every datagram to port 53: whose DNS packets leave the agent.
+      systemd.services.udp53 = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -u ${pkgs.writeText "udp53.py" ''
+          import socket
+
+          s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+          s.bind(("0.0.0.0", 53))
+          while True:
+              print("udp53", repr(s.recv(512)))
+        ''}";
+      };
       systemd.services.fakegh = {
         wantedBy = [ "multi-user.target" ];
         path = [ pkgs.git ];
@@ -228,6 +241,13 @@ pkgs.testers.runNixOSTest {
       ];
       containers.agent.config = {
         networking.hosts."203.0.113.10" = upstreamHosts;
+        # Nothing answers DNS here, and without nscd's negative cache every
+        # lookup that goes past /etc/hosts (seen: github.com) waits out the
+        # resolver's timeout.
+        networking.resolvconf.extraOptions = [
+          "timeout:1"
+          "attempts:1"
+        ];
         security.pki.certificateFiles = [ "${pki}/ca.crt" ];
         # The App fakegh plays (tests/fakes/hub.py: APP, BOT).
         systemd.services.wfu-worker = {
@@ -535,6 +555,13 @@ pkgs.testers.runNixOSTest {
                 blocked(ac(f"cat {runner_cred}", user))
             for user in ("claude", "agent-worker", "nobody"):
                 blocked(ac(f"cat {worker_cred}", user))
+            assert host.succeed(ac(f"ls /run/credentials/{unit}")).split() == ["claude-oauth"]
+            assert host.succeed(ac("ls /run/credentials/wfu-worker.service")).split() == ["github-app-key"]
+            # The container's own copies, from nspawn's --load-credential.
+            for name in ("claude-oauth", "github-app-key"):
+                host.succeed(ac(f"test -s /run/credentials/@system/{name}"))
+                for user in ("claude", "wfu", "agent-worker"):
+                    blocked(ac(f"cat /run/credentials/@system/{name}", user))
             for user in ("claude", "wfu"):
                 uid = int(host.succeed(ac(f"id -u {user}")))
                 assert uid < 1000, (user, uid)
@@ -576,6 +603,28 @@ pkgs.testers.runNixOSTest {
             blocked(ac(CURL + f" -x {PROXY} http://evil.example/ | grep -x 200", "claude"))
             host.succeed(ac("systemctl restart nftables"))
             claude_egress(api=True, evil=False, direct=False)
+
+        with subtest("WaitForUpstream egress: no nscd, so uid claude's DNS packets are its own and dropped"):
+            host.succeed(ac("! test -e /run/nscd/socket && ! systemctl is-active nscd"))
+            # Dropped on output, so the send itself fails for claude.
+            host.execute(ac("echo claude-probe > /dev/udp/203.0.113.10/53", "claude"))
+            host.succeed(ac("echo wfu-probe > /dev/udp/203.0.113.10/53", "wfu"))
+            internet.wait_until_succeeds("journalctl -u udp53 -o cat | grep -qF \"udp53 b'wfu-probe\"", timeout=30)
+            internet.fail("journalctl -u udp53 -o cat | grep -q claude-probe")
+            # The real CLI, as the runner starts it: it reaches the proxy
+            # without a lookup of its own.
+            since = host.succeed(ac("date +%s")).strip()
+            out = host.execute(ac(
+                "cd $(mktemp -d) && env HOME=$PWD HTTPS_PROXY=" + PROXY
+                + " CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ENABLE_CLAUDEAI_MCP_SERVERS=false"
+                + " DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_OAUTH_TOKEN=dummy"
+                + " timeout 20 ${pkgs.claude-code}/bin/claude -p hi 2>&1",
+                "claude",
+            ))
+            host.log(f"claude -p (expected to fail, the fake is not Anthropic): {out}")
+            proxy_log = host.succeed(ac(f"journalctl -u tinyproxy -o cat --since @{since}"))
+            host.log(proxy_log)
+            assert "CONNECT api.anthropic.com:443" in proxy_log, proxy_log
 
         with subtest("restart container@temporal: schema reruns cleanly, workflows still run"):
             host.succeed("systemctl restart container@temporal.service")
@@ -651,6 +700,10 @@ pkgs.testers.runNixOSTest {
             assert st["branch_pushes"] == {pr["head"]["ref"]: 1}, st["branch_pushes"]
             assert "up/stream#1" not in st["master_tag_file"], st["master_tag_file"]
             assert [c for c in st["comments"] if c["issue"] == pr["number"]], st["comments"]
+            # Records are written for parked keys only; Reconcile rendered the
+            # table.
+            assert "<!-- wfu:table -->" in st["tracking_issue"]["body"], st["tracking_issue"]
+            assert not [c for c in st["comments"] if f"wfu:record {wid[4:]} " in c["body"]], st["comments"]
             sessions = host.succeed(ac("grep -c argv /var/lib/claude-runner/stub.log")).strip()
             assert sessions == "1", sessions
     except Exception:
