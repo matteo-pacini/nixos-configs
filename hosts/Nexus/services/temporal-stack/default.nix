@@ -48,12 +48,10 @@ let
   runnerSocket = "/run/claude-runner.sock";
   proxyPort = 8888;
   # The WaitForUpstream GitHub App (design §6.4): empty until it is created
-  # and installed. slug is the App's URL name; botUserId is the id field of
-  # `gh api '/users/<slug>[bot]'`.
+  # and installed. clientId is on the App's settings page, slug is its URL
+  # name, and botUserId is the id field of `gh api '/users/<slug>[bot]'`.
   githubApp = {
-    appId = "";
     clientId = "";
-    installationId = "";
     slug = "";
     botUserId = "";
   };
@@ -430,14 +428,12 @@ in
         environment = {
           TEMPORAL_ADDRESS = "${temporal.localAddress}:${toString frontendPort}";
           HOME = "/var/lib/wfu";
-          WFU_GITHUB_REPO = "matteo-pacini/nixos-configs";
+          WFU_REPO = "matteo-pacini/nixos-configs";
           WFU_TRACKING_ISSUE = "590";
-          WFU_GITHUB_APP_ID = githubApp.appId;
-          WFU_GITHUB_CLIENT_ID = githubApp.clientId;
-          WFU_GITHUB_INSTALLATION_ID = githubApp.installationId;
-          WFU_GITHUB_APP_KEY = "%d/github-app-key";
-          WFU_BOT_LOGIN = "${githubApp.slug}[bot]";
-          WFU_BOT_EMAIL = "${githubApp.botUserId}+${githubApp.slug}[bot]@users.noreply.github.com";
+          GITHUB_APP_CLIENT_ID = githubApp.clientId;
+          WFU_APP_SLUG = githubApp.slug;
+          WFU_BOT_USER_ID = githubApp.botUserId;
+          WFU_STATE_DIR = "/var/lib/wfu";
           WFU_RUNNER_SOCKET = runnerSocket;
         };
         serviceConfig = {
