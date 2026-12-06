@@ -172,25 +172,27 @@ let
       "0"
     ]
   ];
-  versionVectors = builtins.toJSON (
-    lib.concatMap (
-      p:
-      let
-        a = builtins.elemAt p 0;
-        b = builtins.elemAt p 1;
-      in
-      [
-        {
-          inherit a b;
-          cmp = builtins.compareVersions a b;
-        }
-        {
-          a = b;
-          b = a;
-          cmp = builtins.compareVersions b a;
-        }
-      ]
-    ) versionPairs
+  versionVectors = pkgs.writeText "wfu-version-vectors.json" (
+    builtins.toJSON (
+      lib.concatMap (
+        p:
+        let
+          a = builtins.elemAt p 0;
+          b = builtins.elemAt p 1;
+        in
+        [
+          {
+            inherit a b;
+            cmp = builtins.compareVersions a b;
+          }
+          {
+            a = b;
+            b = a;
+            cmp = builtins.compareVersions b a;
+          }
+        ]
+      ) versionPairs
+    )
   );
 
   testEnv = pkgs.python3.withPackages (_: [
@@ -220,7 +222,7 @@ let
         WFU_TEMPORAL_CLI = "${pkgs.temporal-cli}/bin/temporal";
         WFU_TEST_SERVER = "${testServer}/bin/temporal-test-server";
         WFU_CLAUDE_BIN = "${pkgs.claude-code}/bin/claude";
-        WFU_VERSION_VECTORS = versionVectors;
+        WFU_VERSION_VECTORS = "${versionVectors}";
         # The real files the parity rows (S05, P14) compare against. Single
         # store paths, so the rest of the repo does not rebuild this check.
         WFU_WAIT_FOR_SH = "${../../../../../tests/repo/wait-for.sh}";
