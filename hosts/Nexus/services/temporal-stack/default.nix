@@ -495,7 +495,6 @@ in
         # outranks the OAuth token.
         environment = {
           HOME = "/var/lib/claude-runner";
-          CLAUDE_CONFIG_DIR = "/var/lib/claude-runner/.claude";
           WFU_CLAUDE_BIN = "${pkgs.claude-code}/bin/claude";
           HTTPS_PROXY = "http://127.0.0.1:${toString proxyPort}";
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
