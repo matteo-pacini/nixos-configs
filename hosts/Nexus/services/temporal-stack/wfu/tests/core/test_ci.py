@@ -207,3 +207,17 @@ async def test_S01_run_of_another_branch_gives_no_facts(world):
     world.hub.runs[0]["head_branch"] = "master"
     facts = await cifacts.fetch_facts(KEY, run, 1)
     assert facts.degraded and not facts.failures
+
+
+async def test_X08_bot_attic_token_step_failure_is_infra(world):
+    head = await _pr(world)
+    world.hub.runs = [_run(world, 43, "failure", head=head)]
+    world.hub.jobs[43] = [
+        {
+            "id": 7,
+            "name": "pr-build (Nexus, x86_64-linux)",
+            "conclusion": "failure",
+            "steps": [{"name": "Select Attic token", "conclusion": "failure"}],
+        }
+    ]
+    assert (await status(world, head)).state == CiState.INFRA

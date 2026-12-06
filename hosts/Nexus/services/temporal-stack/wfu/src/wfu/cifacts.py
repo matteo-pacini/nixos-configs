@@ -40,6 +40,8 @@ INFRA_STEPS = (
     "Route attic cache over the tailnet",
     "Configure Attic cache",
     "Fetch Aurora's prebuilt outputs",
+    "Select Attic token",
+    "Assert a bot run pushed nothing",
 )
 """pr-build.yml step names whose failure is infrastructure, not the patch."""
 INFRA_ACTIONS = ("wimpysworld/nothing-but-nix",)
