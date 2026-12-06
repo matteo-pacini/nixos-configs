@@ -106,12 +106,18 @@ class Run:
     so the next test's World never sees it."""
 
     def __init__(
-        self, env: WorkflowEnvironment, world: World, *, max_cached: int | None = None
+        self,
+        env: WorkflowEnvironment,
+        world: World,
+        *,
+        max_cached: int | None = None,
+        workflows: list[type] | None = None,
     ) -> None:
         self.env = env
         self.world = world
         self.client: Client = env.client
         self.max_cached = max_cached
+        self.workflows = workflows or [WaitForUpstream]
         self.first_run: str | None = None
         self.extra_ids: list[str] = []
         """Other workflows the test started, terminated with this one."""
@@ -147,7 +153,7 @@ class Run:
             Worker(
                 self.client,
                 task_queue=api.TASK_QUEUE,
-                workflows=[WaitForUpstream, Reconcile],
+                workflows=[*self.workflows, Reconcile],
                 activities=rest,
                 workflow_runner=workflow_runner(),
                 **extra,
@@ -351,11 +357,9 @@ class Run:
                     facts.continued += 1
         return facts
 
-    async def replay(self) -> None:
+    async def replay(self, workflow: type = WaitForUpstream) -> None:
         """(d): every run replays without nondeterminism."""
-        replayer = Replayer(
-            workflows=[WaitForUpstream, Reconcile], workflow_runner=workflow_runner()
-        )
+        replayer = Replayer(workflows=[workflow], workflow_runner=workflow_runner())
         histories = await self.histories()
         for history in histories:
             await replayer.replay_workflow(history)
@@ -366,19 +370,21 @@ class Run:
                 with open(os.path.join(export, f"{test}-run{i}.json"), "w") as f:
                     f.write(history.to_json())
 
-    async def check(self, phase: Phase, *, done: bool = False) -> WfuState:
+    async def check(
+        self, phase: Phase, *, done: bool = False, replay_with: type = WaitForUpstream
+    ) -> WfuState:
         """(a) + (d): the state, search attribute and (when ``done``) result
         are ``phase``; the histories replay."""
         if done:
             assert await self.result() == phase
             desc = await self.handle().describe()
             assert desc.typed_search_attributes.get(api.SA_STATE) == phase.value
-            await self.replay()
+            await self.replay(replay_with)
             return WfuState(self.key, phase=phase)
         state = await self.state()
         assert state.phase == phase, state
         assert await self.sa_state() == phase.value
-        await self.replay()
+        await self.replay(replay_with)
         return state
 
 
