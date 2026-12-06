@@ -23,7 +23,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from temporalio.api.enums.v1 import EventType, PendingActivityState
+from temporalio.api.enums.v1 import EventType, IndexedValueType, PendingActivityState
+from temporalio.api.operatorservice.v1 import AddSearchAttributesRequest
 from temporalio.client import (
     Client,
     WorkflowExecutionStatus,
@@ -77,6 +78,15 @@ async def ts1() -> AsyncIterator[WorkflowEnvironment]:
         test_server_existing_path=_binary("WFU_TEST_SERVER")
     )
     async with env:
+        await env.client.operator_service.add_search_attributes(
+            AddSearchAttributesRequest(
+                namespace=env.client.namespace,
+                search_attributes={
+                    key.name: IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD
+                    for key in (api.SA_STATE, api.SA_KEY)
+                },
+            )
+        )
         yield env
 
 
@@ -264,6 +274,10 @@ class Run:
             except RPCError as err:
                 if "already completed" not in str(err):
                     raise
+        elif self.env.supports_time_skipping_v1:
+            # A handle from get_workflow_handle does not unlock V1's clock
+            # while awaiting the result; move the clock explicitly.
+            await self.env.sleep(timedelta(days=1))
         return await asyncio.wait_for(self.handle().result(), 120)
 
     async def sa_state(self) -> str | None:
