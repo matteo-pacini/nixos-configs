@@ -32,7 +32,11 @@ async def heartbeating(aw: Awaitable[T]) -> T:
 
 
 def _path(key: TagKey) -> Path:
-    return Path(os.environ.get("WFU_STATE_DIR", "/var/lib/wfu")) / "evidence" / f"{key.h16}.json"
+    return (
+        Path(os.environ.get("WFU_STATE_DIR", "/var/lib/wfu"))
+        / "evidence"
+        / f"{key.h16}.json"
+    )
 
 
 def cached(key: TagKey, lock: LockRevs, max_age: timedelta) -> ConditionResult | None:
@@ -42,7 +46,10 @@ def cached(key: TagKey, lock: LockRevs, max_age: timedelta) -> ConditionResult |
         data = json.loads(_path(key).read_text())
     except (OSError, ValueError):
         return None
-    if data.get("key") != key.key or data.get("lock") != [lock.nixpkgs, lock.nixpkgs_master]:
+    if data.get("key") != key.key or data.get("lock") != [
+        lock.nixpkgs,
+        lock.nixpkgs_master,
+    ]:
         return None
     result = value_to_type(ConditionResult, data["result"])
     if datetime.now(UTC) - result.evidence.checked_at >= max_age:
@@ -61,7 +68,11 @@ async def get(key: TagKey, lock: LockRevs, max_age: timedelta) -> ConditionResul
     tmp = path.with_suffix(".tmp")
     tmp.write_text(
         json.dumps(
-            {"key": key.key, "lock": [lock.nixpkgs, lock.nixpkgs_master], "result": result},
+            {
+                "key": key.key,
+                "lock": [lock.nixpkgs, lock.nixpkgs_master],
+                "result": result,
+            },
             cls=AdvancedJSONEncoder,
         )
     )

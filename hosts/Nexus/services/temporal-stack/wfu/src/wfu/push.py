@@ -11,7 +11,15 @@ from temporalio.exceptions import ApplicationError
 
 from wfu import errors, evidence, gate, github, records, render, repo, tags, timing
 from wfu.errors import LintDetails, PolicyDetails, PrClosedDetails
-from wfu.models import CiFacts, LintFact, PrStatus, PushRequest, PushResult, TagKey, Verdict
+from wfu.models import (
+    CiFacts,
+    LintFact,
+    PrStatus,
+    PushRequest,
+    PushResult,
+    TagKey,
+    Verdict,
+)
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 MAX_MESSAGE = 8000
@@ -25,7 +33,9 @@ def _beat() -> None:
 
 
 def _policy(rule: str, msg: str) -> ApplicationError:
-    return ApplicationError(msg, PolicyDetails([rule], []), type=errors.POLICY_VIOLATION, non_retryable=True)
+    return ApplicationError(
+        msg, PolicyDetails([rule], []), type=errors.POLICY_VIOLATION, non_retryable=True
+    )
 
 
 def _validate(req: PushRequest) -> None:
@@ -52,15 +62,41 @@ async def build_commit(req: PushRequest) -> str:
         await repo.git("read-tree", req.start_sha, env=env)
         if req.diff.strip():
             try:
-                await repo.git("apply", "--cached", "--whitespace=nowarn", "-", input=req.diff.encode(), env=env)
+                await repo.git(
+                    "apply",
+                    "--cached",
+                    "--whitespace=nowarn",
+                    "-",
+                    input=req.diff.encode(),
+                    env=env,
+                )
             except repo.GitError:
-                raise repo.patch_error("the patch does not apply to start_sha") from None
+                raise repo.patch_error(
+                    "the patch does not apply to start_sha"
+                ) from None
         tree = (await repo.git("write-tree", env=env)).decode().strip()
     ts = f"@{int(req.commit_ts.timestamp())} +0000"
     who = {"NAME": github.bot_login(), "EMAIL": github.bot_email(), "DATE": ts}
-    env = {f"GIT_{role}_{k}": v for role in ("AUTHOR", "COMMITTER") for k, v in who.items()}
+    env = {
+        f"GIT_{role}_{k}": v for role in ("AUTHOR", "COMMITTER") for k, v in who.items()
+    }
     message = req.message.rstrip("\n") + "\n"
-    return (await repo.git("commit-tree", tree, "-p", req.start_sha, "-F", "-", input=message.encode(), env=env)).decode().strip()
+    return (
+        (
+            await repo.git(
+                "commit-tree",
+                tree,
+                "-p",
+                req.start_sha,
+                "-F",
+                "-",
+                input=message.encode(),
+                env=env,
+            )
+        )
+        .decode()
+        .strip()
+    )
 
 
 async def _compare(req: PushRequest, c: str, remote: str | None) -> object:
@@ -80,7 +116,9 @@ async def _compare(req: PushRequest, c: str, remote: str | None) -> object:
         return remote
     if req.start_sha == req.base_sha and req.expected_remote == remote:
         return remote
-    raise repo.patch_error("start_sha matches neither the remote head nor a regeneration")
+    raise repo.patch_error(
+        "start_sha matches neither the remote head nor a regeneration"
+    )
 
 
 async def _commits_sh(master: str, base: str, c: str, body: str) -> list[LintFact]:
@@ -90,7 +128,15 @@ async def _commits_sh(master: str, base: str, c: str, body: str) -> list[LintFac
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "commits.sh"
         path.write_bytes(script)
-        code, out = await repo.run("bash", str(path), base, c, github.repo(), cwd=repo.path(), env={"PR_BODY": body})
+        code, out = await repo.run(
+            "bash",
+            str(path),
+            base,
+            c,
+            github.repo(),
+            cwd=repo.path(),
+            env={"PR_BODY": body},
+        )
     if code == 0:
         return []
     facts = []
@@ -99,13 +145,17 @@ async def _commits_sh(master: str, base: str, c: str, body: str) -> list[LintFac
             facts.append(LintFact("commits.sh", "subject is not type(scope): summary"))
         elif "closing keyword" in line:
             where = "PR body" if line.startswith("PR body") else None
-            facts.append(LintFact("commits.sh", "closing keyword before a foreign ref", where))
+            facts.append(
+                LintFact("commits.sh", "closing keyword before a foreign ref", where)
+            )
     return facts or [LintFact("commits.sh", "failed")]
 
 
 async def _nixfmt(c: str, path: str) -> LintFact | None:
     blob = await repo.git("cat-file", "blob", f"{c}:{path}")
-    code, out = await repo.run("nixfmt", "--check", "-", cwd=repo.path(), env={}, input=blob)
+    code, out = await repo.run(
+        "nixfmt", "--check", "-", cwd=repo.path(), env={}, input=blob
+    )
     if code == 0:
         return None
     if m := re.search(r"<stdin>:(\d+):(\d+):", out.decode(errors="replace")):
@@ -113,7 +163,9 @@ async def _nixfmt(c: str, path: str) -> LintFact | None:
     return LintFact("nixfmt", "not formatted", path)
 
 
-async def lints(master: str, base: str, c: str, body: str, changes: list[gate.FileChange]) -> list[LintFact]:
+async def lints(
+    master: str, base: str, c: str, body: str, changes: list[gate.FileChange]
+) -> list[LintFact]:
     """Step 7: master's commits.sh with the repo and ``PR_BODY``,
     ``nixfmt --check`` and the tag grammar on every changed blob."""
     facts = await _commits_sh(master, base, c, body)
@@ -129,7 +181,12 @@ async def lints(master: str, base: str, c: str, body: str, changes: list[gate.Fi
 
 
 async def _first_parent_of_master(base: str, master: str) -> bool:
-    chain = await repo.git("rev-list", "--first-parent", f"--max-count={timing.BASE_MAX_BEHIND + 1}", master)
+    chain = await repo.git(
+        "rev-list",
+        "--first-parent",
+        f"--max-count={timing.BASE_MAX_BEHIND + 1}",
+        master,
+    )
     return base in chain.decode().split()
 
 
@@ -153,7 +210,9 @@ async def push(req: PushRequest) -> PushResult:
                     non_retryable=True,
                 )
         if not await repo.sites(key, master):
-            raise ApplicationError("the key is gone from master", type=errors.KEY_GONE, non_retryable=True)
+            raise ApplicationError(
+                "the key is gone from master", type=errors.KEY_GONE, non_retryable=True
+            )
         for sha in (req.base_sha, req.start_sha):
             if not await repo.exists(sha):
                 raise repo.patch_error("unknown base or start SHA")
@@ -170,17 +229,26 @@ async def push(req: PushRequest) -> PushResult:
         lock = await repo.lock_revs(master)
         result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
         if result.verdict != Verdict.MET:
-            raise ApplicationError("condition no longer met", type=errors.CONDITION_NOT_MET, non_retryable=True)
+            raise ApplicationError(
+                "condition no longer met",
+                type=errors.CONDITION_NOT_MET,
+                non_retryable=True,
+            )
         _beat()
 
         changes = await gate.check(key, req.base_sha, c)
-        body = render.pr_body(key, await repo.sites(key, req.base_sha), result, req.message)
+        body = render.pr_body(
+            key, await repo.sites(key, req.base_sha), result, req.message
+        )
         facts = await lints(master, req.base_sha, c, body, changes)
         _beat()
 
         if gate.tripwire(req.message) or gate.tripwire(body):
             raise ApplicationError(
-                "tripwire", PolicyDetails(["tripwire"], []), type=errors.POLICY_VIOLATION, non_retryable=True
+                "tripwire",
+                PolicyDetails(["tripwire"], []),
+                type=errors.POLICY_VIOLATION,
+                non_retryable=True,
             )
         if facts and not req.final:
             raise ApplicationError(
@@ -205,7 +273,9 @@ async def push(req: PushRequest) -> PushResult:
             await repo.fetch(github.PUSH)
             now = await repo.remote_head(key)
             if now == remote:
-                raise ApplicationError("git push failed", type=errors.GITHUB_TRANSIENT) from None
+                raise ApplicationError(
+                    "git push failed", type=errors.GITHUB_TRANSIENT
+                ) from None
             if await _compare(req, c, now) is _DONE:
                 return PushResult(c)
             raise repo.lease_error("the remote moved during the push") from None

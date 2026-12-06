@@ -29,7 +29,9 @@ from wfu.models import (
 
 DEPLOY_NOTE = "Merging deploys to hosts via the deploy branch."
 MAX_QUOTED = 4000
-_CONTROL = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]")
+_CONTROL = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]"
+)
 _BIDI = re.compile("[؜‎‏‪-‮⁦-⁩]")
 
 
@@ -44,7 +46,9 @@ def neutralise(text: str) -> str:
 
 def quote(text: str) -> str:
     """``neutralise``d text as a Markdown quote, each line a code span."""
-    return "\n".join(f"> `{line}`" if line.strip() else ">" for line in neutralise(text).splitlines())
+    return "\n".join(
+        f"> `{line}`" if line.strip() else ">" for line in neutralise(text).splitlines()
+    )
 
 
 def _code(s: str | None) -> str:
@@ -60,7 +64,9 @@ def evidence_sentence(key: TagKey, result: ConditionResult) -> str:
         return f"The {key.condition} condition on {ref} is {result.verdict} ({_code(result.reason)})."
     match key.condition:
         case "merged":
-            return f"Upstream {ref} is merged" + (f" as {_code(e.merge_sha)}." if e.merge_sha else ".")
+            return f"Upstream {ref} is merged" + (
+                f" as {_code(e.merge_sha)}." if e.merge_sha else "."
+            )
         case "closed":
             reason = f" ({_code(e.state_reason)})" if e.state_reason else ""
             return f"Upstream {ref} is closed{reason}."
@@ -83,21 +89,30 @@ def pr_marker(key: TagKey) -> str:
     return f"<!-- wfu:pr {key.h16} -->"
 
 
-def pr_body(key: TagKey, sites: list[TagSite], result: ConditionResult, message: str) -> str:
+def pr_body(
+    key: TagKey, sites: list[TagSite], result: ConditionResult, message: str
+) -> str:
     """The PR description. ``message`` is the head commit's message; its
     body (after the subject) is quoted as Claude's account."""
     lines = [evidence_sentence(key, result), "", "Tag sites removed:"]
     lines += [f"- {_code(f'{s.path}:{s.line}')}" for s in sites]
     detail = message.split("\n", 1)[1].strip() if "\n" in message else ""
     if detail:
-        lines += ["", "The edit, as described by its author (Claude):", "", quote(detail)]
+        lines += [
+            "",
+            "The edit, as described by its author (Claude):",
+            "",
+            quote(detail),
+        ]
     lines += ["", DEPLOY_NOTE, "", pr_marker(key)]
     return "\n".join(lines) + "\n"
 
 
 def _payload(obj: Any) -> str:
     # > keeps "-->" out of the HTML comment.
-    return json.dumps(obj, cls=AdvancedJSONEncoder, sort_keys=True).replace(">", "\\u003e")
+    return json.dumps(obj, cls=AdvancedJSONEncoder, sort_keys=True).replace(
+        ">", "\\u003e"
+    )
 
 
 def _find(tag: str, h16: str, body: str) -> Any:
@@ -112,7 +127,11 @@ def log_comment(key: TagKey, log: AttemptLog) -> str:
     ]
     if log.park_reason:
         lines.append(f"Parked for a human: {_code(log.park_reason)}.")
-    lines += [f"- attempt {e.attempt}: {_code(e.result)}" + (f" at {_code(e.head_sha[:12])}" if e.head_sha else "") for e in log.entries]
+    lines += [
+        f"- attempt {e.attempt}: {_code(e.result)}"
+        + (f" at {_code(e.head_sha[:12])}" if e.head_sha else "")
+        for e in log.entries
+    ]
     lines += ["", f"<!-- wfu:log {key.h16} {_payload(log)} -->"]
     return "\n".join(lines) + "\n"
 
@@ -130,7 +149,9 @@ def record_marker(key: TagKey) -> str:
     return f"<!-- wfu:record {key.h16} "
 
 
-def record_comment(key: TagKey, record: RecordComment | None, notices: list[dict[str, Any]]) -> str:
+def record_comment(
+    key: TagKey, record: RecordComment | None, notices: list[dict[str, Any]]
+) -> str:
     """The key's record comment on the tracking issue: the record and the
     notices addressed to it (``{"id", "kind", "park_reason"}``)."""
     lines = [f"Record for {_code(key.key)}"]
@@ -141,18 +162,27 @@ def record_comment(key: TagKey, record: RecordComment | None, notices: list[dict
             + (f", note: {_code(record.note)}" if record.note else "")
         )
     lines[0] += "."
-    lines += [f"- {notice_text(CommentKind(n['kind']), n.get('park_reason'))}" for n in notices]
+    lines += [
+        f"- {notice_text(CommentKind(n['kind']), n.get('park_reason'))}"
+        for n in notices
+    ]
     lines += ["", "Delete this comment to make the bot retry the key.", ""]
-    lines.append(f"<!-- wfu:record {key.h16} {_payload({'record': record, 'notices': notices})} -->")
+    lines.append(
+        f"<!-- wfu:record {key.h16} {_payload({'record': record, 'notices': notices})} -->"
+    )
     return "\n".join(lines) + "\n"
 
 
-def parse_record(key: TagKey, body: str) -> tuple[RecordComment | None, list[dict[str, Any]]] | None:
+def parse_record(
+    key: TagKey, body: str
+) -> tuple[RecordComment | None, list[dict[str, Any]]] | None:
     """None when ``body`` is not the key's record comment."""
     data = _find("record", key.h16, body)
     if data is None:
         return None
-    record = value_to_type(RecordComment, data["record"]) if data.get("record") else None
+    record = (
+        value_to_type(RecordComment, data["record"]) if data.get("record") else None
+    )
     return record, data.get("notices", [])
 
 
@@ -181,14 +211,25 @@ def notice_marker(key: TagKey, notice_id: str) -> str:
     return f"<!-- wfu:notice {key.h16} {re.sub(r'[^A-Za-z0-9_.:-]', '', notice_id)} -->"
 
 
-def notice_comment(key: TagKey, kind: CommentKind, notice_id: str, park_reason: ParkReason | None, facts: CiFacts | None) -> str:
+def notice_comment(
+    key: TagKey,
+    kind: CommentKind,
+    notice_id: str,
+    park_reason: ParkReason | None,
+    facts: CiFacts | None,
+) -> str:
     lines = [notice_text(kind, park_reason)]
     if facts:
         lines += [
-            f"- {_code(f.job)} / {_code(f.step)}: {_code(f.error_class)}" + (f" at {_code(f.location)}" if f.location else "")
+            f"- {_code(f.job)} / {_code(f.step)}: {_code(f.error_class)}"
+            + (f" at {_code(f.location)}" if f.location else "")
             for f in facts.failures
         ]
-        lines += [f"- {_code(f.tool)}: {_code(f.message)}" + (f" at {_code(f.location)}" if f.location else "") for f in facts.lint]
+        lines += [
+            f"- {_code(f.tool)}: {_code(f.message)}"
+            + (f" at {_code(f.location)}" if f.location else "")
+            for f in facts.lint
+        ]
     lines += ["", notice_marker(key, notice_id)]
     return "\n".join(lines) + "\n"
 
@@ -206,7 +247,7 @@ def tracking_table(records: list[RecordComment]) -> str:
     ]
     for r in sorted(records, key=lambda r: r.key.key):
         lines.append(
-            f"| {_code(r.key.key)} | {_code(r.phase)} | {r.attempts_counted} | {r.sessions_used} | "
+            f"| {_code(r.key.key).replace('|', '\\|')} | {_code(r.phase)} | {r.attempts_counted} | {r.sessions_used} | "
             f"{_code(r.park_reason) if r.park_reason else ''} |"
         )
     lines += ["", TABLE_MARKER]

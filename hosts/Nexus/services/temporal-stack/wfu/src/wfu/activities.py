@@ -17,7 +17,19 @@ from temporalio.common import (
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
-from wfu import api, cifacts, errors, evidence, github, push, records, render, repo, tags, timing
+from wfu import (
+    api,
+    cifacts,
+    errors,
+    evidence,
+    github,
+    push,
+    records,
+    render,
+    repo,
+    tags,
+    timing,
+)
 from wfu.errors import PrClosedDetails
 from wfu.models import (
     AttemptLog,
@@ -61,7 +73,8 @@ def _accept_scan(sha: str, keys: list[str]) -> None:
             if not suspect or suspect["keys"] != keys:
                 _write(path, state | {"suspect": {"sha": sha, "keys": keys}})
             raise ApplicationError(
-                f"suspicious scan: {len(keys)} keys, {len(gone)} gone", type=errors.SUSPICIOUS_SCAN
+                f"suspicious scan: {len(keys)} keys, {len(gone)} gone",
+                type=errors.SUSPICIOUS_SCAN,
             )
     _write(path, {"accepted": {"sha": sha, "keys": keys}})
 
@@ -112,12 +125,17 @@ async def ensure_wait_workflows(keys: list[TagKey]) -> int:
                 id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
                 id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
                 search_attributes=TypedSearchAttributes(
-                    [SearchAttributePair(api.SA_KEY, key.key), SearchAttributePair(api.SA_STATE, Phase.WAITING.value)]
+                    [
+                        SearchAttributePair(api.SA_KEY, key.key),
+                        SearchAttributePair(api.SA_STATE, Phase.WAITING.value),
+                    ]
                 ),
             )
             started += 1
         except Exception:
-            activity.logger.exception("starting the workflow of %s failed", key.workflow_id)
+            activity.logger.exception(
+                "starting the workflow of %s failed", key.workflow_id
+            )
     return started
 
 
@@ -172,7 +190,9 @@ async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo
         master = await repo.fetch(github.PULLS)
         branch = await repo.branch_info(key)
         if branch is None:
-            if (pr := await records.latest_pr(key)) and records.pr_info(pr).status != PrStatus.OPEN:
+            if (pr := await records.latest_pr(key)) and records.pr_info(
+                pr
+            ).status != PrStatus.OPEN:
                 raise _pr_closed(records.pr_info(pr))
             raise repo.patch_error("the key has no branch")
         if not branch.bot_only:
@@ -182,7 +202,9 @@ async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo
         message = (await repo.git("log", "-1", "--format=%B", branch.head_sha)).decode()
     result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
     if result.verdict != Verdict.MET:
-        raise ApplicationError("condition no longer met", type=errors.CONDITION_NOT_MET, non_retryable=True)
+        raise ApplicationError(
+            "condition no longer met", type=errors.CONDITION_NOT_MET, non_retryable=True
+        )
     body = render.pr_body(key, sites, result, message)
     path = f"/repos/{github.repo()}/pulls"
     async with records.key_lock(key):
@@ -194,7 +216,13 @@ async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo
                 "POST",
                 path,
                 github.PULLS,
-                {"title": render.pr_title(key), "head": key.branch, "base": "master", "body": body, "draft": draft},
+                {
+                    "title": render.pr_title(key),
+                    "head": key.branch,
+                    "base": "master",
+                    "body": body,
+                    "draft": draft,
+                },
             )
             if resp.status == 422:
                 pr = await records.latest_pr(key)
@@ -204,7 +232,11 @@ async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo
                 pr = resp.check().json()
         else:
             if pr.get("body") != body:
-                (await github.api("PATCH", f"{path}/{pr['number']}", github.PULLS, {"body": body})).check()
+                (
+                    await github.api(
+                        "PATCH", f"{path}/{pr['number']}", github.PULLS, {"body": body}
+                    )
+                ).check()
             if draft and not pr.get("draft"):
                 await _draft(pr["node_id"])
                 pr = pr | {"draft": True}
@@ -214,12 +246,31 @@ async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo
         existing = await records.pr_log(key, number)
         if existing is None:
             reviewer = os.environ.get("WFU_REVIEWER", github.owner())
-            resp = await github.api("POST", f"{path}/{number}/requested_reviewers", github.PULLS, {"reviewers": [reviewer]})
+            resp = await github.api(
+                "POST",
+                f"{path}/{number}/requested_reviewers",
+                github.PULLS,
+                {"reviewers": [reviewer]},
+            )
             if resp.status != 422:
                 resp.check()
-            (await github.api("POST", f"/repos/{github.repo()}/issues/{number}/comments", github.PULLS, {"body": marker})).check()
+            (
+                await github.api(
+                    "POST",
+                    f"/repos/{github.repo()}/issues/{number}/comments",
+                    github.PULLS,
+                    {"body": marker},
+                )
+            ).check()
         elif render.parse_log(key, marker) != existing[1]:
-            (await github.api("PATCH", f"/repos/{github.repo()}/issues/comments/{existing[0]}", github.PULLS, {"body": marker})).check()
+            (
+                await github.api(
+                    "PATCH",
+                    f"/repos/{github.repo()}/issues/comments/{existing[0]}",
+                    github.PULLS,
+                    {"body": marker},
+                )
+            ).check()
     return records.pr_info(pr)
 
 
@@ -228,39 +279,78 @@ async def ci_status(key: TagKey, head: str) -> CiStatus:
     pr = await records.latest_pr(key, github.CI)
     if pr is None or pr["state"] != "open" or pr["head"]["sha"] != head:
         return CiStatus(CiState.PENDING)
-    full = (await github.api("GET", f"/repos/{github.repo()}/pulls/{pr['number']}", github.CI)).check().json()
+    full = (
+        (
+            await github.api(
+                "GET", f"/repos/{github.repo()}/pulls/{pr['number']}", github.CI
+            )
+        )
+        .check()
+        .json()
+    )
     mergeable = full.get("mergeable")
     async with repo.LOCK:
         master = await repo.fetch()
         branch = await repo.branch_info(key)
         behind = await repo.count(branch.base_sha, master) if branch else None
     runs = (
-        await github.api(
-            "GET",
-            f"/repos/{github.repo()}/actions/workflows/pr-build.yml/runs?head_sha={head}&event=pull_request&per_page=100",
-            github.CI,
+        (
+            await github.api(
+                "GET",
+                f"/repos/{github.repo()}/actions/workflows/pr-build.yml/runs?head_sha={head}&event=pull_request&per_page=100",
+                github.CI,
+            )
         )
-    ).check().json()["workflow_runs"]
-    runs = [r for r in runs if r.get("path") == cifacts.PR_BUILD and r.get("head_sha") == head]
+        .check()
+        .json()["workflow_runs"]
+    )
+    runs = [
+        r
+        for r in runs
+        if r.get("path") == cifacts.PR_BUILD and r.get("head_sha") == head
+    ]
     if not runs:
-        return CiStatus(CiState.CONFLICT if mergeable is False else CiState.NO_RUN, mergeable=mergeable, behind_by=behind)
+        return CiStatus(
+            CiState.CONFLICT if mergeable is False else CiState.NO_RUN,
+            mergeable=mergeable,
+            behind_by=behind,
+        )
     run = max(runs, key=lambda r: r["run_number"])
 
     def status(state: CiState) -> CiStatus:
-        return CiStatus(state, run["id"], run.get("run_attempt"), run.get("conclusion"), mergeable, behind)
+        return CiStatus(
+            state,
+            run["id"],
+            run.get("run_attempt"),
+            run.get("conclusion"),
+            mergeable,
+            behind,
+        )
 
     if run.get("status") != "completed":
         return status(CiState.PENDING)
     conclusion = run.get("conclusion")
     if conclusion in ("success", "failure"):
         jobs = (
-            await github.api("GET", f"/repos/{github.repo()}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100", github.CI)
-        ).check().json()["jobs"]
+            (
+                await github.api(
+                    "GET",
+                    f"/repos/{github.repo()}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100",
+                    github.CI,
+                )
+            )
+            .check()
+            .json()["jobs"]
+        )
         if conclusion == "success":
             ok = all(j.get("conclusion") in ("success", "skipped") for j in jobs)
             return status(CiState.GREEN if ok else CiState.ABNORMAL)
         failed = [j for j in jobs if j.get("conclusion") in cifacts.FAILED]
-        return status(CiState.INFRA if failed and all(map(cifacts.is_infra_job, failed)) else CiState.RED)
+        return status(
+            CiState.INFRA
+            if failed and all(map(cifacts.is_infra_job, failed))
+            else CiState.RED
+        )
     if conclusion == "timed_out":
         return status(CiState.RED)
     if conclusion == "cancelled":
@@ -274,11 +364,19 @@ async def pr_state(key: TagKey) -> PrState:
     if pr is None:
         return PrState(None)
     n = pr["number"]
-    full = (await github.api("GET", f"/repos/{github.repo()}/pulls/{n}", github.PULLS)).check().json()
-    commits = await github.paginate(f"/repos/{github.repo()}/pulls/{n}/commits", github.PULLS)
+    full = (
+        (await github.api("GET", f"/repos/{github.repo()}/pulls/{n}", github.PULLS))
+        .check()
+        .json()
+    )
+    commits = await github.paginate(
+        f"/repos/{github.repo()}/pulls/{n}/commits", github.PULLS
+    )
     email = github.bot_email()
     non_bot = any(
-        c["commit"]["author"]["email"] != email or c["commit"]["committer"]["email"] != email for c in commits
+        c["commit"]["author"]["email"] != email
+        or c["commit"]["committer"]["email"] != email
+        for c in commits
     )
     return PrState(records.pr_info(full), non_bot, full.get("mergeable"))
 
@@ -288,13 +386,30 @@ async def comment(req: CommentRequest) -> None:
     pr = await records.latest_pr(req.key)
     if pr and pr["state"] == "open":
         marker = render.notice_marker(req.key, req.notice_id)
-        if any(marker in c["body"] for c in await records.bot_comments(pr["number"], github.PULLS)):
+        if any(
+            marker in c["body"]
+            for c in await records.bot_comments(pr["number"], github.PULLS)
+        ):
             return
-        body = render.notice_comment(req.key, req.kind, req.notice_id, req.park_reason, req.facts)
-        (await github.api("POST", f"/repos/{github.repo()}/issues/{pr['number']}/comments", github.PULLS, {"body": body})).check()
+        body = render.notice_comment(
+            req.key, req.kind, req.notice_id, req.park_reason, req.facts
+        )
+        (
+            await github.api(
+                "POST",
+                f"/repos/{github.repo()}/issues/{pr['number']}/comments",
+                github.PULLS,
+                {"body": body},
+            )
+        ).check()
         return
     await records.put_record(
-        req.key, notice={"id": req.notice_id, "kind": req.kind.value, "park_reason": req.park_reason}
+        req.key,
+        notice={
+            "id": req.notice_id,
+            "kind": req.kind.value,
+            "park_reason": req.park_reason,
+        },
     )
 
 

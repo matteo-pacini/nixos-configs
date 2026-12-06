@@ -31,7 +31,13 @@ class Remote:
         self.git("config", "core.logAllRefUpdates", "always", cwd=self.bare)
         self.git("clone", "-q", str(self.bare), str(self.work), cwd=root)
 
-    def git(self, *args: str, cwd: Path | None = None, who: tuple[str, str] = OWNER, input: str | None = None) -> str:
+    def git(
+        self,
+        *args: str,
+        cwd: Path | None = None,
+        who: tuple[str, str] = OWNER,
+        input: str | None = None,
+    ) -> str:
         self.ts += 60
         return subprocess.run(
             ["git", *args],
@@ -43,7 +49,15 @@ class Remote:
             input=input,
         ).stdout.strip()
 
-    def commit(self, branch: str, files: dict[str, str | None], message: str = "chore(test): change", who: tuple[str, str] = OWNER, base: str | None = None, mode: str | None = None) -> str:
+    def commit(
+        self,
+        branch: str,
+        files: dict[str, str | None],
+        message: str = "chore(test): change",
+        who: tuple[str, str] = OWNER,
+        base: str | None = None,
+        mode: str | None = None,
+    ) -> str:
         """Commit ``files`` (None deletes) on ``branch`` (created at ``base``
         or master) and push it; the new SHA."""
         heads = self.git("ls-remote", "--heads", "origin", branch)
@@ -79,9 +93,16 @@ class Remote:
     def ref_updates(self) -> int:
         """Pushes received by the bare remote (its reflog length)."""
         logs = self.bare / "logs" / "refs" / "heads"
-        return sum(len(p.read_text().splitlines()) for p in logs.rglob("*") if p.is_file())
+        return sum(
+            len(p.read_text().splitlines()) for p in logs.rglob("*") if p.is_file()
+        )
 
-    def diff(self, start: str, files: dict[str, str | None], symlinks: dict[str, str] | None = None) -> str:
+    def diff(
+        self,
+        start: str,
+        files: dict[str, str | None],
+        symlinks: dict[str, str] | None = None,
+    ) -> str:
         """What Claude would return: ``git diff`` of ``files`` edited at
         ``start``."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,8 +121,19 @@ class Remote:
                     os.symlink(target, wt / path)
                 self.git("add", "-A", cwd=wt)
                 return subprocess.run(
-                    ["git", "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv"],
-                    cwd=wt, capture_output=True, text=True, check=True, env=_env(OWNER, 0),
+                    [
+                        "git",
+                        "diff",
+                        "--cached",
+                        "--binary",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                    ],
+                    cwd=wt,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    env=_env(OWNER, 0),
                 ).stdout
             finally:
                 self.git("worktree", "remove", "--force", str(wt))

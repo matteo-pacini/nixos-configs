@@ -28,7 +28,9 @@ def calls(logdir: Path) -> list[tuple[list[str], dict[str, str]]]:
     for argv in sorted(logdir.glob("*.argv")):
         args = argv.read_bytes().decode().split("\0")[:-1]
         env = dict(
-            kv.split("=", 1) for kv in argv.with_suffix(".env").read_bytes().decode().split("\0") if "=" in kv
+            kv.split("=", 1)
+            for kv in argv.with_suffix(".env").read_bytes().decode().split("\0")
+            if "=" in kv
         )
         out.append((args, env))
     return out

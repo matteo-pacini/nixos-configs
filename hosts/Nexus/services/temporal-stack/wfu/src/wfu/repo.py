@@ -48,7 +48,9 @@ def _env(token: str | None, extra: dict[str, str] | None) -> dict[str, str]:
     ]
     if token:
         cred = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        config.append(("http.https://github.com/.extraheader", f"AUTHORIZATION: basic {cred}"))
+        config.append(
+            ("http.https://github.com/.extraheader", f"AUTHORIZATION: basic {cred}")
+        )
     env = {
         k: v
         for k, v in os.environ.items()
@@ -81,7 +83,9 @@ async def git(
         *args,
         cwd=cwd or path(),
         env=_env(token, env),
-        stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.PIPE
+        if input is not None
+        else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -91,14 +95,18 @@ async def git(
     return out
 
 
-async def run(*argv: str, cwd: Path, env: dict[str, str], input: bytes | None = None) -> tuple[int, bytes]:
+async def run(
+    *argv: str, cwd: Path, env: dict[str, str], input: bytes | None = None
+) -> tuple[int, bytes]:
     """Run a non-git tool with the clone's git environment; (exit code,
     stdout + stderr)."""
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=cwd,
         env=_env(None, env),
-        stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.PIPE
+        if input is not None
+        else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
     )
@@ -127,11 +135,15 @@ async def fetch(permissions: dict[str, str] = github.READ) -> str:
 
 
 async def rev_parse(rev: str) -> str:
-    return (await git("rev-parse", "--verify", "-q", f"{rev}^{{commit}}")).decode().strip()
+    return (
+        (await git("rev-parse", "--verify", "-q", f"{rev}^{{commit}}")).decode().strip()
+    )
 
 
 async def remote_head(key: TagKey) -> str | None:
-    out = await git("rev-parse", "--verify", "-q", f"refs/remotes/origin/{key.branch}", check=False)
+    out = await git(
+        "rev-parse", "--verify", "-q", f"refs/remotes/origin/{key.branch}", check=False
+    )
     return out.decode().strip() or None
 
 
@@ -199,7 +211,11 @@ async def branch_info(key: TagKey) -> BranchInfo | None:
     head = await remote_head(key)
     if head is None:
         return None
-    above = (await git("rev-list", "--first-parent", head, "--not", MASTER)).decode().split()
+    above = (
+        (await git("rev-list", "--first-parent", head, "--not", MASTER))
+        .decode()
+        .split()
+    )
     base = (await rev_parse(f"{above[-1]}^1")) if above else head
     return BranchInfo(key.branch, head, base, await bot_only(base, head))
 
@@ -221,7 +237,9 @@ async def validate_base(base_sha: str, master: str) -> None:
         raise patch_error("base is too far behind master")
 
 
-async def prepare_bundle(key: TagKey, base_sha: str, fresh_base: bool) -> tuple[str, bytes]:
+async def prepare_bundle(
+    key: TagKey, base_sha: str, fresh_base: bool
+) -> tuple[str, bytes]:
     """``(start_sha, bundle)`` for a Claude job.
 
     ``start_sha`` is the remote bot head when the key's branch exists and

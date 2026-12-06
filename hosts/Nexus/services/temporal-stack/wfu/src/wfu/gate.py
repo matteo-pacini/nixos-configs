@@ -14,7 +14,12 @@ MAX_FILES = 10
 MAX_CHANGED_LINES = 500
 MAX_NEW_LINES = 20
 SYMLINK, GITLINK, EXEC = "120000", "160000", "100755"
-_STATUS_RULES = {"A": "added_file", "R": "renamed_file", "C": "copied_file", "T": "type_changed"}
+_STATUS_RULES = {
+    "A": "added_file",
+    "R": "renamed_file",
+    "C": "copied_file",
+    "T": "type_changed",
+}
 
 TRIPWIRE = (
     "__noChroot",
@@ -66,11 +71,15 @@ def _norm(line: str) -> str:
 
 def _other_tags(lines: list[str], key: TagKey) -> Counter[str]:
     return Counter(
-        tags.tag_text(line) for line in lines if tags.is_tag_line(line) and tags.parse(line) != key
+        tags.tag_text(line)
+        for line in lines
+        if tags.is_tag_line(line) and tags.parse(line) != key
     )
 
 
-def evaluate(key: TagKey, changes: list[FileChange], key_left: bool) -> list[tuple[str, str]]:
+def evaluate(
+    key: TagKey, changes: list[FileChange], key_left: bool
+) -> list[tuple[str, str]]:
     """Violated ``(rule, path)`` pairs of a cumulative change; empty when the
     change may be pushed. ``key_left``: the key still has a site at head."""
     out: list[tuple[str, str]] = []
@@ -84,7 +93,12 @@ def evaluate(key: TagKey, changes: list[FileChange], key_left: bool) -> list[tup
             if mode == GITLINK:
                 out.append(("gitlink", c.path))
         if c.status == "M" and c.old_mode != c.new_mode:
-            out.append(("exec_bit" if EXEC in (c.old_mode, c.new_mode) else "mode_changed", c.path))
+            out.append(
+                (
+                    "exec_bit" if EXEC in (c.old_mode, c.new_mode) else "mode_changed",
+                    c.path,
+                )
+            )
         if c.binary:
             out.append(("binary", c.path))
         if policy.is_denied(c.path) or policy.is_denied(c.old_path):
@@ -113,8 +127,14 @@ def evaluate(key: TagKey, changes: list[FileChange], key_left: bool) -> list[tup
 
 async def changes(base: str, head: str) -> list[FileChange]:
     """The cumulative change ``base..head`` from the clone."""
-    raw = (await repo.git("diff-tree", "-r", "-z", "-M", "--no-commit-id", base, head)).split(b"\0")
-    stats = (await repo.git("diff-tree", "-r", "-z", "-M", "--numstat", "--no-commit-id", base, head)).split(b"\0")
+    raw = (
+        await repo.git("diff-tree", "-r", "-z", "-M", "--no-commit-id", base, head)
+    ).split(b"\0")
+    stats = (
+        await repo.git(
+            "diff-tree", "-r", "-z", "-M", "--numstat", "--no-commit-id", base, head
+        )
+    ).split(b"\0")
     out: list[FileChange] = []
     i = 0
     while i < len(raw) - 1:
@@ -157,7 +177,10 @@ async def check(key: TagKey, base: str, head: str) -> list[FileChange]:
     if violations:
         raise ApplicationError(
             "gate: " + ", ".join(sorted({r for r, _ in violations})),
-            PolicyDetails(sorted({r for r, _ in violations}), sorted({p for _, p in violations if p})),
+            PolicyDetails(
+                sorted({r for r, _ in violations}),
+                sorted({p for _, p in violations if p}),
+            ),
             type=errors.POLICY_VIOLATION,
             non_retryable=True,
         )

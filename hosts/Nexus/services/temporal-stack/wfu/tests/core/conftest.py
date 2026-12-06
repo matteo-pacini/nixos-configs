@@ -77,7 +77,11 @@ class World:
 
     def advance_master(self, n: int) -> str:
         for i in range(n):
-            sha = self.remote.commit("master", {f"docs/n{i}.txt": f"{self.remote.ts}\n"}, "docs(test): advance")
+            sha = self.remote.commit(
+                "master",
+                {f"docs/n{i}.txt": f"{self.remote.ts}\n"},
+                "docs(test): advance",
+            )
         return sha
 
     def req(self, **kw) -> PushRequest:
@@ -88,7 +92,8 @@ class World:
             job_id="job-1",
             base_sha=self.base,
             start_sha=start,
-            diff=kw.pop("diff", None) or self.remote.diff(start, {"overlays/a.nix": A_NIX_REMOVED}),
+            diff=kw.pop("diff", None)
+            or self.remote.diff(start, {"overlays/a.nix": A_NIX_REMOVED}),
             message=MESSAGE,
             commit_ts=datetime(2026, 12, 1, tzinfo=UTC),
             expected_remote=None,
@@ -96,7 +101,11 @@ class World:
         return PushRequest(**(args | kw))
 
     def upstream_merged(self, merged: bool = True, state: str = "closed") -> None:
-        self.hub.issues[("up/stream", 1)] = {"number": 1, "state": state, "pull_request": {}}
+        self.hub.issues[("up/stream", 1)] = {
+            "number": 1,
+            "state": state,
+            "pull_request": {},
+        }
         self.hub.pulls[("up/stream", 1)] = {
             "number": 1,
             "state": state,
@@ -112,9 +121,15 @@ async def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     creds = tmp_path / "creds"
     creds.mkdir()
     (creds / "github-app-key").write_bytes(
-        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption())
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        )
     )
-    public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    public = key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
     hub = Hub(public, "Iv1.test", REPO)
     await hub.start()
     remote = Remote(tmp_path)
@@ -135,7 +150,9 @@ async def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(github, "_tokens", {})
     monkeypatch.setattr(repo, "LOCK", asyncio.Lock())
     monkeypatch.setattr(records, "_key_locks", type(records._key_locks)(asyncio.Lock))
-    commits_sh = parity_path("WFU_COMMITS_SH", ".github/scripts/lint/commits.sh").read_text()
+    commits_sh = parity_path(
+        "WFU_COMMITS_SH", ".github/scripts/lint/commits.sh"
+    ).read_text()
     remote.commit(
         "master",
         {
@@ -147,7 +164,13 @@ async def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         },
         "chore(test): seed",
     )
-    hub.issues[(REPO, 590)] = {"number": 590, "state": "open", "locked": False, "body": "", "title": "Wait for upstream"}
+    hub.issues[(REPO, 590)] = {
+        "number": 590,
+        "state": "open",
+        "locked": False,
+        "body": "",
+        "title": "Wait for upstream",
+    }
     w = World(tmp_path, hub, remote)
     w.upstream_merged()
     yield w

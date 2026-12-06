@@ -129,7 +129,10 @@ def scan(hits: Iterable[GrepHit]) -> list[ScannedTag]:
             continue
         if key := parse(hit.text):
             sites[key].append(TagSite(hit.path, hit.line))
-    return [ScannedTag(k, sorted(v, key=lambda s: (s.path, s.line))) for k, v in sorted(sites.items(), key=lambda kv: kv[0].key)]
+    return [
+        ScannedTag(k, sorted(v, key=lambda s: (s.path, s.line)))
+        for k, v in sorted(sites.items(), key=lambda kv: kv[0].key)
+    ]
 
 
 def lint(path: str, lines: Iterable[tuple[int, str]]) -> list[str]:

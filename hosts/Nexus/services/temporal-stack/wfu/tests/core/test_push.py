@@ -32,7 +32,10 @@ async def test_P01_first_push_opens_ready_pr_with_reviewer_and_marker(world):
     res = await world.run(activities.push_branch, world.req())
     head = world.remote.head(KEY.branch)
     assert res.head == head and res.lint_facts is None
-    assert world.remote.q("log", "-1", "--format=%ae %ce", head) == f"{BOT_EMAIL} {BOT_EMAIL}"
+    assert (
+        world.remote.q("log", "-1", "--format=%ae %ce", head)
+        == f"{BOT_EMAIL} {BOT_EMAIL}"
+    )
     assert world.remote.show(head, "overlays/a.nix") == A_NIX_REMOVED.strip()
     pr = await world.run(activities.open_or_update_pr, KEY, False, _log(world))
     assert pr.status == PrStatus.OPEN and not pr.draft and pr.head_sha == head
@@ -52,8 +55,16 @@ async def test_P02_lost_completion_attempt1_returns_same_commit(world):
 
 async def test_P02_lost_completion_attempt2_returns_same_commit(world):
     one = await world.run(activities.push_branch, world.req())
-    diff = world.remote.diff(one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"})
-    req = world.req(attempt=2, job_id="job-2", start_sha=one.head, diff=diff, expected_remote=one.head)
+    diff = world.remote.diff(
+        one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"}
+    )
+    req = world.req(
+        attempt=2,
+        job_id="job-2",
+        start_sha=one.head,
+        diff=diff,
+        expected_remote=one.head,
+    )
     two = await world.run(activities.push_branch, req)
     updates = world.remote.ref_updates()
     assert (await world.run(activities.push_branch, req)).head == two.head
@@ -74,22 +85,41 @@ async def test_I01_push_branch_twice_and_after_partial_failure_one_effect(world)
 async def test_P05_non_bot_commit_before_push_is_lease_rejected(world):
     one = await world.run(activities.push_branch, world.req())
     world.remote.commit(KEY.branch, {"README.txt": "user\n"}, "docs(test): user fix")
-    diff = world.remote.diff(one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"})
-    await _push_fails(world, world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head), errors.LEASE_REJECTED)
+    diff = world.remote.diff(
+        one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"}
+    )
+    await _push_fails(
+        world,
+        world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head),
+        errors.LEASE_REJECTED,
+    )
 
 
 async def test_U06_user_push_during_edit_is_lease_rejected(world):
     one = await world.run(activities.push_branch, world.req())
-    diff = world.remote.diff(one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 3;\n}\n"})
-    world.remote.commit(KEY.branch, {"README.txt": "mid-edit\n"}, "docs(test): user push")
-    await _push_fails(world, world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head), errors.LEASE_REJECTED)
+    diff = world.remote.diff(
+        one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 3;\n}\n"}
+    )
+    world.remote.commit(
+        KEY.branch, {"README.txt": "mid-edit\n"}, "docs(test): user push"
+    )
+    await _push_fails(
+        world,
+        world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head),
+        errors.LEASE_REJECTED,
+    )
 
 
 async def test_P06_master_moves_five_attempt2_on_bot_head(world):
     one = await world.run(activities.push_branch, world.req())
     world.advance_master(5)
-    diff = world.remote.diff(one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"})
-    two = await world.run(activities.push_branch, world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head))
+    diff = world.remote.diff(
+        one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"}
+    )
+    two = await world.run(
+        activities.push_branch,
+        world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head),
+    )
     assert world.remote.q("rev-parse", f"{two.head}^") == one.head
 
 
@@ -97,7 +127,9 @@ async def test_P07_regeneration_on_fresh_base_leases_old_bot_head(world):
     one = await world.run(activities.push_branch, world.req())
     pr = await world.run(activities.open_or_update_pr, KEY, False, _log(world))
     world.base = world.advance_master(30)
-    req = world.req(attempt=2, job_id="job-2", start_sha=world.base, expected_remote=one.head)
+    req = world.req(
+        attempt=2, job_id="job-2", start_sha=world.base, expected_remote=one.head
+    )
     two = await world.run(activities.push_branch, req)
     assert world.remote.q("rev-parse", f"{two.head}^") == world.base
     assert world.remote.head(KEY.branch) == two.head
@@ -114,14 +146,20 @@ async def test_P07_ci_status_reports_behind_by(world):
 
 
 async def test_P08_foreign_start_sha_does_not_apply(world):
-    other = world.remote.commit("side", {"README.txt": "side\n"}, "docs(test): side", base=world.base)
+    other = world.remote.commit(
+        "side", {"README.txt": "side\n"}, "docs(test): side", base=world.base
+    )
     diff = world.remote.diff(other, {"overlays/a.nix": A_NIX_REMOVED})
-    await _push_fails(world, world.req(start_sha=other, diff=diff), errors.PATCH_DOES_NOT_APPLY)
+    await _push_fails(
+        world, world.req(start_sha=other, diff=diff), errors.PATCH_DOES_NOT_APPLY
+    )
     assert world.remote.head(KEY.branch) is None
 
 
 async def test_P08_patch_for_other_content_does_not_apply(world):
-    diff = world.remote.diff(world.base, {"overlays/a.nix": A_NIX_REMOVED}).replace("bar = 1", "bar = 9")
+    diff = world.remote.diff(world.base, {"overlays/a.nix": A_NIX_REMOVED}).replace(
+        "bar = 1", "bar = 9"
+    )
     await _push_fails(world, world.req(diff=diff), errors.PATCH_DOES_NOT_APPLY)
 
 
@@ -175,9 +213,15 @@ async def test_P18_open_pr_condition_not_met_after_push(world):
 
 async def test_P20_policy_violation_cumulative_at_attempt2(world):
     one = await world.run(activities.push_branch, world.req())
-    big = A_NIX_REMOVED.replace("  bar = 1;\n", "".join(f"  v{i} = {i};\n" for i in range(25)))
+    big = A_NIX_REMOVED.replace(
+        "  bar = 1;\n", "".join(f"  v{i} = {i};\n" for i in range(25))
+    )
     diff = world.remote.diff(one.head, {"overlays/a.nix": big})
-    err = await _push_fails(world, world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head), errors.POLICY_VIOLATION)
+    err = await _push_fails(
+        world,
+        world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head),
+        errors.POLICY_VIOLATION,
+    )
     assert "too_many_new_lines" in details_of(err, PolicyDetails).rules
     assert world.remote.head(KEY.branch) == one.head
 
@@ -191,15 +235,25 @@ async def test_P22_final_push_errors(world, monkeypatch):
     world.upstream_merged(merged=False, state="open")
     await _push_fails(world, world.req(final=True), errors.CONDITION_NOT_MET)
     world.upstream_merged()
-    bad = world.remote.diff(world.base, {"overlays/a.nix": A_NIX_REMOVED, "flake.lock": "{}\n"})
-    await _push_fails(world, world.req(final=True, diff=bad, job_id="j2"), errors.POLICY_VIOLATION)
+    bad = world.remote.diff(
+        world.base, {"overlays/a.nix": A_NIX_REMOVED, "flake.lock": "{}\n"}
+    )
+    await _push_fails(
+        world, world.req(final=True, diff=bad, job_id="j2"), errors.POLICY_VIOLATION
+    )
 
 
 async def test_P22_final_push_lease_rejected(world):
     one = await world.run(activities.push_branch, world.req())
     world.remote.commit(KEY.branch, {"README.txt": "user\n"}, "docs(test): user")
-    diff = world.remote.diff(one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"})
-    await _push_fails(world, world.req(final=True, start_sha=one.head, diff=diff, expected_remote=one.head), errors.LEASE_REJECTED)
+    diff = world.remote.diff(
+        one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"}
+    )
+    await _push_fails(
+        world,
+        world.req(final=True, start_sha=one.head, diff=diff, expected_remote=one.head),
+        errors.LEASE_REJECTED,
+    )
 
 
 async def test_P11_final_push_records_lint_facts_and_opens_draft(world):
@@ -214,7 +268,9 @@ async def test_P11_final_push_records_lint_facts_and_opens_draft(world):
 
 
 async def test_P11_commit_subject_lint_from_masters_commits_sh(world):
-    err = await _push_fails(world, world.req(message="drop the pin\n"), errors.LOCAL_LINT_FAILED)
+    err = await _push_fails(
+        world, world.req(message="drop the pin\n"), errors.LOCAL_LINT_FAILED
+    )
     assert details_of(err, LintDetails).facts.lint[0].tool == "commits.sh"
 
 
@@ -237,7 +293,9 @@ async def test_P23_fresh_base_boundaries_behind_by_20_and_21(world):
 
 async def test_P24_tag_removed_from_master_is_key_gone(world):
     req = world.req()
-    world.remote.commit("master", {"overlays/a.nix": A_NIX_REMOVED}, "fix(overlays): owner removed it")
+    world.remote.commit(
+        "master", {"overlays/a.nix": A_NIX_REMOVED}, "fix(overlays): owner removed it"
+    )
     await _push_fails(world, req, errors.KEY_GONE)
     assert world.remote.head(KEY.branch) is None
 
@@ -245,10 +303,20 @@ async def test_P24_tag_removed_from_master_is_key_gone(world):
 async def test_Z01_branch_deleted_after_merge_is_pr_closed(world):
     one = await world.run(activities.push_branch, world.req())
     pr = await world.run(activities.open_or_update_pr, KEY, False, _log(world))
-    diff = world.remote.diff(one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"})
-    world.hub.pulls[("owner/repo", pr.number)] |= {"state": "closed", "merged": True, "merged_at": "x"}
+    diff = world.remote.diff(
+        one.head, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 2;\n}\n"}
+    )
+    world.hub.pulls[("owner/repo", pr.number)] |= {
+        "state": "closed",
+        "merged": True,
+        "merged_at": "x",
+    }
     world.remote.delete(KEY.branch)
-    err = await _push_fails(world, world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head), errors.PR_CLOSED)
+    err = await _push_fails(
+        world,
+        world.req(attempt=2, start_sha=one.head, diff=diff, expected_remote=one.head),
+        errors.PR_CLOSED,
+    )
     assert details_of(err, PrClosedDetails).merged
     assert world.remote.head(KEY.branch) is None
 
@@ -279,7 +347,10 @@ async def test_P13_pr_create_race_422_gives_one_pr(world):
     world.hub.fail("GET", r"/pulls$", 200, body=[])
     pr = await world.run(activities.open_or_update_pr, KEY, False, _log(world))
     assert world.hub.requests("POST", r"/pulls$")
-    assert len(world.hub.our_pulls()) == 1 and pr.number == world.hub.our_pulls()[0]["number"]
+    assert (
+        len(world.hub.our_pulls()) == 1
+        and pr.number == world.hub.our_pulls()[0]["number"]
+    )
 
 
 async def test_I02_open_or_update_pr_twice_one_pr_one_marker(world):

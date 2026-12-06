@@ -89,13 +89,29 @@ class Hub:
             "https://releases.nixos.org": f"{base}/releases",
         }
 
-    def fail(self, method: str, path: str, status: int, times: int = 1, headers: dict[str, str] | None = None, body: Any = None) -> None:
+    def fail(
+        self,
+        method: str,
+        path: str,
+        status: int,
+        times: int = 1,
+        headers: dict[str, str] | None = None,
+        body: Any = None,
+    ) -> None:
         self.faults.append(Fault(method, path, status, headers or {}, times, body))
 
     def requests(self, method: str, pattern: str) -> list[Seen]:
-        return [s for s in self.seen if s.method == method and re.search(pattern, s.path)]
+        return [
+            s for s in self.seen if s.method == method and re.search(pattern, s.path)
+        ]
 
-    def add_comment(self, issue: int, body: str, user: dict[str, Any] = BOT, app: dict[str, Any] | None = APP) -> int:
+    def add_comment(
+        self,
+        issue: int,
+        body: str,
+        user: dict[str, Any] = BOT,
+        app: dict[str, Any] | None = APP,
+    ) -> int:
         cid = next(self.ids)
         self.comments[cid] = {
             "id": cid,
@@ -107,12 +123,24 @@ class Hub:
         return cid
 
     def comments_on(self, issue: int, bot_only: bool = True) -> list[dict[str, Any]]:
-        return [c for c in self.comments.values() if c["issue"] == issue and (not bot_only or c["user"] == BOT)]
+        return [
+            c
+            for c in self.comments.values()
+            if c["issue"] == issue and (not bot_only or c["user"] == BOT)
+        ]
 
     def our_pulls(self) -> list[dict[str, Any]]:
         return [p for (r, _), p in self.pulls.items() if r == self.repo]
 
-    def add_pull(self, head: str, sha: str, state: str = "open", merged: bool = False, draft: bool = False, user: dict[str, Any] = BOT) -> dict[str, Any]:
+    def add_pull(
+        self,
+        head: str,
+        sha: str,
+        state: str = "open",
+        merged: bool = False,
+        draft: bool = False,
+        user: dict[str, Any] = BOT,
+    ) -> dict[str, Any]:
         n = next(self.ids)
         pr = {
             "number": n,
@@ -150,10 +178,22 @@ class Hub:
                 body = json.loads(raw)
             except ValueError:
                 body = raw
-        self.seen.append(Seen(request.method, host, path, request.query_string, dict(request.headers), body, time.time()))
+        self.seen.append(
+            Seen(
+                request.method,
+                host,
+                path,
+                request.query_string,
+                dict(request.headers),
+                body,
+                time.time(),
+            )
+        )
         if f := self._fault(request.method, path):
             return web.json_response(
-                f.body if f.body is not None else {"message": "fault"}, status=f.status, headers=f.headers
+                f.body if f.body is not None else {"message": "fault"},
+                status=f.status,
+                headers=f.headers,
             )
         try:
             handler = getattr(self, f"_{host}")
@@ -163,12 +203,20 @@ class Hub:
 
     def _token_perms(self, request: web.Request) -> dict[str, str] | None:
         auth = request.headers.get("Authorization", "")
-        return self.tokens.get(auth.removeprefix("token ")) if auth.startswith("token ") else None
+        return (
+            self.tokens.get(auth.removeprefix("token "))
+            if auth.startswith("token ")
+            else None
+        )
 
-    async def _gh(self, request: web.Request, path: str, body: Any) -> web.StreamResponse:
+    async def _gh(
+        self, request: web.Request, path: str, body: Any
+    ) -> web.StreamResponse:
         auth = request.headers.get("Authorization", "")
         if path.endswith("/installation") or path.startswith("/app/"):
-            claims = jwt.decode(auth.removeprefix("Bearer "), self.public_key, algorithms=["RS256"])
+            claims = jwt.decode(
+                auth.removeprefix("Bearer "), self.public_key, algorithms=["RS256"]
+            )
             assert claims["iss"] == self.client_id
             if path.endswith("/installation"):
                 if not self.installation_ok:
@@ -177,7 +225,9 @@ class Hub:
             tok = f"ghs_fake{next(self.ids)}"
             self.tokens[tok] = body["permissions"]
             assert body["repositories"] == [self.repo.split("/")[1]]
-            return web.json_response({"token": tok, "expires_at": "2099-01-01T00:00:00Z"}, status=201)
+            return web.json_response(
+                {"token": tok, "expires_at": "2099-01-01T00:00:00Z"}, status=201
+            )
         if auth and self._token_perms(request) is None:
             return web.json_response({"message": "Bad credentials"}, status=401)
         if path == "/graphql":
@@ -201,7 +251,9 @@ class Hub:
             if request.method == "POST":
                 cid = self.add_comment(n, body["body"])
                 return web.json_response(self.comments[cid], status=201)
-            return web.json_response([c for c in self.comments.values() if c["issue"] == n])
+            return web.json_response(
+                [c for c in self.comments.values() if c["issue"] == n]
+            )
         if rm := re.fullmatch(r"/issues/comments/(\d+)", rest):
             c = self.comments[int(rm[1])]
             c["body"] = body["body"]
@@ -210,14 +262,22 @@ class Hub:
             if request.method == "POST":
                 for p in self.our_pulls():
                     if p["head"]["ref"] == body["head"] and p["state"] == "open":
-                        return web.json_response({"message": "A pull request already exists"}, status=422)
-                pr = self.add_pull(body["head"], self.branch_head(body["head"]), draft=body.get("draft", False))
+                        return web.json_response(
+                            {"message": "A pull request already exists"}, status=422
+                        )
+                pr = self.add_pull(
+                    body["head"],
+                    self.branch_head(body["head"]),
+                    draft=body.get("draft", False),
+                )
                 pr |= {"body": body["body"], "title": body["title"]}
                 if self.on_pull_create:
                     self.on_pull_create()
                 return web.json_response(pr, status=201)
             head = q.get("head", "").partition(":")[2]
-            return web.json_response([p for p in self.our_pulls() if p["head"]["ref"] == head])
+            return web.json_response(
+                [p for p in self.our_pulls() if p["head"]["ref"] == head]
+            )
         if rm := re.fullmatch(r"/pulls/(\d+)", rest):
             n = int(rm[1])
             if (repo, n) not in self.pulls:
@@ -226,21 +286,29 @@ class Hub:
                 self.pulls[(repo, n)].update(body)
             return web.json_response(self.pulls[(repo, n)])
         if rm := re.fullmatch(r"/pulls/(\d+)/requested_reviewers", rest):
-            self.pulls[(repo, int(rm[1]))]["requested_reviewers"] = [{"login": r} for r in body["reviewers"]]
+            self.pulls[(repo, int(rm[1]))]["requested_reviewers"] = [
+                {"login": r} for r in body["reviewers"]
+            ]
             return web.json_response({}, status=201)
         if rm := re.fullmatch(r"/pulls/(\d+)/commits", rest):
             return web.json_response(self.pr_commits.get(int(rm[1]), []))
         if rm := re.fullmatch(r"/compare/([0-9a-f]+)\.\.\.([0-9a-f]+)", rest):
             if (rm[1], rm[2]) not in self.compare:
                 raise web.HTTPNotFound()
-            return web.json_response({"status": self.compare[(rm[1], rm[2])], "files": []})
+            return web.json_response(
+                {"status": self.compare[(rm[1], rm[2])], "files": []}
+            )
         if rm := re.fullmatch(r"/contents/(.+)", rest):
             text = self.contents.get((rm[1], q.get("ref", "")))
             if text is None:
                 raise web.HTTPNotFound()
             return web.Response(text=text)
         if rest == "/actions/workflows/pr-build.yml/runs":
-            runs = [r for r in self.runs if r["head_sha"] == q["head_sha"] and r["event"] == q["event"]]
+            runs = [
+                r
+                for r in self.runs
+                if r["head_sha"] == q["head_sha"] and r["event"] == q["event"]
+            ]
             return web.json_response({"total_count": len(runs), "workflow_runs": runs})
         if rm := re.fullmatch(r"/actions/runs/(\d+)", rest):
             for r in self.runs:
@@ -252,7 +320,9 @@ class Hub:
             return web.json_response({"jobs": self.jobs.get(int(rm[1]), [])})
         if rm := re.fullmatch(r"/actions/runs/(\d+)/attempts/(\d+)/jobs", rest):
             key = (int(rm[1]), int(rm[2]))
-            return web.json_response({"jobs": self.attempt_jobs.get(key, self.jobs.get(key[0], []))})
+            return web.json_response(
+                {"jobs": self.attempt_jobs.get(key, self.jobs.get(key[0], []))}
+            )
         if rm := re.fullmatch(r"/actions/jobs/(\d+)/logs", rest):
             if int(rm[1]) not in self.logs:
                 raise web.HTTPNotFound()
@@ -269,10 +339,21 @@ class Hub:
             for p in self.pulls.values():
                 if p.get("node_id") == v["id"]:
                     p["draft"] = True
-            return web.json_response({"data": {"convertPullRequestToDraft": {"pullRequest": {"isDraft": True}}}})
+            return web.json_response(
+                {
+                    "data": {
+                        "convertPullRequestToDraft": {"pullRequest": {"isDraft": True}}
+                    }
+                }
+            )
         key = (f"{v['owner']}/{v['name']}".lower(), v["number"])
         if key not in self.discussions:
-            return web.json_response({"data": {"repository": {"discussion": None}}, "errors": [{"type": "NOT_FOUND"}]})
+            return web.json_response(
+                {
+                    "data": {"repository": {"discussion": None}},
+                    "errors": [{"type": "NOT_FOUND"}],
+                }
+            )
         d = self.discussions[key]
         if d is None:
             return web.json_response({"data": None, "errors": [{"type": "FORBIDDEN"}]})
@@ -281,7 +362,9 @@ class Hub:
     async def _hydra(self, request: web.Request, path: str, body: Any) -> web.Response:
         q = request.query
         assert path == "/api/latestbuilds" and q["nr"] == "1"
-        return web.json_response(self.hydra.get((q["project"], q["jobset"], q["job"]), []))
+        return web.json_response(
+            self.hydra.get((q["project"], q["jobset"], q["job"]), [])
+        )
 
     async def _gitlab(self, request: web.Request, path: str, body: Any) -> web.Response:
         m = re.fullmatch(r"/api/v4/projects/([^/]+)/merge_requests/?(\d+)?", path)
@@ -292,11 +375,17 @@ class Hub:
         mr = self.gitlab.get((urllib.parse.unquote(m[1]), iid))
         return web.json_response([mr] if mr else [])
 
-    async def _channels(self, request: web.Request, path: str, body: Any) -> web.StreamResponse:
+    async def _channels(
+        self, request: web.Request, path: str, body: Any
+    ) -> web.StreamResponse:
         assert path == "/nixos-unstable/git-revision"
-        raise web.HTTPFound(f"https://releases.nixos.org/nixos/unstable/{self.channel_release}/git-revision")
+        raise web.HTTPFound(
+            f"https://releases.nixos.org/nixos/unstable/{self.channel_release}/git-revision"
+        )
 
-    async def _releases(self, request: web.Request, path: str, body: Any) -> web.Response:
+    async def _releases(
+        self, request: web.Request, path: str, body: Any
+    ) -> web.Response:
         if path.endswith("/git-revision"):
             return web.Response(text=self.channel_rev)
         if path.endswith("/packages.json.br"):
@@ -304,7 +393,17 @@ class Hub:
         raise web.HTTPNotFound()
 
     async def blob(self, request: web.Request) -> web.Response:
-        self.blob_seen.append(Seen(request.method, "blob", request.path, request.query_string, dict(request.headers), None, time.time()))
+        self.blob_seen.append(
+            Seen(
+                request.method,
+                "blob",
+                request.path,
+                request.query_string,
+                dict(request.headers),
+                None,
+                time.time(),
+            )
+        )
         if self.blob_status != 200:
             return web.Response(status=self.blob_status)
         return web.Response(text=self.logs[int(request.match_info["job"])])

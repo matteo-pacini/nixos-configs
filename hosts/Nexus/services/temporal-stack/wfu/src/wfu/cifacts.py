@@ -9,7 +9,9 @@ templates chosen by pattern.
 import re
 from typing import Any
 
-from wfu import github, repo
+from temporalio.exceptions import ApplicationError
+
+from wfu import errors, github, repo
 from wfu.models import CiErrorClass, CiFacts, CiFailure, LintFact, TagKey
 
 PR_BUILD = ".github/workflows/pr-build.yml"
@@ -44,8 +46,12 @@ TRANSIENT_RE = re.compile(
 )
 _PRINTABLE = re.compile(r"[ -~]{1,120}")
 _TIMESTAMP = re.compile(r"^﻿?\S+Z ", re.M)
-_ESCAPES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]")
-_LOCATION = re.compile(r"([A-Za-z0-9_+-][A-Za-z0-9_./+-]*\.[a-z]{1,4}):(\d{1,6}):(\d{1,4})")
+_ESCAPES = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]"
+)
+_LOCATION = re.compile(
+    r"([A-Za-z0-9_+-][A-Za-z0-9_./+-]*\.[a-z]{1,4}):(\d{1,6}):(\d{1,4})"
+)
 _QUOTED = re.compile(r"['‘\"]([A-Za-z_][A-Za-z0-9_'-]{1,39})['’\"]")
 _EXIT = re.compile(r"##\[error\]Process completed with exit code (\d+)\.")
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_'-]{1,39}")
@@ -59,7 +65,9 @@ def _job_id(name: str) -> str:
 def is_infra_step(name: str) -> bool:
     if name.startswith("Post ") or name in GENERATED_STEPS:
         return True
-    return name in INFRA_STEPS or any(name.startswith(f"Run {a}@") for a in INFRA_ACTIONS)
+    return name in INFRA_STEPS or any(
+        name.startswith(f"Run {a}@") for a in INFRA_ACTIONS
+    )
 
 
 def failed_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
@@ -95,11 +103,27 @@ async def _location(log: str, head: str) -> str | None:
 
 
 _LINT = (
-    (re.compile(r"^([\w./+-]+):(\d+): malformed tag", re.M), "repo-lint", "malformed tag"),
-    (re.compile(r"^([\w./+-]+):(\d+): tag in a patch file", re.M), "repo-lint", "tag in a patch file"),
+    (
+        re.compile(r"^([\w./+-]+):(\d+): malformed tag", re.M),
+        "repo-lint",
+        "malformed tag",
+    ),
+    (
+        re.compile(r"^([\w./+-]+):(\d+): tag in a patch file", re.M),
+        "repo-lint",
+        "tag in a patch file",
+    ),
     (re.compile(r"^([\w./+-]+\.nix): not formatted", re.M), "nixfmt", "not formatted"),
-    (re.compile(r"^()()[0-9a-f]{12}: subject is not", re.M), "commits.sh", "subject is not type(scope): summary"),
-    (re.compile(r"^()()(?:[0-9a-f]{12}|PR body): closing keyword", re.M), "commits.sh", "closing keyword before a foreign ref"),
+    (
+        re.compile(r"^()()[0-9a-f]{12}: subject is not", re.M),
+        "commits.sh",
+        "subject is not type(scope): summary",
+    ),
+    (
+        re.compile(r"^()()(?:[0-9a-f]{12}|PR body): closing keyword", re.M),
+        "commits.sh",
+        "closing keyword before a foreign ref",
+    ),
 )
 
 
@@ -127,7 +151,14 @@ def classify(job: dict[str, Any], step: str, log: str) -> CiErrorClass:
 
 
 async def _job_log(job_id: int) -> str | None:
-    resp = await github.api("GET", f"/repos/{github.repo()}/actions/jobs/{job_id}/logs", github.CI)
+    try:
+        resp = await github.api(
+            "GET", f"/repos/{github.repo()}/actions/jobs/{job_id}/logs", github.CI
+        )
+    except ApplicationError as e:
+        if e.type != errors.GITHUB_TRANSIENT:
+            raise
+        return None
     if resp.status != 200:
         return None
     return clean_log(resp.body.decode("utf-8", errors="replace"))
@@ -135,7 +166,9 @@ async def _job_log(job_id: int) -> str | None:
 
 async def _diff_idents(head: str) -> set[str]:
     base = (await repo.git("merge-base", repo.MASTER, head)).decode().strip()
-    diff = (await repo.git("diff", "--no-ext-diff", "--no-textconv", "-U0", base, head)).decode(errors="replace")
+    diff = (
+        await repo.git("diff", "--no-ext-diff", "--no-textconv", "-U0", base, head)
+    ).decode(errors="replace")
     words: set[str] = set()
     for line in diff.splitlines():
         if line[:1] in "+-" and not line.startswith(("+++", "---")):
@@ -147,7 +180,9 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
     """Facts of a red pr-build run of the key's branch; ``run_attempt`` None
     means the run's latest attempt. A run of another workflow or branch, or
     missing logs, give degraded (possibly empty) facts, never an error."""
-    resp = await github.api("GET", f"/repos/{github.repo()}/actions/runs/{int(run_id)}", github.CI)
+    resp = await github.api(
+        "GET", f"/repos/{github.repo()}/actions/runs/{int(run_id)}", github.CI
+    )
     if resp.status == 404:
         return CiFacts(degraded=True)
     run = resp.check().json()
@@ -156,8 +191,16 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
     head = run["head_sha"]
     attempt = int(run_attempt or run.get("run_attempt") or 1)
     jobs = (
-        await github.api("GET", f"/repos/{github.repo()}/actions/runs/{int(run_id)}/attempts/{attempt}/jobs?per_page=100", github.CI)
-    ).check().json()["jobs"]
+        (
+            await github.api(
+                "GET",
+                f"/repos/{github.repo()}/actions/runs/{int(run_id)}/attempts/{attempt}/jobs?per_page=100",
+                github.CI,
+            )
+        )
+        .check()
+        .json()["jobs"]
+    )
     async with repo.LOCK:
         await repo.fetch()
         if not await repo.exists(head):

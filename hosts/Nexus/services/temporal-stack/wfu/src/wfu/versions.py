@@ -16,7 +16,9 @@ def _components(v: str) -> list[str]:
             while j < n and v[j].isascii() and v[j].isdigit():
                 j += 1
         else:
-            while j < n and not (v[j].isascii() and v[j].isdigit()) and v[j] not in ".-":
+            while (
+                j < n and not (v[j].isascii() and v[j].isdigit()) and v[j] not in ".-"
+            ):
                 j += 1
         out.append(v[i:j])
         i = j

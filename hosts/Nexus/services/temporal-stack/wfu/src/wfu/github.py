@@ -70,7 +70,9 @@ def is_bot_content(item: dict[str, Any]) -> bool:
     """A comment or issue the App wrote: bot author and
     ``performed_via_github_app`` naming the App."""
     app = item.get("performed_via_github_app") or {}
-    return is_bot_user(item.get("user")) and app.get("slug") == os.environ["WFU_APP_SLUG"]
+    return (
+        is_bot_user(item.get("user")) and app.get("slug") == os.environ["WFU_APP_SLUG"]
+    )
 
 
 @dataclass
@@ -88,7 +90,9 @@ class Response:
         retry rules."""
         if 200 <= self.status < 300:
             return self
-        raise ApplicationError(f"HTTP {self.status} from {_redact(self.url)}", type="HttpError")
+        raise ApplicationError(
+            f"HTTP {self.status} from {_redact(self.url)}", type="HttpError"
+        )
 
 
 def _redact(url: str) -> str:
@@ -98,7 +102,11 @@ def _redact(url: str) -> str:
 
 def _rewrite(url: str) -> str:
     for origin, target in ORIGINS.items():
-        if url == origin or url.startswith(origin + "/") or url.startswith(origin + "?"):
+        if (
+            url == origin
+            or url.startswith(origin + "/")
+            or url.startswith(origin + "?")
+        ):
             return target + url[len(origin) :]
     return url
 
@@ -115,7 +123,9 @@ def _transient(msg: str, delay: float | None = None) -> ApplicationError:
     return ApplicationError(
         msg,
         type=errors.GITHUB_TRANSIENT,
-        next_retry_delay=timedelta(seconds=max(1, delay)) if delay is not None else None,
+        next_retry_delay=timedelta(seconds=max(1, delay))
+        if delay is not None
+        else None,
     )
 
 
@@ -135,8 +145,12 @@ def _retry_delay(headers: dict[str, str]) -> float | None:
     return None
 
 
-def _open(method: str, url: str, headers: dict[str, str], data: bytes | None, stream: bool):
-    req = urllib.request.Request(_rewrite(url), data=data, method=method, headers=headers)
+def _open(
+    method: str, url: str, headers: dict[str, str], data: bytes | None, stream: bool
+):
+    req = urllib.request.Request(
+        _rewrite(url), data=data, method=method, headers=headers
+    )
     try:
         resp = _opener.open(req, timeout=TIMEOUT)
     except urllib.error.HTTPError as e:
@@ -205,14 +219,18 @@ async def request(
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    status, hdrs, raw, final = await asyncio.to_thread(_request_sync, method, url, headers, data)
+    status, hdrs, raw, final = await asyncio.to_thread(
+        _request_sync, method, url, headers, data
+    )
     return Response(status, hdrs, raw, final)
 
 
 def open_stream(url: str):
     """A file-like 2xx body of ``url`` (anonymous, redirects followed), for
     use in a worker thread; raises like ``request``."""
-    status, _, body, final = _request_sync("GET", url, {"User-Agent": "wfu"}, None, stream=True)
+    status, _, body, final = _request_sync(
+        "GET", url, {"User-Agent": "wfu"}, None, stream=True
+    )
     if not 200 <= status < 300:
         raise ApplicationError(f"HTTP {status} from {_redact(final)}", type="HttpError")
     return body
@@ -225,7 +243,11 @@ def _app_jwt() -> str:
             key = f.read()
         now = int(time.time())
         return jwt.encode(
-            {"iat": now - 60, "exp": now + 540, "iss": os.environ["GITHUB_APP_CLIENT_ID"]},
+            {
+                "iat": now - 60,
+                "exp": now + 540,
+                "iss": os.environ["GITHUB_APP_CLIENT_ID"],
+            },
             key,
             algorithm="RS256",
         )
@@ -247,7 +269,9 @@ async def token(permissions: dict[str, str]) -> str:
     if cached and cached[1] > time.time():
         return cached[0]
     app = _app_jwt()
-    resp = await request("GET", f"{API}/repos/{repo()}/installation", token=app, bearer=True)
+    resp = await request(
+        "GET", f"{API}/repos/{repo()}/installation", token=app, bearer=True
+    )
     if resp.status != 200:
         raise auth_failed(f"installation lookup: HTTP {resp.status}")
     inst = resp.json()["id"]
@@ -263,14 +287,25 @@ async def token(permissions: dict[str, str]) -> str:
     data = resp.json()
     expires = time.time() + TOKEN_MAX_AGE
     if exp := data.get("expires_at"):
-        expires = min(expires, datetime.fromisoformat(exp.replace("Z", "+00:00")).timestamp() - 300)
+        expires = min(
+            expires,
+            datetime.fromisoformat(exp.replace("Z", "+00:00")).timestamp() - 300,
+        )
     _tokens[cache_key] = (data["token"], expires)
     return data["token"]
 
 
-async def api(method: str, path: str, permissions: dict[str, str], body: Any = None, accept: str = "application/vnd.github+json") -> Response:
+async def api(
+    method: str,
+    path: str,
+    permissions: dict[str, str],
+    body: Any = None,
+    accept: str = "application/vnd.github+json",
+) -> Response:
     """``request`` to ``API + path`` with an installation token."""
-    return await request(method, API + path, token=await token(permissions), body=body, accept=accept)
+    return await request(
+        method, API + path, token=await token(permissions), body=body, accept=accept
+    )
 
 
 async def paginate(path: str, permissions: dict[str, str]) -> list[Any]:
@@ -289,5 +324,9 @@ async def paginate(path: str, permissions: dict[str, str]) -> list[Any]:
     return items
 
 
-async def graphql(query: str, variables: dict[str, Any], permissions: dict[str, str]) -> Response:
-    return await api("POST", "/graphql", permissions, body={"query": query, "variables": variables})
+async def graphql(
+    query: str, variables: dict[str, Any], permissions: dict[str, str]
+) -> Response:
+    return await api(
+        "POST", "/graphql", permissions, body={"query": query, "variables": variables}
+    )

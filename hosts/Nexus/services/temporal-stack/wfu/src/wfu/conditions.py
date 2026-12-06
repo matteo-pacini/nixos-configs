@@ -29,7 +29,9 @@ def _restricted(pattern: re.Pattern[str], value: object) -> str | None:
 
 
 def _not_found(what: str) -> ApplicationError:
-    return ApplicationError(f"{what} not found upstream", type=errors.REF_NOT_FOUND, non_retryable=True)
+    return ApplicationError(
+        f"{what} not found upstream", type=errors.REF_NOT_FOUND, non_retryable=True
+    )
 
 
 class _Check:
@@ -38,7 +40,9 @@ class _Check:
         self.lock = lock
         self.now = datetime.now(UTC)
 
-    def result(self, verdict: Verdict, reason: str | None = None, **fields: object) -> ConditionResult:
+    def result(
+        self, verdict: Verdict, reason: str | None = None, **fields: object
+    ) -> ConditionResult:
         return ConditionResult(
             verdict,
             Evidence(self.key.condition, self.now, self.lock, **fields),
@@ -48,9 +52,10 @@ class _Check:
 
 async def _upstream(path: str) -> github.Response:
     """A GitHub REST read of another repository: installation token first,
-    anonymous when the token is refused (Open question 7's fallback)."""
+    anonymous when the token is refused or cannot see the repository (Open
+    question 7's fallback)."""
     resp = await github.api("GET", path, github.READ)
-    if resp.status == 403:
+    if resp.status in (403, 404):
         resp = await github.request("GET", github.API + path)
     return resp
 
@@ -62,11 +67,15 @@ async def _issue(owner: str, repo: str, n: str) -> dict:
     return resp.check().json()
 
 
-async def _pull(c: _Check, owner: str, repo: str, n: str) -> tuple[dict | None, ConditionResult | None]:
+async def _pull(
+    c: _Check, owner: str, repo: str, n: str
+) -> tuple[dict | None, ConditionResult | None]:
     """The PR, or the verdict when the ref is not a merged PR."""
     issue = await _issue(owner, repo, n)
     if "pull_request" not in issue:
-        return None, c.result(Verdict.NEEDS_HUMAN, "not_a_pull_request", upstream_state="issue")
+        return None, c.result(
+            Verdict.NEEDS_HUMAN, "not_a_pull_request", upstream_state="issue"
+        )
     resp = await _upstream(f"/repos/{owner}/{repo}/pulls/{n}")
     if resp.status == 404:
         raise _not_found(f"{owner}/{repo}#{n}")
@@ -74,7 +83,9 @@ async def _pull(c: _Check, owner: str, repo: str, n: str) -> tuple[dict | None, 
     if pr.get("merged"):
         return pr, None
     if pr.get("state") == "closed":
-        return None, c.result(Verdict.NEEDS_HUMAN, "closed_unmerged", upstream_state="closed")
+        return None, c.result(
+            Verdict.NEEDS_HUMAN, "closed_unmerged", upstream_state="closed"
+        )
     return None, c.result(Verdict.PENDING, "open", upstream_state="open")
 
 
@@ -120,7 +131,9 @@ _DISCUSSION = """query($owner: String!, $name: String!, $number: Int!) {
 
 
 async def _discussion(c: _Check, owner: str, repo: str, n: str) -> ConditionResult:
-    resp = await github.graphql(_DISCUSSION, {"owner": owner, "name": repo, "number": int(n)}, github.READ)
+    resp = await github.graphql(
+        _DISCUSSION, {"owner": owner, "name": repo, "number": int(n)}, github.READ
+    )
     if resp.status in (401, 403):
         return c.result(Verdict.NEEDS_HUMAN, "discussion_unreadable")
     data = resp.check().json()
@@ -135,7 +148,12 @@ async def _discussion(c: _Check, owner: str, repo: str, n: str) -> ConditionResu
     if not disc.get("closed"):
         return c.result(Verdict.PENDING, "open", upstream_state="open")
     if disc.get("stateReason") == "DUPLICATE":
-        return c.result(Verdict.NEEDS_HUMAN, "duplicate", upstream_state="closed", state_reason="duplicate")
+        return c.result(
+            Verdict.NEEDS_HUMAN,
+            "duplicate",
+            upstream_state="closed",
+            state_reason="duplicate",
+        )
     return c.result(Verdict.MET, upstream_state="closed")
 
 
@@ -150,7 +168,9 @@ async def _closed(c: _Check) -> ConditionResult:
         return c.result(Verdict.PENDING, "open", upstream_state="open")
     reason = issue.get("state_reason")
     if reason in ("not_planned", "duplicate"):
-        return c.result(Verdict.NEEDS_HUMAN, reason, upstream_state="closed", state_reason=reason)
+        return c.result(
+            Verdict.NEEDS_HUMAN, reason, upstream_state="closed", state_reason=reason
+        )
     return c.result(
         Verdict.MET,
         upstream_state="closed",
@@ -173,13 +193,17 @@ async def _unstable(c: _Check) -> ConditionResult:
         return c.result(Verdict.NEEDS_HUMAN, "unsupported_ref")
     if not _SHA_RE.fullmatch(sha):
         return c.result(Verdict.NEEDS_HUMAN, "unsupported_ref")
-    resp = await _upstream(f"/repos/NixOS/nixpkgs/compare/{sha}...{c.lock.nixpkgs}?per_page=1")
+    resp = await _upstream(
+        f"/repos/NixOS/nixpkgs/compare/{sha}...{c.lock.nixpkgs}?per_page=1"
+    )
     if resp.status == 404:
         raise _not_found(sha)
     status = resp.check().json().get("status")
     if status in ("ahead", "identical"):
         return c.result(Verdict.MET, upstream_state=status, merge_sha=sha)
-    return c.result(Verdict.PENDING, "not_in_locked_nixpkgs", upstream_state="behind", merge_sha=sha)
+    return c.result(
+        Verdict.PENDING, "not_in_locked_nixpkgs", upstream_state="behind", merge_sha=sha
+    )
 
 
 async def _green(c: _Check) -> ConditionResult:
@@ -239,7 +263,10 @@ def _channel_version(release_url: str, attr: str) -> str | None:
     path = cache / f"{name}.json.br"
     if not path.exists():
         tmp = path.with_suffix(".tmp")
-        with github.open_stream(f"{release_url}/packages.json.br") as src, open(tmp, "wb") as dst:
+        with (
+            github.open_stream(f"{release_url}/packages.json.br") as src,
+            open(tmp, "wb") as dst,
+        ):
             while chunk := src.read(1 << 20):
                 dst.write(chunk)
         for old in cache.glob("*.json.br"):
@@ -273,7 +300,7 @@ async def _master_version(c: _Check, attr: str) -> str | None:
 async def _upstream_raw(path: str) -> github.Response:
     raw = "application/vnd.github.raw+json"
     resp = await github.api("GET", path, github.READ, accept=raw)
-    if resp.status == 403:
+    if resp.status in (403, 404):
         resp = await github.request("GET", github.API + path, accept=raw)
     return resp
 
@@ -281,7 +308,9 @@ async def _upstream_raw(path: str) -> github.Response:
 async def _version(c: _Check) -> ConditionResult:
     attr, wanted = c.key.ref.split(">=", 1)
     fields = {"version_wanted": _restricted(_VERSION_RE, wanted)}
-    resp = (await github.request("GET", f"{CHANNEL}/git-revision", accept="text/plain")).check()
+    resp = (
+        await github.request("GET", f"{CHANNEL}/git-revision", accept="text/plain")
+    ).check()
     if resp.body.decode().strip() != c.lock.nixpkgs:
         # Open question 5: only the channel head's packages.json is used.
         return c.result(Verdict.PENDING, "lock_not_channel_head", **fields)
