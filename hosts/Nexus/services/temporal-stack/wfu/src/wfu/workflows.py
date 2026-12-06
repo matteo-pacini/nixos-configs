@@ -641,6 +641,10 @@ class WaitForUpstream:
                 await self._auth_claude()
             elif kind == errors.POLICY_VIOLATION:
                 await self._park(ParkReason.POLICY_VIOLATION)
+            elif kind == errors.PATCH_DOES_NOT_APPLY:
+                await self._park(ParkReason.PATCH_DOES_NOT_APPLY)
+            elif kind == errors.LEASE_REJECTED:
+                s.phase = Phase.HUMAN_TOOK_OVER
             else:
                 await self._backoff()
             return

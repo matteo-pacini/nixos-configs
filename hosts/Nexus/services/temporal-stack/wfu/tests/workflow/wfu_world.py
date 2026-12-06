@@ -10,11 +10,12 @@ take precedence, one per call, and ``broken`` makes an activity fail every
 call until cleared.
 """
 
+import asyncio
 import hashlib
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from temporalio import activity
@@ -66,11 +67,16 @@ class Fail:
     type: str
     details: Any = None
     non_retryable: bool = False
+    next_retry_delay: timedelta | None = None
 
     def error(self) -> ApplicationError:
         details = () if self.details is None else (self.details,)
         return ApplicationError(
-            self.type, *details, type=self.type, non_retryable=self.non_retryable
+            self.type,
+            *details,
+            type=self.type,
+            non_retryable=self.non_retryable,
+            next_retry_delay=self.next_retry_delay,
         )
 
 
@@ -120,6 +126,11 @@ class World:
     next_pr: int = 100
     script: dict[str, list[Any]] = field(default_factory=lambda: defaultdict(list))
     broken: dict[str, Fail] = field(default_factory=dict)
+    hold: dict[str, asyncio.Event] = field(default_factory=dict)
+    ci: Callable[["World", str], CiStatus] = lambda w, head: CiStatus(
+        CiState.GREEN, run_id=1
+    )
+    cancelled: Counter[str] = field(default_factory=Counter)
     calls: Counter[str] = field(default_factory=Counter)
     ref_updates: list[str] = field(default_factory=list)
     prs_opened: list[int] = field(default_factory=list)
@@ -170,6 +181,20 @@ class World:
 
     # Plumbing
 
+    async def _held(self, name: str) -> None:
+        """Block while ``hold[name]`` is set and unset; heartbeat meanwhile so
+        cancellation (and a terminated workflow) reaches the activity."""
+        event = self.hold.get(name)
+        if event is None:
+            return
+        try:
+            while not event.is_set():
+                activity.heartbeat(RelayHeartbeat(1, 1, 0))
+                await asyncio.sleep(0.2)
+        except asyncio.CancelledError:
+            self.cancelled[name] += 1
+            raise
+
     def _scripted(self, name: str, *args: Any) -> tuple[bool, Any]:
         self.calls[name] += 1
         if name in self.broken:
@@ -185,6 +210,44 @@ class World:
         if callable(item):
             return True, item(self, *args)
         return True, item
+
+    def push(self, req: PushRequest) -> PushResult:
+        """push_branch as the real one behaves on this World."""
+        commit = self.commit_for(req)
+        if self.branch is not None and self.branch.head_sha == commit:
+            return PushResult(commit)
+        if self.branch is None and self.pr is not None and self.pr.status != PrStatus.OPEN:
+            raise Fail(
+                errors.PR_CLOSED,
+                errors.PrClosedDetails(self.pr.status == PrStatus.MERGED),
+            ).error()
+        if self.sites is None:
+            raise Fail(errors.KEY_GONE).error()
+        if self.non_bot_commit:
+            raise Fail(errors.LEASE_REJECTED).error()
+        if self.verdict != Verdict.MET:
+            raise Fail(errors.CONDITION_NOT_MET).error()
+        self.branch = BranchInfo(self.key.branch, commit, req.base_sha, True)
+        self.ref_updates.append(commit)
+        if self.pr is not None:
+            self.pr = replace(self.pr, head_sha=commit)
+        return PushResult(commit)
+
+    def open_pr(self, draft: bool, log: AttemptLog) -> PrInfo:
+        """open_or_update_pr as the real one behaves on this World."""
+        if self.verdict != Verdict.MET:
+            raise Fail(errors.CONDITION_NOT_MET).error()
+        assert self.branch is not None
+        self.log = log
+        if self.pr is None:
+            self.pr = PrInfo(self.next_pr, PrStatus.OPEN, draft, self.branch.head_sha)
+            self.prs_opened.append(self.next_pr)
+            self.next_pr += 1
+        else:
+            self.pr = replace(
+                self.pr, draft=self.pr.draft or draft, head_sha=self.branch.head_sha
+            )
+        return self.pr
 
     def commit_for(self, req: PushRequest) -> str:
         material = f"{req.job_id}|{req.start_sha}|{req.diff}|{req.message}|{req.commit_ts.isoformat()}"
@@ -239,6 +302,7 @@ class World:
 
         @activity.defn(name=api.FIND_RECORD_FOR_KEY)
         async def find_record_for_key(key: TagKey) -> Record:
+            await w._held(api.FIND_RECORD_FOR_KEY)
             hit, value = w._scripted(api.FIND_RECORD_FOR_KEY, key)
             if hit:
                 return value
@@ -251,54 +315,25 @@ class World:
         @activity.defn(name=api.CLAUDE_EDIT)
         async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
             w.claude_jobs.append(req)
+            await w._held(api.CLAUDE_EDIT)
             hit, value = w._scripted(api.CLAUDE_EDIT, req)
             return value if hit else removed(w, req)
 
         @activity.defn(name=api.PUSH_BRANCH)
         async def push_branch(req: PushRequest) -> PushResult:
+            await w._held(api.PUSH_BRANCH)
             hit, value = w._scripted(api.PUSH_BRANCH, req)
-            if hit:
-                return value
-            commit = w.commit_for(req)
-            if w.branch is not None and w.branch.head_sha == commit:
-                return PushResult(commit)
-            if w.branch is None and w.pr is not None and w.pr.status != PrStatus.OPEN:
-                raise Fail(
-                    errors.PR_CLOSED, errors.PrClosedDetails(w.pr.status == PrStatus.MERGED)
-                ).error()
-            if w.sites is None:
-                raise Fail(errors.KEY_GONE).error()
-            if w.non_bot_commit:
-                raise Fail(errors.LEASE_REJECTED).error()
-            if w.verdict != Verdict.MET:
-                raise Fail(errors.CONDITION_NOT_MET).error()
-            w.branch = BranchInfo(w.key.branch, commit, req.base_sha, True)
-            w.ref_updates.append(commit)
-            if w.pr is not None:
-                w.pr = replace(w.pr, head_sha=commit)
-            return PushResult(commit)
+            return value if hit else w.push(req)
 
         @activity.defn(name=api.OPEN_OR_UPDATE_PR)
         async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
             hit, value = w._scripted(api.OPEN_OR_UPDATE_PR, key, draft, log)
-            if hit:
-                return value
-            if w.verdict != Verdict.MET:
-                raise Fail(errors.CONDITION_NOT_MET).error()
-            assert w.branch is not None
-            w.log = log
-            if w.pr is None:
-                w.pr = PrInfo(w.next_pr, PrStatus.OPEN, draft, w.branch.head_sha)
-                w.prs_opened.append(w.next_pr)
-                w.next_pr += 1
-            else:
-                w.pr = replace(w.pr, draft=w.pr.draft or draft, head_sha=w.branch.head_sha)
-            return w.pr
+            return value if hit else w.open_pr(draft, log)
 
         @activity.defn(name=api.CI_STATUS)
         async def ci_status(key: TagKey, head: str) -> CiStatus:
             hit, value = w._scripted(api.CI_STATUS, key, head)
-            return value if hit else CiStatus(CiState.GREEN, run_id=1)
+            return value if hit else w.ci(w, head)
 
         @activity.defn(name=api.PR_STATE)
         async def pr_state(key: TagKey) -> PrState:
@@ -345,6 +380,28 @@ class World:
             write_record,
             render_tracking_issue,
         ]
+
+
+def cond(verdict: Verdict, reason: str | None = None) -> Any:
+    """A scripted check_condition answer."""
+
+    def answer(w: World, k: TagKey) -> ConditionResult:
+        return ConditionResult(verdict, Evidence(k.condition, datetime.now(UTC), LOCK), reason)
+
+    return answer
+
+
+def run_of(head: str) -> int:
+    """A run ID per head, so that a new push gets a new run."""
+    return int(head[:6], 16)
+
+
+def red(behind_by: int | None = None) -> Callable[[World, str], CiStatus]:
+    return lambda w, head: CiStatus(CiState.RED, run_id=run_of(head), behind_by=behind_by)
+
+
+def ci(state: CiState) -> Callable[[World, str], CiStatus]:
+    return lambda w, head: CiStatus(state, run_id=run_of(head))
 
 
 _serial = Counter[str]()

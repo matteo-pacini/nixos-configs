@@ -17,7 +17,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from temporalio.api.enums.v1 import EventType
+from temporalio.api.enums.v1 import EventType, PendingActivityState
 from temporalio.client import (
     Client,
     WorkflowExecutionStatus,
@@ -97,6 +97,8 @@ class Run:
         self.client: Client = env.client
         self.max_cached = max_cached
         self.first_run: str | None = None
+        self.extra_ids: list[str] = []
+        """Other workflows the test started, terminated with this one."""
         self._workers: list[Worker] = []
         self._tasks: list[asyncio.Task[None]] = []
 
@@ -109,12 +111,13 @@ class Run:
         return self
 
     async def __aexit__(self, *exc: object) -> None:
-        try:
-            desc = await self.handle().describe()
-            if desc.status == WorkflowExecutionStatus.RUNNING:
-                await self.handle().terminate("test over")
-        except RPCError:
-            pass
+        for workflow_id in [self.key.workflow_id, *self.extra_ids]:
+            handle = self.client.get_workflow_handle(workflow_id)
+            try:
+                if (await handle.describe()).status == WorkflowExecutionStatus.RUNNING:
+                    await handle.terminate("test over")
+            except RPCError:
+                pass
         await self.stop_workers()
 
     async def start_workers(self) -> None:
@@ -153,7 +156,9 @@ class Run:
         await self.stop_workers()
         await self.start_workers()
 
-    async def start(self, carried: WfuState | None = None) -> WorkflowHandle[Any, Any]:
+    async def start(
+        self, carried: WfuState | None = None, *, settle: bool = True
+    ) -> WorkflowHandle[Any, Any]:
         handle = await self.client.start_workflow(
             WaitForUpstream.run,
             args=[self.key, carried],
@@ -162,8 +167,9 @@ class Run:
             id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
             id_conflict_policy=WorkflowIDConflictPolicy.FAIL,
         )
-        self.first_run = self.first_run or handle.first_execution_run_id
-        await self.settle()
+        self.first_run = handle.first_execution_run_id
+        if settle:
+            await self.settle()
         return handle
 
     def handle(self) -> WorkflowHandle[Any, Any]:
@@ -171,21 +177,35 @@ class Run:
         return self.client.get_workflow_handle(self.key.workflow_id)
 
     async def settle(self, timeout: float = 30) -> None:
-        """Wait until the latest run has no task or activity in flight: it is
-        blocked on a timer or has ended."""
-        calm = 0
+        """Wait until the latest run has ended, or waits on a timer with no
+        task or activity in flight. A new run's first task can take a moment
+        to be scheduled, so "nothing pending" alone is not enough."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
-        while calm < 3:
+        while True:
             assert loop.time() < deadline, "workflow never settled"
-            await asyncio.sleep(0.05)
-            raw = (await self.handle().describe()).raw_description
-            busy = (
-                raw.workflow_execution_info.status
-                == WorkflowExecutionStatus.RUNNING.value
-                and (raw.pending_activities or raw.HasField("pending_workflow_task"))
+            handle = self.handle()
+            raw = (await handle.describe()).raw_description
+            if raw.workflow_execution_info.status != WorkflowExecutionStatus.RUNNING.value:
+                return
+            backing_off = raw.pending_activities and all(
+                a.HasField("last_failure") and a.state == PendingActivityState.PENDING_ACTIVITY_STATE_SCHEDULED
+                for a in raw.pending_activities
             )
-            calm = 0 if busy else calm + 1
+            if backing_off and not raw.HasField("pending_workflow_task"):
+                return
+            if not raw.pending_activities and not raw.HasField("pending_workflow_task"):
+                open_timers: set[str] = set()
+                async for e in handle.fetch_history_events():
+                    if e.event_type == EventType.EVENT_TYPE_TIMER_STARTED:
+                        open_timers.add(e.timer_started_event_attributes.timer_id)
+                    elif e.event_type == EventType.EVENT_TYPE_TIMER_FIRED:
+                        open_timers.discard(e.timer_fired_event_attributes.timer_id)
+                    elif e.event_type == EventType.EVENT_TYPE_TIMER_CANCELED:
+                        open_timers.discard(e.timer_canceled_event_attributes.timer_id)
+                if open_timers:
+                    return
+            await asyncio.sleep(0.05)
 
     async def ff(self, duration: timedelta) -> None:
         """Advance the workflow's clock by ``duration`` and let it settle."""
@@ -194,6 +214,17 @@ class Run:
         else:
             await self.env.sleep(duration)
         await self.settle()
+
+    async def until(
+        self, phase: Phase, step: timedelta = timedelta(hours=1), limit: int = 48
+    ) -> WfuState:
+        """Fast-forward in ``step``s until the workflow is in ``phase``."""
+        for _ in range(limit):
+            state = await self.state()
+            if state.phase == phase:
+                return state
+            await self.ff(step)
+        raise AssertionError(f"never reached {phase}: {await self.state()}")
 
     async def state(self) -> WfuState:
         for _ in range(100):
@@ -238,6 +269,28 @@ class Run:
             )
         return out
 
+    async def inputs(self) -> list[WfuState | None]:
+        """The state each run of the chain started with."""
+        out: list[WfuState | None] = []
+        for history in await self.histories():
+            payloads = history.events[
+                0
+            ].workflow_execution_started_event_attributes.input.payloads
+            [_, carried] = self.client.data_converter.payload_converter.from_payloads(
+                list(payloads), [TagKey, WfuState | None]
+            )
+            out.append(carried)
+        return out
+
+    async def events(self, event_type: int) -> list[Any]:
+        """Every event of ``event_type`` across the chain."""
+        return [
+            e
+            for history in await self.histories()
+            for e in history.events
+            if e.event_type == event_type
+        ]
+
     async def facts(self) -> Facts:
         facts = Facts()
         for history in await self.histories():
@@ -263,8 +316,15 @@ class Run:
         replayer = Replayer(
             workflows=[WaitForUpstream, Reconcile], workflow_runner=workflow_runner()
         )
-        for history in await self.histories():
+        histories = await self.histories()
+        for history in histories:
             await replayer.replay_workflow(history)
+        export = os.environ.get("WFU_EXPORT_HISTORIES")
+        if export:
+            test = os.environ["PYTEST_CURRENT_TEST"].split("::")[-1].split(" ")[0]
+            for i, history in enumerate(histories):
+                with open(os.path.join(export, f"{test}-run{i}.json"), "w") as f:
+                    f.write(history.to_json())
 
     async def check(self, phase: Phase, *, done: bool = False) -> WfuState:
         """(a) + (d): the state, search attribute and (when ``done``) result
