@@ -29,6 +29,7 @@ from wfu.models import (
 
 DEPLOY_NOTE = "Merging deploys to hosts via the deploy branch."
 MAX_QUOTED = 4000
+MAX_NOTES = 1000
 _CONTROL = re.compile(
     r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]"
 )
@@ -126,17 +127,20 @@ def log_header(key: TagKey) -> str:
 
 
 def log_comment(key: TagKey, log: AttemptLog) -> str:
-    """The PR marker comment."""
+    """The PR marker comment. Each entry's notes (Claude's text) are quoted
+    with ``quote``, at most MAX_NOTES characters."""
     lines = [
         f"{log_header(key)}{log.attempts}, Claude sessions: {log.sessions_used}, base {_code(log.base_sha[:12])}.",
     ]
     if log.park_reason:
         lines.append(f"Parked for a human: {_code(log.park_reason)}.")
-    lines += [
-        f"- attempt {e.attempt}: {_code(e.result)}"
-        + (f" at {_code(e.head_sha[:12])}" if e.head_sha else "")
-        for e in log.entries
-    ]
+    for e in log.entries:
+        lines.append(
+            f"- attempt {e.attempt}: {_code(e.result)}"
+            + (f" at {_code(e.head_sha[:12])}" if e.head_sha else "")
+        )
+        if e.notes.strip():
+            lines += ["", quote(e.notes[:MAX_NOTES]), ""]
     lines += ["", f"<!-- wfu:log {key.h16} {_payload(log)} -->"]
     return "\n".join(lines) + "\n"
 
