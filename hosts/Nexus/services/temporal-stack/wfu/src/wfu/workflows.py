@@ -132,6 +132,7 @@ class WaitForUpstream:
     def __init__(self, key: TagKey, carried: WfuState | None = None) -> None:
         self._s = carried if carried is not None and carried.key == key else WfuState(key)
         self._published: Phase | None = None
+        self._backed_off = False
         self._handlers: dict[Phase, Callable[[], Awaitable[None]]] = {
             Phase.WAITING: self._waiting,
             Phase.PREPARE: self._prepare,
@@ -160,6 +161,7 @@ class WaitForUpstream:
                 self._publish()
                 if phase in _TERMINAL:
                     return phase
+                self._backed_off = False
                 await self._handlers[phase]()
                 iterations += 1
                 # A handler may replace the state (PREPARE re-derives it).
@@ -167,7 +169,8 @@ class WaitForUpstream:
                 if s.phase in _TERMINAL:
                     self._publish()
                     return s.phase
-                if s.phase != phase:
+                # The backoff grows while every iteration of a phase fails.
+                if s.phase != phase or not self._backed_off:
                     s.read_backoff_step = 0
                 if (
                     s.phase != phase
@@ -229,11 +232,11 @@ class WaitForUpstream:
             else:
                 await self._backoff()
             return None
-        self._s.read_backoff_step = 0
         return result
 
     async def _backoff(self) -> None:
         s = self._s
+        self._backed_off = True
         delay = min(
             timing.READ_FAILURE_BACKOFF_FIRST * 2**s.read_backoff_step,
             timing.READ_FAILURE_BACKOFF_MAX,
