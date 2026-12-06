@@ -304,11 +304,16 @@ class CiState(StrEnum):
 
 @dataclass(frozen=True)
 class CiStatus:
+    """``behind_by`` is how many commits master is ahead of the branch's
+    base_sha (None when unknown); WAIT_CI compares it with
+    ``timing.FRESH_BASE_AFTER``."""
+
     state: CiState
     run_id: int | None = None
     run_attempt: int | None = None
     conclusion: str | None = None
     mergeable: bool | None = None
+    behind_by: int | None = None
 
 
 class CiErrorClass(StrEnum):
