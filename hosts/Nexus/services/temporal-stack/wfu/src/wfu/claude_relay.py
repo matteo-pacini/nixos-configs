@@ -255,8 +255,9 @@ async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
     ``ClaudeNoChange`` for a removal without a usable diff or message, and
     ``RunnerFailed`` for a crash or a protocol break. Before any runner
     connection it raises non-retryable: ``RunnerFailed`` once earlier attempts
-    reached ``timing.CLAUDE_EDIT_MAX_RUNS``, or when the key has no site at
-    ``base_sha``; ``prepare_bundle``'s ``PatchDoesNotApply`` and
+    reached ``timing.CLAUDE_EDIT_MAX_RUNS``; ``InvalidRequest`` for a request
+    out of range or a key with no site at ``base_sha``; ``prepare_bundle``'s
+    ``PatchDoesNotApply`` and
     ``LeaseRejected``, with their details. ``sessions_started`` everywhere is
     the total for the job across activity attempts.
     """
@@ -295,7 +296,7 @@ async def _relay(
         or not SHA.fullmatch(req.base_sha)
     ):
         raise _error(
-            errors.RUNNER_FAILED,
+            errors.INVALID_REQUEST,
             "invalid request",
             errors.SessionDetails(prev.sessions_started),
             non_retryable=True,
@@ -314,7 +315,7 @@ async def _relay(
         base_sites = await repo.sites(req.key, req.base_sha)
     if not base_sites:
         raise _error(
-            errors.RUNNER_FAILED,
+            errors.INVALID_REQUEST,
             "the key has no site at base_sha",
             errors.SessionDetails(prev.sessions_started),
             non_retryable=True,

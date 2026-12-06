@@ -230,11 +230,17 @@ async def test_A13_diff_over_500_lines_passes_through(fake: FakeRunner, core: Fa
     assert (outcome.status, outcome.start_sha) == (ClaudeStatus.REMOVED, core.start_sha)
 
 
-async def test_A13_invalid_request_never_reaches_the_runner(
-    fake: FakeRunner, core: FakeCore
+@pytest.mark.parametrize(
+    "fields",
+    [{"attempt": 0}, {"attempt": 4}, {"job_id": "../x"}, {"base_sha": "B" * 40}],
+    ids=["attempt-0", "attempt-4", "job-id", "base-sha"],
+)
+async def test_N04_invalid_request_never_reaches_the_runner(
+    fake: FakeRunner, core: FakeCore, fields: dict
 ):
-    err = await Env().error(req(attempt=0))
-    assert err.type == errors.RUNNER_FAILED and err.non_retryable
+    err = await Env().error(req(**fields))
+    assert err.type == errors.INVALID_REQUEST and err.non_retryable
+    assert err.details[0] == errors.SessionDetails(0)
     assert core.calls == [] and fake.requests == []
 
 
@@ -499,7 +505,7 @@ async def test_A13_no_site_at_base_never_reaches_the_runner(
     core.base_sites = []
     fake.scripts = [PROGRESS0 + result()]
     err = await Env(RelayHeartbeat(1, 1, 0)).error(req())
-    assert err.type == errors.RUNNER_FAILED and err.non_retryable
+    assert err.type == errors.INVALID_REQUEST and err.non_retryable
     assert err.details[0] == errors.SessionDetails(1)
     assert ("sites", KEY, "b" * 40) in core.calls
     assert not any(c[0] == "prompt_context" for c in core.calls)
