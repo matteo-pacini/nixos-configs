@@ -99,6 +99,12 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: .github/scripts/lint/commits.sh "$BASE_SHA" "$HEAD_SHA"
 
+      - name: Check recorded workflow histories are append-only
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/lint/histories.sh "$BASE_SHA" "$HEAD_SHA"
+
   # modules/home-manager/herdr/tests: needs only cache.nixos.org, so no tailnet.
   herdr-tests:
     runs-on: ubuntu-24.04
