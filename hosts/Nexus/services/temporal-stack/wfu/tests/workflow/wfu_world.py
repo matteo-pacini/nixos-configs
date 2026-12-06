@@ -141,6 +141,7 @@ class World:
     records: list[RecordComment] = field(default_factory=list)
     renders: int = 0
     claude_jobs: list[ClaudeEditRequest] = field(default_factory=list)
+    pushes: list[PushRequest] = field(default_factory=list)
     started: list[TagKey] = field(default_factory=list)
 
     # User and upstream actions
@@ -325,6 +326,7 @@ class World:
 
         @activity.defn(name=api.PUSH_BRANCH)
         async def push_branch(req: PushRequest) -> PushResult:
+            w.pushes.append(req)
             await w._held(api.PUSH_BRANCH)
             hit, value = w._scripted(api.PUSH_BRANCH, req)
             if inspect.isawaitable(value):
