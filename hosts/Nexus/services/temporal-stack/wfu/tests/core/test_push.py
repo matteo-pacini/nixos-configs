@@ -406,3 +406,16 @@ async def test_P14_pushed_pr_body_passes_commits_sh(world):
     body = world.hub.our_pulls()[0]["body"]
     assert "`github.com/up/stream/1`" in body and pr.number
     assert A_NIX not in body and MESSAGE.splitlines()[0] not in body
+
+
+async def test_I02_open_or_update_pr_keeps_earlier_entries(world):
+    from wfu.models import AttemptEntry
+
+    await world.run(activities.push_branch, world.req())
+    first = AttemptLog(1, 1, world.base, entries=[AttemptEntry(1, "j1", "pushed")])
+    pr = await world.run(activities.open_or_update_pr, KEY, False, first)
+    second = AttemptLog(2, 2, world.base, entries=[AttemptEntry(2, "j2", "ci_red")])
+    await world.run(activities.open_or_update_pr, KEY, False, second)
+    log = (await world.run(activities.find_record_for_key, KEY)).log
+    assert [e.attempt for e in log.entries] == [1, 2] and log.attempts == 2
+    assert len(world.hub.comments_on(pr.number)) == 1

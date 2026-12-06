@@ -270,3 +270,22 @@ def test_X15_infra_step_names():
         "steps": [{"name": "Connect to tailnet", "conclusion": "failure"}],
     }
     assert cifacts.is_infra_job(job)
+
+
+def test_I02_marker_log_merges_entries_by_attempt():
+    from wfu.models import AttemptEntry, AttemptLog
+    from wfu.records import merge_log
+
+    one = AttemptLog(
+        1, 1, "a" * 40, entries=[AttemptEntry(1, "j1", "pushed", "b" * 40)]
+    )
+    two = AttemptLog(2, 3, "a" * 40, entries=[AttemptEntry(2, "j2", "lint_failed")])
+    merged = merge_log(one, two)
+    assert merged.entries == one.entries + two.entries
+    assert (merged.attempts, merged.sessions_used) == (2, 3)
+    redo = AttemptLog(
+        2, 4, "a" * 40, entries=[AttemptEntry(2, "j3", "pushed", "c" * 40)]
+    )
+    again = merge_log(merged, redo)
+    assert [(e.attempt, e.job_id) for e in again.entries] == [(1, "j1"), (2, "j3")]
+    assert again.sessions_used == 4

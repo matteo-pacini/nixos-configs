@@ -5,6 +5,7 @@ key's record comment on the tracking issue ``#$WFU_TRACKING_ISSUE``."""
 import asyncio
 import os
 from collections import defaultdict
+from dataclasses import replace
 from typing import Any
 
 from temporalio.exceptions import ApplicationError
@@ -67,6 +68,15 @@ async def pr_log(
         ):
             return c["id"], log
     return None
+
+
+def merge_log(old: AttemptLog, new: AttemptLog) -> AttemptLog:
+    """``new`` with ``old``'s entries kept: entries are merged by attempt
+    number, ``new``'s winning, in attempt order."""
+    by_attempt = {e.attempt: e for e in old.entries} | {
+        e.attempt: e for e in new.entries
+    }
+    return replace(new, entries=sorted(by_attempt.values(), key=lambda e: e.attempt))
 
 
 def unavailable(msg: str) -> ApplicationError:

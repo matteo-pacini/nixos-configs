@@ -246,8 +246,10 @@ async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo
                 pr = pr | {"draft": True}
         assert pr is not None
         number = pr["number"]
-        marker = render.log_comment(key, log)
         existing = await records.pr_log(key, number)
+        if existing is not None:
+            log = records.merge_log(existing[1], log)
+        marker = render.log_comment(key, log)
         if existing is None:
             reviewer = os.environ.get("WFU_REVIEWER", github.owner())
             resp = await github.api(
