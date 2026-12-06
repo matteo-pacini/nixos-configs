@@ -100,7 +100,7 @@ async def test_X15_conclusions(world, conclusion, state):
     assert (await status(world, head)).state == state
 
 
-async def test_X15_darwin_noop_rows_success_counts_as_green(world):
+async def test_X15_success_with_skipped_jobs_counts_as_green(world):
     head = await _pr(world)
     world.hub.runs = [_run(world, 41, "success", head=head)]
     world.hub.jobs[41] = GREEN_JOBS

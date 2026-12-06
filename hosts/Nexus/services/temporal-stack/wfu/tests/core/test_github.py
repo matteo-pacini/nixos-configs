@@ -186,4 +186,5 @@ def _run(
         "head_branch": KEY.branch,
         "event": "pull_request",
         "path": path,
+        "head_repository": {"full_name": "owner/repo"},
     }

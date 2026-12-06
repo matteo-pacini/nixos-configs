@@ -347,7 +347,7 @@ async def test_P13_pr_create_race_422_gives_one_pr(world):
     res = await world.run(activities.push_branch, world.req())
     # Another create lands between our listing and our POST.
     world.hub.add_pull(KEY.branch, res.head)
-    world.hub.fail("GET", r"/pulls$", 200, body=[])
+    world.hub.fail("GET", r"/pulls$", 200, body=[], times=2)
     pr = await world.run(activities.open_or_update_pr, KEY, False, _log(world))
     assert world.hub.requests("POST", r"/pulls$")
     assert (

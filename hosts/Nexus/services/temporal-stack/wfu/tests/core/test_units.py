@@ -152,7 +152,8 @@ def test_S05_classifier_names_parity_with_pr_build_yml():
     jobs = set(re.findall(r"^  ([a-z][a-z0-9-]*):$", yml, re.M))
     steps = set(re.findall(r"^\s+(?:- )?name: (.+)$", yml, re.M))
     uses = set(re.findall(r"uses: ([^@\s]+)@", yml))
-    assert set(cifacts.JOB_CLASSES) <= jobs
+    assert set(cifacts.JOB_CLASSES) | set(cifacts.INFRA_JOBS) == jobs
+    assert not set(cifacts.JOB_CLASSES) & set(cifacts.INFRA_JOBS)
     bot_steps = {"Select Attic token", "Assert a bot run pushed nothing"}
     assert bot_steps <= set(cifacts.INFRA_STEPS) and bot_steps <= steps
     assert set(cifacts.INFRA_STEPS) <= steps
