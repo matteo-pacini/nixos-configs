@@ -119,7 +119,16 @@ async def test_G08_draft_conversion_fails(ts2_env):
         assert state.park_reason == ParkReason.CI_ABNORMAL
         assert w.calls[api.CONVERT_TO_DRAFT] == 5
         assert w.record is not None and w.record.note == RecordNote.DRAFT_FAILED
-        assert len(w.comments) == 1
+        assert len(w.comments) == 1 and state.draft_pending
+        # The ready PR is not the owner's flip: the poll retries the draft.
+        await r.ff(timedelta(hours=7))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.draft_pending and not state.watch_only
+        assert w.calls[api.CONVERT_TO_DRAFT] == 10
+        del w.broken[api.CONVERT_TO_DRAFT]
+        await r.ff(timedelta(hours=6))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert not state.draft_pending and w.pr is not None and w.pr.draft
 
 
 async def test_G10_auth_fail_inside_push(ts2_env):
@@ -239,3 +248,26 @@ async def test_G05_auth_fail_in_claude_edit(ts2_env):
         await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=1))
         await r.check(Phase.AWAIT_REVIEW)
         assert [j.attempt for j in w.claude_jobs] == [1, 1]
+
+
+@pytest.mark.parametrize("name", [api.CONVERT_TO_DRAFT, api.COMMENT])
+async def test_G08_auth_fail_during_park(ts2_env, name):
+    w = World(new_key(), ci=ci(CiState.ABNORMAL))
+
+    def auth_dies(world, *args):
+        world.github_ok = False
+        raise auth().error()
+
+    w.script[name] = [auth_dies]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.until(Phase.AUTH_PARKED_GITHUB, step=timedelta(minutes=1))
+        assert state.auth_return_phase == Phase.WAIT_CI and w.records == []
+        w.github_ok = True
+        await r.ff(timedelta(hours=7))
+        await r.until(Phase.NEEDS_HUMAN, step=timedelta(minutes=1))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.CI_ABNORMAL
+        assert w.pr is not None and w.pr.draft
+        assert [c.park_reason for c in w.comments.values()] == [ParkReason.CI_ABNORMAL]
+        assert len(w.records) == 1 and state.record_written

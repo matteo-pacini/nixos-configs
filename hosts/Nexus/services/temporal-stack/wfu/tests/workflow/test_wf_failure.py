@@ -7,6 +7,7 @@ import pytest
 from wfu import api, errors
 from wfu.models import (
     AttemptLog,
+    BranchInfo,
     CiState,
     CiStatus,
     ParkReason,
@@ -296,3 +297,15 @@ async def test_Z01_pr_closed_at_marker_update(ts2_env):
         await r.until(Phase.REJECTED, step=timedelta(minutes=10))
         await r.check(Phase.REJECTED)
         assert w.records == [] and w.drafts == 0 and len(w.ref_updates) == 2
+
+
+async def test_Z03_draft_pr_without_record(ts2_env):
+    w = World(new_key(), ci=red_first())
+    w.pr = PrInfo(100, PrStatus.OPEN, True, sha(9))
+    w.log = AttemptLog(1, 1, sha(1))
+    w.branch = BranchInfo(w.key.branch, sha(9), sha(1), True)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.ADOPTED_DRAFT and state.pr == 100
+        assert w.claude_jobs == [] and w.record is not None and w.comments == {}

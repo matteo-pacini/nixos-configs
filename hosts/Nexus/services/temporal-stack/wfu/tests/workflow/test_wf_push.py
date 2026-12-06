@@ -16,6 +16,7 @@ from wfu.models import (
     ParkReason,
     Phase,
     PushResult,
+    RecordNote,
     Verdict,
     WfuState,
 )
@@ -460,3 +461,24 @@ async def test_P19_condition_flap_at_edit_with_pr(ts2_env):
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.CONDITION_FLAPPED
         assert w.pr is not None and w.pr.draft and len(w.pushes) == 1
+
+
+async def test_P22_final_pr_open_condition_not_met(ts2_env):
+    w = lint_thrice_then(default_push)
+
+    def flap(world, key, draft, log):
+        world.verdict = Verdict.PENDING
+        raise Fail(errors.CONDITION_NOT_MET).error()
+
+    w.script[api.OPEN_OR_UPDATE_PR] = [flap]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.CONDITION_FLAPPED
+        assert w.record is not None and w.record.note == RecordNote.FINAL_PUSHED
+        assert w.record.attempts_counted == 3 and len(w.ref_updates) == 1
+        await r.handle().terminate("test: restart")
+        w.verdict = Verdict.MET
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert w.prs_opened == [] and len(w.claude_jobs) == 3

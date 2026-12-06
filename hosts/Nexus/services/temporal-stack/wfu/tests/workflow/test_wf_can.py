@@ -1,12 +1,15 @@
 """Continue-as-new rows of design §8.2 on TS2."""
 
+import json
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
-from wfu import api, timing
+from wfu import api, errors, protocol, timing
+from wfu.errors import LintDetails
 from wfu.models import (
+    CiFacts,
     CiState,
     CiStatus,
     LastPushable,
@@ -15,7 +18,7 @@ from wfu.models import (
     WfuState,
 )
 from wfu_harness import Run
-from wfu_world import World, ci, new_key, sha
+from wfu_world import Fail, World, ci, new_key, removed, sha
 
 pytestmark = [pytest.mark.ts2, pytest.mark.asyncio(loop_scope="module")]
 
@@ -181,3 +184,39 @@ async def test_N04_corrupted_carried_state_with_pr(ts2_env, phase):
         assert (state.pr, state.attempt, state.base_sha) == (100, 1, sha(1))
         assert state.last_pushed_sha == w.ref_updates[0] and not state.watch_only
         assert len(w.claude_jobs) == 1 and w.prs_opened == [100]
+
+
+def largest_diff(mark: str) -> str:
+    """A two-line, non-ASCII diff whose JSON encoding is just within
+    ``protocol.MAX_DIFF`` (each "é" encodes as six bytes)."""
+    body = f"-{mark}\n+"
+    room = protocol.MAX_DIFF - len(json.dumps(body + "\n"))
+    return body + "é" * (room // len(json.dumps("é")[1:-1])) + "\n"
+
+
+async def test_N02_can_with_largest_carried_diffs(ts2_env):
+    w = World(new_key())
+    big1, big2 = largest_diff("one"), largest_diff("two")
+    assert len(json.dumps(big1)) <= protocol.MAX_DIFF
+    assert len(json.dumps(big1)) > protocol.MAX_DIFF - 8
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req: replace(removed(world, req), diff=big1),
+        lambda world, req: replace(removed(world, req), diff=big2),
+    ]
+    w.script[api.PUSH_BRANCH] = [
+        Fail(errors.LOCAL_LINT_FAILED, LintDetails(CiFacts())),
+        lambda world, req: world.push(req),
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        # EDIT(2) → PUSH continued as new carrying pending_push (big2) and
+        # last_pushable (big1).
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        pushes = [s for s in await r.inputs() if s and s.phase == Phase.PUSH]
+        [attempt_2] = [s for s in pushes if s.attempt == 2]
+        assert attempt_2.pending_push is not None
+        assert attempt_2.pending_push.diff == big2
+        assert attempt_2.last_pushable is not None
+        assert attempt_2.last_pushable.diff == big1
+        await r.check(Phase.AWAIT_REVIEW)
+        assert len(w.ref_updates) == 1

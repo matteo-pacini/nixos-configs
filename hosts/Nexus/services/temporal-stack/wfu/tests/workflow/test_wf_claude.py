@@ -90,22 +90,25 @@ async def test_A03_weekly_limit_across_can(ts2_env, monkeypatch):
 
 async def test_A04_dead_token(ts2_env):
     w = World(new_key())
-    dead = Fail(errors.CLAUDE_AUTH_FAILED, SessionDetails(1))
-    w.script[api.CLAUDE_EDIT] = [dead, dead]
+    # The runner counts a dead-token end only when a tool ran: none did.
+    dead = Fail(errors.CLAUDE_AUTH_FAILED, SessionDetails(0))
+    w.script[api.CLAUDE_EDIT] = [dead] * 8
     async with Run(ts2_env, w) as r:
         await r.start()
         state = await r.check(Phase.AUTH_PARKED_CLAUDE)
         assert state.park_reason == ParkReason.CLAUDE_AUTH
         assert w.record is not None and w.record.phase == Phase.AUTH_PARKED_CLAUDE
+        for _ in range(7):
+            await r.ff(timedelta(hours=12, minutes=30))
+            await r.check(Phase.AUTH_PARKED_CLAUDE)
+        assert len(w.claude_jobs) == 8
+        assert (await r.state()).sessions_used == 0
         await r.ff(timedelta(hours=12, minutes=30))
-        await r.check(Phase.AUTH_PARKED_CLAUDE)
-        assert len(w.claude_jobs) == 2
-        await r.ff(timedelta(hours=12))
         await r.until(Phase.AWAIT_REVIEW)
         state = await r.check(Phase.AWAIT_REVIEW)
         assert [c.kind for c in w.comments.values()] == [CommentKind.CLAUDE_AUTH]
-        assert [j.attempt for j in w.claude_jobs] == [1, 1, 1]
-        assert state.sessions_used == 3
+        assert [j.attempt for j in w.claude_jobs] == [1] * 9
+        assert state.sessions_used == 1
 
 
 @pytest.mark.parametrize("kind", [errors.CLAUDE_BILLING, errors.CLAUDE_AUTH_FAILED])
@@ -261,3 +264,17 @@ async def test_A16_usage_limit_as_sixth_session(ts2_env):
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.SESSIONS_EXHAUSTED
         assert state.sessions_used == 6 and len(w.claude_jobs) == 1
+
+
+async def test_A07_unknown_failure_counts_max_runs(ts2_env):
+    w = World(new_key())
+    w.broken[api.CLAUDE_EDIT] = Fail("PayloadsTooLarge")
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.NEEDS_HUMAN, step=timedelta(hours=1))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.SESSIONS_EXHAUSTED
+        assert state.sessions_used == 3 * timing.CLAUDE_EDIT_MAX_RUNS
+        assert (await r.facts()).activities[api.CLAUDE_EDIT] == 3
+        policy_attempts = timing.CLAUDE_EDIT_MAX_RUNS + timing.CLAUDE_EDIT_MAX_BUSY
+        assert len(w.claude_jobs) == 3 * policy_attempts

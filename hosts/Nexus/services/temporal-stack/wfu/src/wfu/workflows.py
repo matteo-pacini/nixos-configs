@@ -133,21 +133,40 @@ _SESSION_DETAILS: dict[str, type] = {
 failure type (errors.py)."""
 
 
+_NO_SESSION = frozenset(
+    {
+        errors.PATCH_DOES_NOT_APPLY,
+        errors.LEASE_REJECTED,
+        errors.REF_NOT_FOUND,
+        errors.CONDITION_NOT_MET,
+        errors.GITHUB_AUTH_FAILED,
+    }
+)
+"""claude_edit failures raised before the runner is reached."""
+
+
 def _sessions_started(err: ActivityError) -> int:
     """Sessions a failed claude_edit reports, from its error details or, after
-    a timeout, its last heartbeat; 0 for any other failure."""
+    a timeout, its last heartbeat. Any other failure counts as
+    ``timing.CLAUDE_EDIT_MAX_RUNS`` sessions, the most one activity can run,
+    so that ``MAX_SESSIONS`` ends a loop of failures the workflow cannot
+    account for."""
     cause = err.cause
     if isinstance(cause, ApplicationError):
+        if cause.type in _NO_SESSION:
+            return 0
         cls = _SESSION_DETAILS.get(cause.type or "")
-        details = _details(err, cls) if cls is not None else None
-        return details.sessions_started if details is not None else 0
-    if isinstance(cause, TimeoutError) and cause.last_heartbeat_details:
+        if cls is not None:
+            details = _details(err, cls)
+            return details.sessions_started if details is not None else 0
+    elif isinstance(cause, TimeoutError) and cause.last_heartbeat_details:
         try:
             beat = value_to_type(RelayHeartbeat, cause.last_heartbeat_details[0])
         except (TypeError, ValueError, KeyError):
-            return 0
-        return beat.sessions_started
-    return 0
+            pass
+        else:
+            return beat.sessions_started
+    return timing.CLAUDE_EDIT_MAX_RUNS
 
 
 class _Presence(Enum):
@@ -295,14 +314,20 @@ class WaitForUpstream:
         notice_id: str,
         reason: ParkReason | None = None,
         facts: CiFacts | None = None,
-    ) -> None:
-        """Best-effort comment; its failure never changes the flow."""
+    ) -> bool:
+        """Best-effort comment. False when GitHub auth failed: the workflow is
+        then AUTH_PARKED(github), returning to the current phase, which repeats
+        the notice; the caller returns."""
         try:
             await self._run(
                 api.COMMENT, CommentRequest(self._s.key, kind, notice_id, reason, facts)
             )
-        except ActivityError:
+        except ActivityError as err:
+            if _error_type(err) == errors.GITHUB_AUTH_FAILED:
+                self._auth_github()
+                return False
             workflow.logger.warning("comment %s failed", notice_id)
+        return True
 
     def _uncounted(self) -> bool:
         s = self._s
@@ -376,26 +401,32 @@ class WaitForUpstream:
         draft: bool = True,
         comment: bool = True,
         facts: CiFacts | None = None,
+        note: RecordNote | None = None,
     ) -> None:
-        """Park NEEDS_HUMAN: with a PR, convert it to draft (a failure is
-        noted, not fatal) and comment; then write the record."""
+        """Park NEEDS_HUMAN: with a PR, convert it to draft and comment; then
+        write the record. A failed conversion is noted and left to the parked
+        poll (``draft_pending``); a GitHub auth failure AUTH_PARKs back to the
+        current phase, so the whole park repeats after recovery."""
         s = self._s
-        s.park_reason = reason
-        s.record_written = False
-        note = None
         if s.pr is not None:
             if draft:
                 try:
                     await self._run(api.CONVERT_TO_DRAFT, s.key)
-                except ActivityError:
-                    note = RecordNote.DRAFT_FAILED
-            if comment:
-                await self._notice(
-                    CommentKind.PARKED,
-                    f"parked:{reason}:{s.attempt}:{s.last_pushed_sha}",
-                    reason,
-                    facts,
-                )
+                except ActivityError as err:
+                    if _error_type(err) == errors.GITHUB_AUTH_FAILED:
+                        self._auth_github()
+                        return
+                    s.draft_pending = True
+                    note = note or RecordNote.DRAFT_FAILED
+            if comment and not await self._notice(
+                CommentKind.PARKED,
+                f"parked:{reason}:{s.attempt}:{s.last_pushed_sha}",
+                reason,
+                facts,
+            ):
+                return
+        s.park_reason = reason
+        s.record_written = False
         if await self._write_record(Phase.NEEDS_HUMAN, note):
             s.phase = Phase.NEEDS_HUMAN
 
@@ -407,10 +438,11 @@ class WaitForUpstream:
 
     async def _auth_claude(self) -> None:
         s = self._s
-        s.park_reason = ParkReason.CLAUDE_AUTH
-        await self._notice(
+        if not await self._notice(
             CommentKind.CLAUDE_AUTH, f"claude_auth:{s.attempt}", ParkReason.CLAUDE_AUTH
-        )
+        ):
+            return
+        s.park_reason = ParkReason.CLAUDE_AUTH
         if await self._write_record(Phase.AUTH_PARKED_CLAUDE):
             s.auth_return_phase = Phase.EDIT
             s.phase = Phase.AUTH_PARKED_CLAUDE
@@ -472,7 +504,8 @@ class WaitForUpstream:
         if s.pr is None:
             s.phase = Phase.GONE
             return
-        await self._notice(CommentKind.KEY_GONE, f"key_gone:{s.pr}")
+        if not await self._notice(CommentKind.KEY_GONE, f"key_gone:{s.pr}"):
+            return
         s.gone_notice_sent = True
         await self._park(ParkReason.KEY_GONE_PR_OPEN, draft=False, comment=False)
 
@@ -552,7 +585,13 @@ class WaitForUpstream:
                 self._auth_github()
                 return None
             s.pending_push = None
-            if kind == errors.CONDITION_NOT_MET:
+            if kind == errors.CONDITION_NOT_MET and draft:
+                # FINAL's patch is on the branch: park rather than wait, so a
+                # later adoption cannot reopen it as a ready attempt-1 PR.
+                await self._park(
+                    ParkReason.CONDITION_FLAPPED, note=RecordNote.FINAL_PUSHED
+                )
+            elif kind == errors.CONDITION_NOT_MET:
                 s.phase = Phase.WAITING
             elif kind == errors.PR_CLOSED:
                 self._closed(err)
@@ -692,6 +731,12 @@ class WaitForUpstream:
             s.park_reason = found.record.park_reason
             s.record_written = True
             s.phase = Phase.NEEDS_HUMAN
+            return
+        if pr.draft:
+            # A bot PR is a draft only when it was parked (FINAL opens drafts,
+            # parks convert to draft), even when its record is missing.
+            reason = (log.park_reason if log else None) or ParkReason.ADOPTED_DRAFT
+            await self._park(reason, draft=False, comment=False)
             return
         ci = await self._read(api.CI_STATUS, s.key, pr.head_sha)
         if ci is None:
@@ -952,7 +997,10 @@ class WaitForUpstream:
                 await self._fresh_base()
             return
         elif ci.state == CiState.INFRA and not s.infra_notice_sent:
-            await self._notice(CommentKind.INFRA_RERUN, f"infra:{s.last_pushed_sha}")
+            if not await self._notice(
+                CommentKind.INFRA_RERUN, f"infra:{s.last_pushed_sha}"
+            ):
+                return
             s.infra_notice_sent = True
         elif ci.state == CiState.ABNORMAL:
             await self._park(ParkReason.CI_ABNORMAL)
@@ -1005,24 +1053,36 @@ class WaitForUpstream:
                     or (
                         s.phase == Phase.NEEDS_HUMAN
                         and not state.pr.draft
-                        # The only NEEDS_HUMAN park that leaves its PR ready;
-                        # every other one converts it to draft, so a ready PR
-                        # means the user's decision.
+                        # The only NEEDS_HUMAN park that leaves its PR ready,
+                        # and a park whose draft conversion is still pending;
+                        # every other one converted it to draft, so a ready
+                        # PR means the user's decision.
                         and s.park_reason != ParkReason.KEY_GONE_PR_OPEN
+                        and not s.draft_pending
                     )
                 ):
                     s.watch_only = True
                     s.phase = Phase.AWAIT_REVIEW
                 if s.phase != phase:
                     return
+                if s.draft_pending and pr_open:
+                    try:
+                        await self._run(api.CONVERT_TO_DRAFT, s.key)
+                    except ActivityError as err:
+                        if _error_type(err) == errors.GITHUB_AUTH_FAILED:
+                            self._auth_github()
+                            return
+                    else:
+                        s.draft_pending = False
         scan: ScanResult | None = await self._read(api.SCAN_MASTER)
         if scan is None:
             return
         if self._presence(scan) == _Presence.GONE:
             if not pr_open:
                 s.phase = Phase.GONE
-            elif not s.gone_notice_sent:
-                await self._notice(CommentKind.KEY_GONE, f"key_gone:{s.pr}")
+            elif not s.gone_notice_sent and await self._notice(
+                CommentKind.KEY_GONE, f"key_gone:{s.pr}"
+            ):
                 s.gone_notice_sent = True
             return
         if (
