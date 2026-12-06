@@ -215,7 +215,8 @@ class Run:
             if status != WorkflowExecutionStatus.RUNNING.value:
                 return
             backing_off = raw.pending_activities and all(
-                a.HasField("last_failure") and a.state == PendingActivityState.PENDING_ACTIVITY_STATE_SCHEDULED
+                a.HasField("last_failure")
+                and a.state == PendingActivityState.PENDING_ACTIVITY_STATE_SCHEDULED
                 for a in raw.pending_activities
             )
             if backing_off and not raw.HasField("pending_workflow_task"):
@@ -224,13 +225,16 @@ class Run:
                 due: dict[int, datetime] = {}
                 async for e in handle.fetch_history_events():
                     if e.event_type == EventType.EVENT_TYPE_TIMER_STARTED:
-                        due[e.event_id] = e.event_time.ToDatetime(
-                            UTC
-                        ) + e.timer_started_event_attributes.start_to_fire_timeout.ToTimedelta()
+                        due[e.event_id] = (
+                            e.event_time.ToDatetime(UTC)
+                            + e.timer_started_event_attributes.start_to_fire_timeout.ToTimedelta()
+                        )
                     elif e.event_type == EventType.EVENT_TYPE_TIMER_FIRED:
                         due.pop(e.timer_fired_event_attributes.started_event_id, None)
                     elif e.event_type == EventType.EVENT_TYPE_TIMER_CANCELED:
-                        due.pop(e.timer_canceled_event_attributes.started_event_id, None)
+                        due.pop(
+                            e.timer_canceled_event_attributes.started_event_id, None
+                        )
                 # A timer already due has yet to fire: not settled.
                 now = await self.env.get_current_time(handle)
                 if due and min(due.values()) > now:

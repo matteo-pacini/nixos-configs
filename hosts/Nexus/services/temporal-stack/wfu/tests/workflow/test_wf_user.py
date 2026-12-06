@@ -59,7 +59,10 @@ async def test_U03_close_in_wait_ci_then_restart(ts2_env):
         await r.handle().terminate("test: restart")
         await r.start()
         await r.check(Phase.REJECTED)
-        assert len(w.claude_jobs) == 1 and (await r.facts()).activities[api.CLAUDE_EDIT] == 0
+        assert (
+            len(w.claude_jobs) == 1
+            and (await r.facts()).activities[api.CLAUDE_EDIT] == 0
+        )
 
 
 async def test_U04_close_then_reopen(ts2_env):
@@ -253,12 +256,16 @@ async def stopped_then_rerun(ts2_env, held: str, stop: str, monkeypatch) -> None
         assert w.prs_opened == [100] and len(w.ref_updates) == 1
 
 
-@pytest.mark.parametrize("held", [api.CLAUDE_EDIT, api.PUSH_BRANCH], ids=["edit", "push"])
+@pytest.mark.parametrize(
+    "held", [api.CLAUDE_EDIT, api.PUSH_BRANCH], ids=["edit", "push"]
+)
 async def test_U14_ui_cancel(ts2_env, held, monkeypatch):
     await stopped_then_rerun(ts2_env, held, "cancel", monkeypatch)
 
 
-@pytest.mark.parametrize("held", [api.CLAUDE_EDIT, api.PUSH_BRANCH], ids=["edit", "push"])
+@pytest.mark.parametrize(
+    "held", [api.CLAUDE_EDIT, api.PUSH_BRANCH], ids=["edit", "push"]
+)
 async def test_U16_ui_terminate(ts2_env, held, monkeypatch):
     await stopped_then_rerun(ts2_env, held, "terminate", monkeypatch)
 

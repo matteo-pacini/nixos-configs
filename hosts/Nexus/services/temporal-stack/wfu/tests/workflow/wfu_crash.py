@@ -51,7 +51,11 @@ async def entered(w: World, name: str) -> None:
 async def run_scenario(
     phase: str, env, crash: Crash, step: timedelta, monkeypatch, **run_kwargs
 ) -> None:
-    held = {"prepare": api.FIND_RECORD_FOR_KEY, "edit": api.CLAUDE_EDIT, "push": api.PUSH_BRANCH}
+    held = {
+        "prepare": api.FIND_RECORD_FOR_KEY,
+        "edit": api.CLAUDE_EDIT,
+        "push": api.PUSH_BRANCH,
+    }
     w = World(new_key())
     if phase in ("waiting", "after_can"):
         w.verdict = Verdict.PENDING

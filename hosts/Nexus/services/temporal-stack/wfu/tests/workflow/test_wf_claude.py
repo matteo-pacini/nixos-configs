@@ -9,7 +9,14 @@ from temporalio import activity
 
 from wfu import api, errors, timing
 from wfu.errors import SessionDetails, UsageLimitDetails
-from wfu.models import ClaudeOutcome, ClaudeStatus, CommentKind, ParkReason, Phase, RelayHeartbeat
+from wfu.models import (
+    ClaudeOutcome,
+    ClaudeStatus,
+    CommentKind,
+    ParkReason,
+    Phase,
+    RelayHeartbeat,
+)
 from wfu_harness import Run
 from wfu_world import Fail, World, new_key
 
@@ -26,7 +33,9 @@ def limit(after: timedelta | None, sessions: int = 0):
         reset = None
         if after is not None:
             reset = activity.info().current_attempt_scheduled_time + after
-        raise Fail(errors.CLAUDE_USAGE_LIMIT, UsageLimitDetails(sessions, reset)).error()
+        raise Fail(
+            errors.CLAUDE_USAGE_LIMIT, UsageLimitDetails(sessions, reset)
+        ).error()
 
     return raise_limit
 
@@ -47,7 +56,9 @@ async def test_A01_usage_limit_with_reset(ts2_env, sessions):
         state = await r.check(Phase.AWAIT_REVIEW)
         assert state.sessions_used == sessions + 1
         assert [j.attempt for j in w.claude_jobs] == [1, 1]
-        assert any(near(t, timedelta(hours=5, minutes=5)) for t in (await r.facts()).timers)
+        assert any(
+            near(t, timedelta(hours=5, minutes=5)) for t in (await r.facts()).timers
+        )
 
 
 async def test_A02_429_without_reset(ts2_env):
@@ -208,7 +219,10 @@ async def test_A15_claude_edit_past_timeouts(ts2_env, monkeypatch):
 
 @pytest.mark.parametrize(
     ("after", "timer"),
-    [(-timedelta(hours=2), timedelta(minutes=5)), (timedelta(days=12), timedelta(days=8))],
+    [
+        (-timedelta(hours=2), timedelta(minutes=5)),
+        (timedelta(days=12), timedelta(days=8)),
+    ],
     ids=["in_the_past", "beyond_8d"],
 )
 async def test_A16_reset_at_clamped(ts2_env, after, timer):

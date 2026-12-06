@@ -51,7 +51,9 @@ def reconcile_schedule() -> Schedule:
         action=ScheduleActionStartWorkflow(
             api.RECONCILE, id=api.RECONCILE_SCHEDULE_ID, task_queue=api.TASK_QUEUE
         ),
-        spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timing.RECONCILE_INTERVAL)]),
+        spec=ScheduleSpec(
+            intervals=[ScheduleIntervalSpec(every=timing.RECONCILE_INTERVAL)]
+        ),
         policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
     )
 

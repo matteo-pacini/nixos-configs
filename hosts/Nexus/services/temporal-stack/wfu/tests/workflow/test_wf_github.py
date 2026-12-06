@@ -80,7 +80,9 @@ async def test_G05_key_unreadable_in_check(ts2_env):
     w.script[api.CHECK_CONDITION] = [auth()]
     async with Run(ts2_env, w) as r:
         await r.start()
-        assert (await r.check(Phase.AUTH_PARKED_GITHUB)).auth_return_phase == Phase.WAITING
+        assert (
+            await r.check(Phase.AUTH_PARKED_GITHUB)
+        ).auth_return_phase == Phase.WAITING
         await r.ff(timedelta(hours=7))
         await r.check(Phase.WAITING)
         assert w.calls[api.PROBE_GITHUB] == 1
@@ -90,7 +92,9 @@ async def test_G07_auth_fail_in_wait_ci(ts2_env):
     w = World(new_key(), ci=ci(CiState.PENDING))
     async with Run(ts2_env, w) as r:
         await r.start()
-        started = (await r.until(Phase.WAIT_CI, step=timedelta(minutes=1))).wait_ci_started_at
+        started = (
+            await r.until(Phase.WAIT_CI, step=timedelta(minutes=1))
+        ).wait_ci_started_at
         w.github_ok = False
         await r.ff(timedelta(minutes=10))
         state = await r.check(Phase.AUTH_PARKED_GITHUB)
@@ -146,7 +150,9 @@ async def test_G11_auth_fail_in_waiting(ts2_env):
         await r.start()
         w.github_ok = False
         await r.ff(timedelta(hours=13))
-        assert (await r.check(Phase.AUTH_PARKED_GITHUB)).auth_return_phase == Phase.WAITING
+        assert (
+            await r.check(Phase.AUTH_PARKED_GITHUB)
+        ).auth_return_phase == Phase.WAITING
         w.github_ok = True
         await r.ff(timedelta(hours=7))
         await r.check(Phase.WAITING)
@@ -157,7 +163,9 @@ async def test_G11_auth_fail_in_prepare(ts2_env):
     w.script[api.FIND_RECORD_FOR_KEY] = [auth()]
     async with Run(ts2_env, w) as r:
         await r.start()
-        assert (await r.check(Phase.AUTH_PARKED_GITHUB)).auth_return_phase == Phase.PREPARE
+        assert (
+            await r.check(Phase.AUTH_PARKED_GITHUB)
+        ).auth_return_phase == Phase.PREPARE
         await r.ff(timedelta(hours=7))
         await r.until(Phase.AWAIT_REVIEW)
         await r.check(Phase.AWAIT_REVIEW)

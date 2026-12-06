@@ -90,7 +90,9 @@ async def test_K02_running_key_not_duplicated(ts2_env):
 
 async def test_K03_start_failure_does_not_stop_reconcile(ts2_env):
     w = waiting_world()
-    w.script[api.ENSURE_WAIT_WORKFLOWS] = [Fail(errors.GITHUB_TRANSIENT, non_retryable=True)]
+    w.script[api.ENSURE_WAIT_WORKFLOWS] = [
+        Fail(errors.GITHUB_TRANSIENT, non_retryable=True)
+    ]
     async with Run(ts2_env, w) as r:
         await reconcile(r)
         assert w.started == [] and w.renders == 1
@@ -125,14 +127,18 @@ async def test_K07_scan_fails_for_24h(ts2_env, monkeypatch):
         assert state.read_backoff_step >= 1 and state.gone_seen_on is None
         assert w.calls[api.CHECK_CONDITION] == 0
         del w.broken[api.SCAN_MASTER]
-        await r.ff(timedelta(hours=12))
+        # Past the scan's next retry (≤ 6h) and the first successful
+        # iteration, which ends with its 12h±1h poll sleep.
+        await r.ff(timedelta(hours=20))
         state = await r.check(Phase.WAITING)
         assert state.read_backoff_step == 0 and w.calls[api.CHECK_CONDITION] >= 1
 
 
 async def test_K08_tracking_issue_unavailable_on_write(ts2_env):
     w = World(new_key(), verdict=Verdict.NEEDS_HUMAN)
-    w.broken[api.WRITE_RECORD] = Fail(errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True)
+    w.broken[api.WRITE_RECORD] = Fail(
+        errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True
+    )
     async with Run(ts2_env, w) as r:
         await r.start()
         state = await r.check(Phase.NEEDS_HUMAN)
@@ -147,7 +153,9 @@ async def test_K08_tracking_issue_unavailable_on_read(ts2_env):
     w.broken[api.FIND_RECORD_FOR_KEY] = Fail(
         errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True
     )
-    w.broken[api.WRITE_RECORD] = Fail(errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True)
+    w.broken[api.WRITE_RECORD] = Fail(
+        errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True
+    )
     async with Run(ts2_env, w) as r:
         await r.start()
         state = await r.check(Phase.NEEDS_HUMAN)

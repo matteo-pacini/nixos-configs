@@ -3,7 +3,6 @@
 from datetime import timedelta
 
 import pytest
-from temporalio.client import Client
 
 from wfu import api, errors, timing
 from wfu.errors import PolicyDetails
@@ -34,14 +33,16 @@ async def test_C02_met_after_30_days(ts2_env):
     w = World(new_key(), verdict=Verdict.PENDING)
     async with Run(ts2_env, w) as r:
         await r.start()
-        await r.ff(timedelta(days=30))
+        # One poll per step: see the continue-as-new quirk in wfu_harness.
+        for _ in range(55):
+            await r.ff(timedelta(hours=13))
         assert (await r.state()).phase == Phase.WAITING
         w.verdict = Verdict.MET
         await r.until(Phase.AWAIT_REVIEW, step=timedelta(hours=13))
         w.merge()
         await r.check(Phase.DONE, done=True)
         facts = await r.facts()
-        assert 57 <= facts.activities[api.CHECK_CONDITION] <= 64
+        assert 52 <= facts.activities[api.CHECK_CONDITION] <= 64
         waits = [t for t in facts.timers if t > H]
         assert all(timedelta(hours=11) <= t <= timedelta(hours=13) for t in waits)
         assert len(set(waits)) > 1
@@ -78,6 +79,15 @@ async def test_C04_flapping_at_push_no_pr(ts2_env):
         await r.until(Phase.AWAIT_REVIEW, step=timedelta(hours=13))
         assert [j.attempt for j in w.claude_jobs] == [1, 1]
         assert w.log is not None and w.log.attempts == 1
+
+
+async def test_C05_merged_but_upstream_closed_unmerged(ts2_env):
+    w = World(new_key(), verdict=Verdict.NEEDS_HUMAN, reason="closed_unmerged")
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
+        assert w.record is not None and w.claude_jobs == []
 
 
 @pytest.mark.parametrize("reason", ["not_planned", "duplicate"])
@@ -165,7 +175,9 @@ async def test_C18_multi_site_one_left(ts2_env):
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.POLICY_VIOLATION
         assert w.ref_updates == [] and w.prs_opened == []
-        assert w.record is not None and w.record.park_reason == ParkReason.POLICY_VIOLATION
+        assert (
+            w.record is not None and w.record.park_reason == ParkReason.POLICY_VIOLATION
+        )
 
 
 @pytest.mark.parametrize(

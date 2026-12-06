@@ -3,8 +3,6 @@ reordering does not, ``patched()`` keeps both, and the fixtures are
 append-only."""
 
 import hashlib
-import os
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -35,7 +33,9 @@ def load(path: Path) -> WorkflowHistory:
 
 def first_waiting_run() -> WorkflowHistory:
     """C01's first run: WAITING, scan_master then check_condition."""
-    [path] = [p for p in fixtures() if p.name == "test_C01_merged_met_first_poll-run0.json"]
+    [path] = [
+        p for p in fixtures() if p.name == "test_C01_merged_met_first_poll-run0.json"
+    ]
     return load(path)
 
 

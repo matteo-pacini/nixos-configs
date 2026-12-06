@@ -70,6 +70,4 @@ async def worker_crash(r: Run) -> None:
 @pytest.mark.parametrize("phase", PHASES)
 async def test_R19_worker_crash_java_server(ts1_env, phase, monkeypatch):
     short_activity_timeouts(monkeypatch)
-    await run_scenario(
-        phase, ts1_env, worker_crash, M, monkeypatch, max_cached=0
-    )
+    await run_scenario(phase, ts1_env, worker_crash, M, monkeypatch, max_cached=0)

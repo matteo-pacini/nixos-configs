@@ -126,7 +126,12 @@ async def test_N04_corrupted_carried_state(ts2_env):
         assert (state.attempt, state.pr, state.base_sha) == (1, 100, sha(1))
         assert not state.watch_only and state.last_pushable is None
         [job] = w.claude_jobs
-        assert (job.attempt, job.base_sha, job.fresh_base, job.ci_run) == (1, sha(1), False, None)
+        assert (job.attempt, job.base_sha, job.fresh_base, job.ci_run) == (
+            1,
+            sha(1),
+            False,
+            None,
+        )
         assert w.prs_opened == [100] and len(w.ref_updates) == 1
         w.merge()
         await r.check(Phase.DONE, done=True)
@@ -144,7 +149,9 @@ async def test_N05_await_review_interval_switch(ts2_env, can_every, monkeypatch)
         await r.ff(timedelta(days=5))
         await r.check(Phase.AWAIT_REVIEW)
         review = carried(await r.inputs(), Phase.AWAIT_REVIEW)
-        assert len(review) >= 3 and {s.await_review_started_at for s in review} == {start}
+        assert len(review) >= 3 and {s.await_review_started_at for s in review} == {
+            start
+        }
         timers = [t for t in (await r.facts()).timers if t >= timedelta(hours=12)]
         assert timers[:4] == [timedelta(hours=12)] * 4
         assert timers[4:] and set(timers[4:]) == {timedelta(days=1)}

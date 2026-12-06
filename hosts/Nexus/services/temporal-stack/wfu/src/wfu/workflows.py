@@ -70,6 +70,7 @@ _STUBS = {
 
 _TERMINAL = (Phase.DONE, Phase.GONE)
 
+
 def poll_jitter(key: TagKey, poll: int) -> timedelta:
     """Deterministic offset in ±``timing.POLL_JITTER`` for the key's
     ``poll``-th WAITING poll."""
@@ -81,7 +82,9 @@ def ci_poll_offset(step: int) -> timedelta:
     """Delay after the push of WAIT_CI's ``step``-th poll (contract decision
     5): CI_POLL_FIRST, then every CI_POLL_FAST until CI_POLL_FAST_UNTIL, then
     every CI_POLL_SLOW."""
-    fast_steps = (timing.CI_POLL_FAST_UNTIL - timing.CI_POLL_FIRST) // timing.CI_POLL_FAST
+    fast_steps = (
+        timing.CI_POLL_FAST_UNTIL - timing.CI_POLL_FIRST
+    ) // timing.CI_POLL_FAST
     return (
         timing.CI_POLL_FIRST
         + min(step, fast_steps) * timing.CI_POLL_FAST
@@ -130,7 +133,9 @@ class WaitForUpstream:
 
     @workflow.init
     def __init__(self, key: TagKey, carried: WfuState | None = None) -> None:
-        self._s = carried if carried is not None and carried.key == key else WfuState(key)
+        self._s = (
+            carried if carried is not None and carried.key == key else WfuState(key)
+        )
         self._published: Phase | None = None
         self._backed_off = False
         self._handlers: dict[Phase, Callable[[], Awaitable[None]]] = {
@@ -186,7 +191,8 @@ class WaitForUpstream:
             self._publish()
             try:
                 await self._run(
-                    api.WRITE_RECORD, self._record(Phase.CANCELLED, RecordNote.CANCELLED)
+                    api.WRITE_RECORD,
+                    self._record(Phase.CANCELLED, RecordNote.CANCELLED),
                 )
             except ActivityError:
                 workflow.logger.warning("recording the cancellation failed")
@@ -432,7 +438,10 @@ class WaitForUpstream:
         True when the phase may go on."""
         s = self._s
         now = workflow.now()
-        if s.condition_checked_at and now - s.condition_checked_at < timing.CONDITION_RECHECK:
+        if (
+            s.condition_checked_at
+            and now - s.condition_checked_at < timing.CONDITION_RECHECK
+        ):
             return True
         result = await self._check()
         if result is None:
@@ -457,11 +466,13 @@ class WaitForUpstream:
             )
         except ActivityError as err:
             kind = _error_type(err)
-            s.pending_push = None if kind != errors.GITHUB_AUTH_FAILED else s.pending_push
+            if kind == errors.GITHUB_AUTH_FAILED:
+                # pending_push stays: the return repeats the (idempotent) push.
+                self._auth_github()
+                return None
+            s.pending_push = None
             if kind == errors.CONDITION_NOT_MET:
                 s.phase = Phase.WAITING
-            elif kind == errors.GITHUB_AUTH_FAILED:
-                self._auth_github()
             else:
                 await self._park(ParkReason.SIDE_EFFECT_FAILED)
             return None
@@ -636,7 +647,10 @@ class WaitForUpstream:
                     timing.USAGE_LIMIT_FALLBACK
                     if reset_at is None
                     else min(
-                        max(reset_at + timing.USAGE_LIMIT_MARGIN - now, timing.USAGE_LIMIT_MIN),
+                        max(
+                            reset_at + timing.USAGE_LIMIT_MARGIN - now,
+                            timing.USAGE_LIMIT_MIN,
+                        ),
                         timing.USAGE_LIMIT_MAX,
                     )
                 )
@@ -770,7 +784,9 @@ class WaitForUpstream:
             return
         s.pr = opened.number
         s.pending_push = None
-        await self._park(ParkReason.ATTEMPTS_EXHAUSTED, draft=False, facts=result.lint_facts)
+        await self._park(
+            ParkReason.ATTEMPTS_EXHAUSTED, draft=False, facts=result.lint_facts
+        )
 
     async def _wait_ci(self) -> None:
         s = self._s

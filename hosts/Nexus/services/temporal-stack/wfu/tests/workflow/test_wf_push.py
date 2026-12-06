@@ -163,7 +163,9 @@ async def test_P08_patch_does_not_apply_at_push(ts2_env):
     async with Run(ts2_env, w) as r:
         await r.start()
         state = await r.check(Phase.NEEDS_HUMAN)
-        assert state.park_reason == ParkReason.PATCH_DOES_NOT_APPLY and w.ref_updates == []
+        assert (
+            state.park_reason == ParkReason.PATCH_DOES_NOT_APPLY and w.ref_updates == []
+        )
 
 
 async def test_P10_lint_fail_then_clean(ts2_env):
@@ -215,7 +217,10 @@ async def decided_during_edit(ts2_env, merge: bool) -> None:
         world.merge() if merge else world.close()
         return removed(world, req)
 
-    w.script[api.CLAUDE_EDIT] = [lambda world, req: removed(world, req), decide_during_edit]
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req: removed(world, req),
+        decide_during_edit,
+    ]
     async with Run(ts2_env, w) as r:
         await r.start()
         if merge:
@@ -255,7 +260,11 @@ async def test_P18_pr_condition_not_met_after_push(ts2_env):
         w.verdict = Verdict.MET
         await r.until(Phase.AWAIT_REVIEW, step=timedelta(hours=13))
         await r.check(Phase.AWAIT_REVIEW)
-        assert w.prs_opened == [100] and len(w.ref_updates) == 1 and len(w.claude_jobs) == 1
+        assert (
+            w.prs_opened == [100]
+            and len(w.ref_updates) == 1
+            and len(w.claude_jobs) == 1
+        )
 
 
 async def test_P19_push_condition_not_met_attempt_2_with_pr(ts2_env):
@@ -312,7 +321,9 @@ async def test_P22_final_push_condition_not_met(ts2_env):
 
 
 async def test_P22_final_push_policy_violation(ts2_env):
-    w = lint_thrice_then(Fail(errors.POLICY_VIOLATION, PolicyDetails(["binary"], ["x"])))
+    w = lint_thrice_then(
+        Fail(errors.POLICY_VIOLATION, PolicyDetails(["binary"], ["x"]))
+    )
     async with Run(ts2_env, w) as r:
         await r.start()
         state = await r.check(Phase.NEEDS_HUMAN)

@@ -222,7 +222,11 @@ class World:
         commit = self.commit_for(req)
         if self.branch is not None and self.branch.head_sha == commit:
             return PushResult(commit)
-        if self.branch is None and self.pr is not None and self.pr.status != PrStatus.OPEN:
+        if (
+            self.branch is None
+            and self.pr is not None
+            and self.pr.status != PrStatus.OPEN
+        ):
             raise Fail(
                 errors.PR_CLOSED,
                 errors.PrClosedDetails(self.pr.status == PrStatus.MERGED),
@@ -339,7 +343,9 @@ class World:
             return value if hit else w.push(req)
 
         @activity.defn(name=api.OPEN_OR_UPDATE_PR)
-        async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
+        async def open_or_update_pr(
+            key: TagKey, draft: bool, log: AttemptLog
+        ) -> PrInfo:
             hit, value = w._scripted(api.OPEN_OR_UPDATE_PR, key, draft, log)
             return value if hit else w.open_pr(draft, log)
 
@@ -399,7 +405,9 @@ def cond(verdict: Verdict, reason: str | None = None) -> Any:
     """A scripted check_condition answer."""
 
     def answer(w: World, k: TagKey) -> ConditionResult:
-        return ConditionResult(verdict, Evidence(k.condition, datetime.now(UTC), LOCK), reason)
+        return ConditionResult(
+            verdict, Evidence(k.condition, datetime.now(UTC), LOCK), reason
+        )
 
     return answer
 
@@ -410,7 +418,9 @@ def run_of(head: str) -> int:
 
 
 def red(behind_by: int | None = None) -> Callable[[World, str], CiStatus]:
-    return lambda w, head: CiStatus(CiState.RED, run_id=run_of(head), behind_by=behind_by)
+    return lambda w, head: CiStatus(
+        CiState.RED, run_id=run_of(head), behind_by=behind_by
+    )
 
 
 def ci(state: CiState) -> Callable[[World, str], CiStatus]:

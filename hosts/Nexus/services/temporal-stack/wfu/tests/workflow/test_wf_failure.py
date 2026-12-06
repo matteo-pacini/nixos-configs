@@ -35,7 +35,10 @@ async def test_F01_retries_exhausted_push_or_pr(ts2_env, name):
         await r.until(Phase.NEEDS_HUMAN, step=M)
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.SIDE_EFFECT_FAILED
-        assert w.record is not None and w.record.park_reason == ParkReason.SIDE_EFFECT_FAILED
+        assert (
+            w.record is not None
+            and w.record.park_reason == ParkReason.SIDE_EFFECT_FAILED
+        )
         assert w.calls[name] == 5
 
 
@@ -208,7 +211,10 @@ async def test_Z06_legitimate_large_tag_drop(ts2_env):
     async with Run(ts2_env, w) as r:
         await r.start()
         w.remove_tag()
-        w.script[api.SCAN_MASTER] = [Fail(errors.SUSPICIOUS_SCAN), accepted_on_second_sha]
+        w.script[api.SCAN_MASTER] = [
+            Fail(errors.SUSPICIOUS_SCAN),
+            accepted_on_second_sha,
+        ]
         await r.ff(timedelta(hours=13))
         state = await r.check(Phase.WAITING)
         assert state.gone_seen_on == sha(w.master)
