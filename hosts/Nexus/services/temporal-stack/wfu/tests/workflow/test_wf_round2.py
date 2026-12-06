@@ -4,6 +4,7 @@ without a base, invalid requests, notices after a decision, and closing
 records."""
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -24,7 +25,8 @@ from wfu.models import (
     Verdict,
     WfuState,
 )
-from wfu.workflows import Reconcile
+from wfu.worker import ensure_schedule
+from wfu.workflows import NOTES_MAX, Reconcile, attempt_notes
 from wfu_harness import Run
 from wfu_world import Fail, World, ci, new_key, red_first, removed, sha
 
@@ -309,3 +311,85 @@ async def test_K01_readded_key_after_gone_starts_clean(ts2_env):
         await r.until(Phase.AWAIT_REVIEW, step=M)
         await r.check(Phase.AWAIT_REVIEW)
         assert len(w.claude_jobs) == 1
+
+
+async def test_K09_restart_keeps_a_paused_schedule(ts2_env):
+    client = ts2_env.client
+    await ensure_schedule(client)
+    handle = client.get_schedule_handle(api.RECONCILE_SCHEDULE_ID)
+    try:
+        await handle.pause(note="owner: hold reconcile")
+        await ensure_schedule(client)
+        state = (await handle.describe()).schedule.state
+        assert state.paused and state.note == "owner: hold reconcile"
+    finally:
+        await handle.delete()
+
+
+async def test_K08_tracking_issue_back_within_one_poll(ts2_env):
+    w = World(new_key(), verdict=Verdict.NEEDS_HUMAN)
+    w.broken[api.WRITE_RECORD] = Fail(
+        errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True
+    )
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.TRACKING_ISSUE_UNAVAILABLE
+        assert state.pending_record is not None
+        assert state.pending_record.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
+        del w.broken[api.WRITE_RECORD]
+        await r.ff(timedelta(hours=7))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
+        assert state.record_written and w.record is not None
+        assert w.record.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
+
+
+@pytest.mark.parametrize(("behind", "fresh"), [(20, False), (21, True)])
+async def test_P23_fresh_base_boundary(ts2_env, behind, fresh):
+    w = World(new_key(), ci=red_first(behind_by=behind))
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.WAIT_CI, step=M)
+        w.advance_master(behind)
+        await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=30))
+        await r.check(Phase.AWAIT_REVIEW)
+        second = w.claude_jobs[1]
+        assert second.fresh_base == fresh
+        assert second.base_sha == (sha(1 + behind) if fresh else sha(1))
+
+
+async def test_P01_attempt_notes_reach_the_marker(ts2_env):
+    w = World(new_key())
+    long_risks = "r" * 2000
+
+    def with_notes(world, req):
+        return replace(
+            removed(world, req), summary="dropped the tag", risk_notes=long_risks
+        )
+
+    w.script[api.CLAUDE_EDIT] = [with_notes]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert w.pushes[0].notes == attempt_notes("dropped the tag", long_risks)
+        assert w.log is not None
+        [entry] = w.log.entries
+        assert entry.notes.startswith("dropped the tag\n\nRisks: rrr")
+        assert len(entry.notes) == NOTES_MAX
+
+
+async def test_P11_final_push_carries_its_patchs_notes(ts2_env):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req, n=n: replace(removed(world, req), summary=f"try {n}")
+        for n in (1, 2, 3)
+    ]
+    w.script[api.PUSH_BRANCH] = [LINT, LINT, LINT, lambda world, req: world.push(req)]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.check(Phase.NEEDS_HUMAN)
+        final = w.pushes[3]
+        assert final.final and final.notes == "try 3"
+        assert w.log is not None and [e.notes for e in w.log.entries] == ["try 3"]

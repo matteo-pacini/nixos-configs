@@ -266,7 +266,12 @@ class World:
         if self.pr is None and self.verdict != Verdict.MET:
             raise Fail(errors.CONDITION_NOT_MET).error()
         assert self.branch is not None
-        self.log = log
+        # Core keeps the marker's earlier entries, replacing one of the same
+        # attempt and job.
+        earlier = [] if self.log is None else self.log.entries
+        added = {(e.attempt, e.job_id) for e in log.entries}
+        kept = [e for e in earlier if (e.attempt, e.job_id) not in added]
+        self.log = replace(log, entries=kept + log.entries)
         if self.pr is None:
             self.pr = PrInfo(self.next_pr, PrStatus.OPEN, draft, self.branch.head_sha)
             self.prs_opened.append(self.next_pr)

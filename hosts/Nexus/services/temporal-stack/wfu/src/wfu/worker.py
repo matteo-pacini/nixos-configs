@@ -62,13 +62,15 @@ def reconcile_schedule() -> Schedule:
 
 async def ensure_schedule(client: Client) -> None:
     """Create the reconcile schedule, or update an existing one to
-    ``reconcile_schedule()``."""
+    ``reconcile_schedule()``, keeping its state: a schedule the owner paused
+    stays paused, with its note."""
     schedule = reconcile_schedule()
     try:
         await client.create_schedule(api.RECONCILE_SCHEDULE_ID, schedule)
     except ScheduleAlreadyRunningError:
 
-        def update(_: ScheduleUpdateInput) -> ScheduleUpdate:
+        def update(current: ScheduleUpdateInput) -> ScheduleUpdate:
+            schedule.state = current.description.schedule.state
             return ScheduleUpdate(schedule=schedule)
 
         await client.get_schedule_handle(api.RECONCILE_SCHEDULE_ID).update(update)
