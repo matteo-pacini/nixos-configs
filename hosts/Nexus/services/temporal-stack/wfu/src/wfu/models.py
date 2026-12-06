@@ -492,7 +492,9 @@ class WfuState:
     succeeded; only then may a missing record be taken as deleted by the
     owner. ``draft_pending`` is true while the current park's
     convert_to_draft has not succeeded: the parked loop retries it, and a PR
-    that is still ready is not the owner's ready flip.
+    that is still ready is not the owner's ready flip. ``pending_notice`` is
+    a park's or AUTH_PARKED(claude)'s comment that GitHub auth failure kept
+    from being posted; the parked loop posts it once auth works.
     ``gone_seen_on`` is the master SHA of the last scan the key was absent
     from (None once present again). ``fresh_base`` asks the next EDIT to start
     from ``base_sha`` rather than the remote bot head. ``lint_facts`` feed the
@@ -526,3 +528,4 @@ class WfuState:
     read_backoff_step: int = 0
     record_written: bool = False
     draft_pending: bool = False
+    pending_notice: CommentRequest | None = None
