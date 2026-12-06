@@ -32,14 +32,14 @@ MAX_QUOTED = 4000
 _CONTROL = re.compile(
     r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]"
 )
-_BIDI = re.compile("[؜‎‏‪-‮⁦-⁩]")
+BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 def neutralise(text: str) -> str:
     """Claude's free text made inert for GitHub: escapes and control and
     bidi characters dropped, backticks removed, ``@`` → ``(at)``, ``://`` →
     ``[:]//``, ``www.`` → ``www[.]``, capped at MAX_QUOTED characters."""
-    text = _BIDI.sub("", _CONTROL.sub("", unicodedata.normalize("NFKC", text)))
+    text = BIDI.sub("", _CONTROL.sub("", unicodedata.normalize("NFKC", text)))
     text = text.replace("`", "'").replace("@", "(at)").replace("://", "[:]//")
     return re.sub(r"(?i)www\.", "www[.]", text)[:MAX_QUOTED]
 

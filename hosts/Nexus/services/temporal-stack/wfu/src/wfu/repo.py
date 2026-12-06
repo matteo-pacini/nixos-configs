@@ -6,15 +6,22 @@ The clone lives at ``$WFU_STATE_DIR/repo`` and is fetched from
 with hooks, fsmonitor, system and global config off. The installation token
 reaches git only as an ``http.<origin>.extraheader`` entry in the
 subprocess environment (``GIT_CONFIG_COUNT``), never in argv, the
-process environment or a file. Operations that use the clone hold ``LOCK``.
+process environment or a file. Operations that use the clone hold ``LOCK``,
+taken with ``locked()``.
 """
 
 import asyncio
 import base64
 import json
 import os
+import re
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from temporalio import activity
 
 from temporalio.exceptions import ApplicationError
 
@@ -23,6 +30,26 @@ from wfu.models import BranchInfo, LockRevs, TagKey, TagSite
 
 LOCK = asyncio.Lock()
 MASTER = "refs/remotes/origin/master"
+_AUTH_REFUSED = re.compile(
+    rb"Authentication failed|could not read Username|returned error: 40[13]"
+)
+
+
+@asynccontextmanager
+async def locked() -> AsyncIterator[None]:
+    """Hold ``LOCK``, heartbeating while waiting for it when inside an
+    activity: the holder may keep it for minutes."""
+    while True:
+        try:
+            await asyncio.wait_for(LOCK.acquire(), timeout=evidence.HEARTBEAT_EVERY)
+            break
+        except TimeoutError:
+            if activity.in_activity():
+                activity.heartbeat()
+    try:
+        yield
+    finally:
+        LOCK.release()
 
 
 class GitError(Exception):
@@ -48,8 +75,12 @@ def _env(token: str | None, extra: dict[str, str] | None) -> dict[str, str]:
     ]
     if token:
         cred = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        u = urlsplit(remote_url())
         config.append(
-            ("http.https://github.com/.extraheader", f"AUTHORIZATION: basic {cred}")
+            (
+                f"http.{u.scheme}://{u.netloc}/.extraheader",
+                f"AUTHORIZATION: basic {cred}",
+            )
         )
     env = {
         k: v
@@ -114,6 +145,21 @@ async def run(
     return proc.returncode or 0, out
 
 
+async def network(*args: str, permissions: dict[str, str]) -> bytes:
+    """A git call that talks to the remote, with an installation token.
+
+    On failure the cached tokens are dropped, so a retry mints afresh; a
+    refusal by the server is GitHubAuthFailed, anything else GitError.
+    """
+    try:
+        return await git(*args, token=await github.token(permissions))
+    except GitError as e:
+        github.forget_tokens()
+        if _AUTH_REFUSED.search(e.stderr):
+            raise github.auth_failed(f"git {args[0]}: credentials refused") from None
+        raise
+
+
 async def fetch(permissions: dict[str, str] = github.READ) -> str:
     """Create the clone if needed and fetch master and every ``wait-for/*``
     branch (pruned); returns master's SHA. Caller holds LOCK."""
@@ -121,7 +167,7 @@ async def fetch(permissions: dict[str, str] = github.READ) -> str:
         path().mkdir(parents=True, exist_ok=True)
         await git("init", "-q", "-b", "wfu-unused")
     await git("config", "remote.origin.url", remote_url())
-    await git(
+    await network(
         "fetch",
         "-q",
         "--prune",
@@ -129,7 +175,7 @@ async def fetch(permissions: dict[str, str] = github.READ) -> str:
         "origin",
         f"+refs/heads/master:{MASTER}",
         "+refs/heads/wait-for/*:refs/remotes/origin/wait-for/*",
-        token=await github.token(permissions),
+        permissions=permissions,
     )
     return await rev_parse(MASTER)
 
@@ -176,9 +222,21 @@ async def show(rev: str, file: str) -> bytes | None:
 
 
 async def grep_tags(rev: str) -> list[tags.GrepHit]:
-    out = await git(
-        "grep", "-nIE", tags.GREP_PATTERN, rev, "--", *tags.GREP_EXCLUDES, check=False
+    """Every tag-like line at ``rev``. Raises GitError when git grep fails
+    (exit > 1; exit 1 only means no match)."""
+    args = ("grep", "-nIE", tags.GREP_PATTERN, rev, "--", *tags.GREP_EXCLUDES)
+    proc = await asyncio.create_subprocess_exec(
+        "git",
+        *args,
+        cwd=path(),
+        env=_env(None, None),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
+    out, err = await proc.communicate()
+    if proc.returncode and proc.returncode > 1:
+        raise GitError(args, proc.returncode, err)
     return tags.parse_grep(out.decode(errors="replace"), rev)
 
 
@@ -249,7 +307,7 @@ async def prepare_bundle(
     ``BASE_MAX_BEHIND`` or the branch is not above it, LeaseRejected when the
     branch has a commit not by the bot.
     """
-    async with LOCK:
+    async with locked():
         master = await fetch()
         await validate_base(base_sha, master)
         head = await remote_head(key)
@@ -270,14 +328,22 @@ async def prepare_bundle(
 
 
 async def prompt_context(key: TagKey, start_sha: str) -> tuple[list[TagSite], str]:
-    """The key's sites at ``start_sha`` and the evidence sentence from the
-    evidence cache (refreshed when older than
-    ``timing.EVIDENCE_REUSE_MAX_AGE``), restricted strings only."""
-    async with LOCK:
+    """The key's sites and the evidence sentence from the evidence cache
+    (refreshed when older than ``timing.EVIDENCE_REUSE_MAX_AGE``), restricted
+    strings only.
+
+    The sites are those at the base of the key's branch when ``start_sha``
+    is its remote head (a later attempt, whose start has none left), else
+    those at ``start_sha``.
+    """
+    async with locked():
         master = await fetch()
         if not await exists(start_sha):
             raise patch_error("start_sha unknown")
-        key_sites = await sites(key, start_sha)
+        at = start_sha
+        if await remote_head(key) == start_sha and (info := await branch_info(key)):
+            at = info.base_sha
+        key_sites = await sites(key, at)
         lock = await lock_revs(master)
     result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
     return key_sites, render.evidence_sentence(key, result)

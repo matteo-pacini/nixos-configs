@@ -15,6 +15,13 @@ from wfu import errors, github, repo
 from wfu.models import CiErrorClass, CiFacts, CiFailure, LintFact, TagKey
 
 PR_BUILD = ".github/workflows/pr-build.yml"
+
+
+def is_pr_build(run: dict[str, Any]) -> bool:
+    """A run of pr-build.yml (``path`` may carry an ``@ref`` suffix)."""
+    return str(run.get("path", "")).split("@", 1)[0] == PR_BUILD
+
+
 JOB_CLASSES = {
     "eval": CiErrorClass.EVAL,
     "repo-lint": CiErrorClass.LINT,
@@ -45,14 +52,14 @@ TRANSIENT_RE = re.compile(
     r"received a shutdown signal|HTTP error 5\d\d"
 )
 _PRINTABLE = re.compile(r"[ -~]{1,120}")
-_TIMESTAMP = re.compile(r"^﻿?\S+Z ", re.M)
+_TIMESTAMP = re.compile(r"^\ufeff?\S+Z ", re.M)
 _ESCAPES = re.compile(
     r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f\x7f]"
 )
 _LOCATION = re.compile(
     r"([A-Za-z0-9_+-][A-Za-z0-9_./+-]*\.[a-z]{1,4}):(\d{1,6}):(\d{1,4})"
 )
-_QUOTED = re.compile(r"['‘\"]([A-Za-z_][A-Za-z0-9_'-]{1,39})['’\"]")
+_QUOTED = re.compile(r"['\u2018\"]([A-Za-z_][A-Za-z0-9_'-]{1,39})['\u2019\"]")
 _EXIT = re.compile(r"##\[error\]Process completed with exit code (\d+)\.")
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_'-]{1,39}")
 MAX_NAMES = 10
@@ -186,7 +193,7 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
     if resp.status == 404:
         return CiFacts(degraded=True)
     run = resp.check().json()
-    if run.get("path") != PR_BUILD or run.get("head_branch") != key.branch:
+    if not is_pr_build(run) or run.get("head_branch") != key.branch:
         return CiFacts(degraded=True)
     head = run["head_sha"]
     attempt = int(run_attempt or run.get("run_attempt") or 1)
@@ -201,7 +208,9 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
         .check()
         .json()["jobs"]
     )
-    async with repo.LOCK:
+    failed = [j for j in jobs if j.get("conclusion") in FAILED]
+    logs = {j["id"]: await _job_log(j["id"]) for j in failed}
+    async with repo.locked():
         await repo.fetch()
         if not await repo.exists(head):
             return CiFacts(degraded=True)
@@ -209,10 +218,8 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
         failures: list[CiFailure] = []
         lint: list[LintFact] = []
         degraded = False
-        for job in jobs:
-            if job.get("conclusion") not in FAILED:
-                continue
-            log = await _job_log(job["id"])
+        for job in failed:
+            log = logs[job["id"]]
             if log is None:
                 degraded, log = True, ""
             exits = _EXIT.findall(log)

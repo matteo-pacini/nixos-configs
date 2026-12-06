@@ -12,6 +12,7 @@ from temporalio.exceptions import ApplicationError
 from wfu import errors, evidence, gate, github, records, render, repo, tags, timing
 from wfu.errors import LintDetails, PolicyDetails, PrClosedDetails
 from wfu.models import (
+    ConditionResult,
     CiFacts,
     LintFact,
     PrStatus,
@@ -48,7 +49,8 @@ def _validate(req: PushRequest) -> None:
     if (
         not m.strip()
         or len(m) > MAX_MESSAGE
-        or re.search(r"[\x00-\x08\x0b-\x1f\x7f‪-‮⁦-⁩]", m)
+        or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", m)
+        or render.BIDI.search(m)
         or not m.split("\n", 1)[0].strip()
     ):
         raise _policy("message", "commit message rejected")
@@ -190,25 +192,59 @@ async def _first_parent_of_master(base: str, master: str) -> bool:
     return base in chain.decode().split()
 
 
+async def _raise_if_pr_closed(key: TagKey) -> None:
+    if pr := await records.latest_pr(key, github.PUSH):
+        info = records.pr_info(pr)
+        if info.status != PrStatus.OPEN:
+            raise ApplicationError(
+                "the key's PR is closed",
+                PrClosedDetails(info.status == PrStatus.MERGED),
+                type=errors.PR_CLOSED,
+                non_retryable=True,
+            )
+
+
+async def _condition(key: TagKey, master: str) -> ConditionResult:
+    lock = await repo.lock_revs(master)
+    result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
+    if result.verdict != Verdict.MET:
+        raise ApplicationError(
+            "condition no longer met",
+            type=errors.CONDITION_NOT_MET,
+            non_retryable=True,
+        )
+    return result
+
+
+async def _body_and_lints(
+    req: PushRequest,
+    master: str,
+    c: str,
+    result: ConditionResult,
+    changes: list[gate.FileChange],
+) -> tuple[str, list[LintFact]]:
+    sites = await repo.sites(req.key, req.base_sha)
+    body = render.pr_body(req.key, sites, result, req.message)
+    return body, await lints(master, req.base_sha, c, body, changes)
+
+
 async def push(req: PushRequest) -> PushResult:
     """Design §5.1, steps 1-9 in order. Raises PrClosed, KeyGone,
     PatchDoesNotApply, LeaseRejected, ConditionNotMet, PolicyViolation,
-    LocalLintFailed (recorded in the result instead when ``final``)."""
+    LocalLintFailed (recorded in the result instead when ``final``),
+    GitHubTransient and GitHubAuthFailed.
+
+    A ``final`` push found already done (a lost completion) reports its lint
+    facts again.
+    """
     _validate(req)
     key: TagKey = req.key
-    async with repo.LOCK:
+    async with repo.locked():
         master = await repo.fetch(github.PUSH)
         _beat()
         remote = await repo.remote_head(key)
-        if remote is None and (pr := await records.latest_pr(key, github.PUSH)):
-            info = records.pr_info(pr)
-            if info.status != PrStatus.OPEN:
-                raise ApplicationError(
-                    "the key's PR is closed",
-                    PrClosedDetails(info.status == PrStatus.MERGED),
-                    type=errors.PR_CLOSED,
-                    non_retryable=True,
-                )
+        if remote is None:
+            await _raise_if_pr_closed(key)
         if not await repo.sites(key, master):
             raise ApplicationError(
                 "the key is gone from master", type=errors.KEY_GONE, non_retryable=True
@@ -220,27 +256,17 @@ async def push(req: PushRequest) -> PushResult:
         c = await build_commit(req)
         lease = await _compare(req, c, remote)
         if lease is _DONE:
-            return PushResult(c)
+            return await _done(req, master, c)
 
         await repo.validate_base(req.base_sha, master)
         if remote is None and not await _first_parent_of_master(req.base_sha, master):
             raise repo.patch_error("a new branch's base must be a master tip")
 
-        lock = await repo.lock_revs(master)
-        result = await evidence.get(key, lock, timing.EVIDENCE_REUSE_MAX_AGE)
-        if result.verdict != Verdict.MET:
-            raise ApplicationError(
-                "condition no longer met",
-                type=errors.CONDITION_NOT_MET,
-                non_retryable=True,
-            )
+        result = await _condition(key, master)
         _beat()
 
         changes = await gate.check(key, req.base_sha, c)
-        body = render.pr_body(
-            key, await repo.sites(key, req.base_sha), result, req.message
-        )
-        facts = await lints(master, req.base_sha, c, body, changes)
+        body, facts = await _body_and_lints(req, master, c, result, changes)
         _beat()
 
         if gate.tripwire(req.message) or gate.tripwire(body):
@@ -260,14 +286,14 @@ async def push(req: PushRequest) -> PushResult:
 
         ref = f"refs/heads/{key.branch}"
         try:
-            await repo.git(
+            await repo.network(
                 "push",
                 "-q",
                 "--porcelain",
                 f"--force-with-lease={ref}:{lease}",
                 "origin",
                 f"{c}:{ref}",
-                token=await github.token(github.PUSH),
+                permissions=github.PUSH,
             )
         except repo.GitError:
             await repo.fetch(github.PUSH)
@@ -276,8 +302,19 @@ async def push(req: PushRequest) -> PushResult:
                 raise ApplicationError(
                     "git push failed", type=errors.GITHUB_TRANSIENT
                 ) from None
+            if now is None:
+                await _raise_if_pr_closed(key)
             if await _compare(req, c, now) is _DONE:
-                return PushResult(c)
+                return PushResult(c, CiFacts(lint=facts) if facts else None)
             raise repo.lease_error("the remote moved during the push") from None
         await repo.git("update-ref", f"refs/remotes/origin/{key.branch}", c)
+    return PushResult(c, CiFacts(lint=facts) if facts else None)
+
+
+async def _done(req: PushRequest, master: str, c: str) -> PushResult:
+    if not req.final:
+        return PushResult(c)
+    result = await _condition(req.key, master)
+    changes = await gate.changes(req.base_sha, c)
+    _, facts = await _body_and_lints(req, master, c, result, changes)
     return PushResult(c, CiFacts(lint=facts) if facts else None)

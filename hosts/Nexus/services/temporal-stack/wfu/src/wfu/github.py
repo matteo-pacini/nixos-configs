@@ -38,8 +38,13 @@ MAX_REDIRECTS = 5
 READ = {"contents": "read", "metadata": "read"}
 PUSH = {"contents": "write", "pull_requests": "read", "metadata": "read"}
 PULLS = {"contents": "read", "pull_requests": "write", "metadata": "read"}
+PULLS_READ = {"contents": "read", "pull_requests": "read", "metadata": "read"}
 CI = {"actions": "read", "pull_requests": "read", "metadata": "read"}
 ISSUES = {"issues": "write", "metadata": "read"}
+ISSUES_READ = {"issues": "read", "metadata": "read"}
+SECONDARY_LIMIT_DELAY = 60
+"""Seconds to wait on a secondary rate limit that names no delay ("wait
+at least one minute")."""
 
 TOKEN_MAX_AGE = 50 * 60
 _tokens: dict[frozenset[tuple[str, str]], tuple[str, float]] = {}
@@ -63,15 +68,23 @@ def bot_email() -> str:
 
 
 def is_bot_user(user: dict[str, Any] | None) -> bool:
-    return bool(user) and user.get("login") == bot_login() and user.get("type") == "Bot"
+    """The App's bot user: login, type and the stable user id."""
+    return (
+        bool(user)
+        and user.get("login") == bot_login()
+        and user.get("type") == "Bot"
+        and str(user.get("id")) == os.environ["WFU_BOT_USER_ID"]
+    )
 
 
 def is_bot_content(item: dict[str, Any]) -> bool:
-    """A comment or issue the App wrote: bot author and
-    ``performed_via_github_app`` naming the App."""
-    app = item.get("performed_via_github_app") or {}
-    return (
-        is_bot_user(item.get("user")) and app.get("slug") == os.environ["WFU_APP_SLUG"]
+    """A comment or issue the App wrote: the bot user as author, and no
+    ``performed_via_github_app`` naming another App."""
+    # Whether GitHub sets performed_via_github_app on comments made with an
+    # installation token is unverified, so its absence is accepted.
+    app = item.get("performed_via_github_app")
+    return is_bot_user(item.get("user")) and (
+        not app or app.get("slug") == os.environ["WFU_APP_SLUG"]
     )
 
 
@@ -187,8 +200,14 @@ def _request_sync(
             continue
         if status >= 500:
             raise _transient(f"HTTP {status} from {_redact(url)}", _retry_delay(hdrs))
-        if status in (403, 429) and (delay := _retry_delay(hdrs)) is not None:
-            raise _transient(f"rate limited by {_redact(url)}", delay)
+        if status in (403, 429):
+            delay = _retry_delay(hdrs)
+            if delay is None and (
+                status == 429 or b"secondary rate limit" in body.lower()
+            ):
+                delay = SECONDARY_LIMIT_DELAY
+            if delay is not None:
+                raise _transient(f"rate limited by {_redact(url)}", delay)
         if status == 401 and authed and "Authorization" in headers:
             forget_tokens()
             raise auth_failed(f"HTTP 401 from {_redact(url)}")

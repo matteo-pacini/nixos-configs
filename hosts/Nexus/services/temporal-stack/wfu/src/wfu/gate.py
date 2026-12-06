@@ -65,6 +65,14 @@ class FileChange:
     new: list[str] = field(default_factory=list)
 
 
+def _utf8(path: str) -> bool:
+    try:
+        path.encode()
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def _norm(line: str) -> str:
     return " ".join(line.split())
 
@@ -101,6 +109,8 @@ def evaluate(
             )
         if c.binary:
             out.append(("binary", c.path))
+        if not all(map(_utf8, (c.path, c.old_path))):
+            out.append(("non_utf8_path", c.path))
         if policy.is_denied(c.path) or policy.is_denied(c.old_path):
             out.append(("denied_path", c.path))
         genuinely_new = Counter(map(_norm, c.new)) - Counter(map(_norm, c.old))
@@ -141,10 +151,13 @@ async def changes(base: str, head: str) -> list[FileChange]:
         old_mode, new_mode, old_sha, new_sha, status = raw[i].decode()[1:].split(" ")
         status = status[0]
         if status in "RC":
-            old_path, new_path = raw[i + 1].decode(), raw[i + 2].decode()
+            old_path, new_path = (
+                raw[i + 1].decode(errors="surrogateescape"),
+                raw[i + 2].decode(errors="surrogateescape"),
+            )
             i += 3
         else:
-            old_path = new_path = raw[i + 1].decode()
+            old_path = new_path = raw[i + 1].decode(errors="surrogateescape")
             i += 2
         c = FileChange(status, new_path, old_path, old_mode, new_mode)
         for sha, mode, side in ((old_sha, old_mode, "old"), (new_sha, new_mode, "new")):
@@ -155,11 +168,11 @@ async def changes(base: str, head: str) -> list[FileChange]:
     by_path = {c.path: c for c in out}
     j = 0
     while j < len(stats) - 1:
-        added, deleted, name = stats[j].decode().split("\t")
+        added, deleted, name = stats[j].decode(errors="surrogateescape").split("\t")
         if name:
             j += 1
         else:
-            name = stats[j + 2].decode()
+            name = stats[j + 2].decode(errors="surrogateescape")
             j += 3
         c = by_path[name]
         if added == "-":

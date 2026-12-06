@@ -88,7 +88,7 @@ def _write(path: Path, data: dict) -> None:
 
 @activity.defn(name=api.SCAN_MASTER)
 async def scan_master() -> ScanResult:
-    async with repo.LOCK:
+    async with repo.locked():
         sha = await repo.fetch()
         hits = await repo.grep_tags(sha)
         lock = await repo.lock_revs(sha)
@@ -99,9 +99,13 @@ async def scan_master() -> ScanResult:
 
 @activity.defn(name=api.CHECK_CONDITION)
 async def check_condition(key: TagKey) -> ConditionResult:
-    async with repo.LOCK:
+    async with repo.locked():
         lock = await repo.lock_revs(await repo.fetch())
-    return await evidence.get(key, lock, timing.EVIDENCE_REFRESH_MIN)
+    # WAITING polls up to POLL_JITTER early; a full EVIDENCE_REFRESH_MIN
+    # would answer those polls from the cache and double the real interval.
+    return await evidence.get(
+        key, lock, timing.EVIDENCE_REFRESH_MIN - timing.POLL_JITTER
+    )
 
 
 @activity.defn(name=api.ENSURE_WAIT_WORKFLOWS)
@@ -146,7 +150,7 @@ async def find_record_for_key(key: TagKey) -> Record:
     if pr:
         found = await records.pr_log(key, pr["number"])
         log = found[1] if found else None
-    async with repo.LOCK:
+    async with repo.locked():
         await repo.fetch()
         branch = await repo.branch_info(key)
     found_record = await records.record_comment(key)
@@ -186,8 +190,8 @@ async def _draft(node_id: str) -> None:
 
 @activity.defn(name=api.OPEN_OR_UPDATE_PR)
 async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
-    async with repo.LOCK:
-        master = await repo.fetch(github.PULLS)
+    async with repo.locked():
+        master = await repo.fetch()
         branch = await repo.branch_info(key)
         if branch is None:
             if (pr := await records.latest_pr(key)) and records.pr_info(
@@ -289,7 +293,7 @@ async def ci_status(key: TagKey, head: str) -> CiStatus:
         .json()
     )
     mergeable = full.get("mergeable")
-    async with repo.LOCK:
+    async with repo.locked():
         master = await repo.fetch()
         branch = await repo.branch_info(key)
         behind = await repo.count(branch.base_sha, master) if branch else None
@@ -304,11 +308,7 @@ async def ci_status(key: TagKey, head: str) -> CiStatus:
         .check()
         .json()["workflow_runs"]
     )
-    runs = [
-        r
-        for r in runs
-        if r.get("path") == cifacts.PR_BUILD and r.get("head_sha") == head
-    ]
+    runs = [r for r in runs if cifacts.is_pr_build(r) and r.get("head_sha") == head]
     if not runs:
         return CiStatus(
             CiState.CONFLICT if mergeable is False else CiState.NO_RUN,
@@ -365,12 +365,16 @@ async def pr_state(key: TagKey) -> PrState:
         return PrState(None)
     n = pr["number"]
     full = (
-        (await github.api("GET", f"/repos/{github.repo()}/pulls/{n}", github.PULLS))
+        (
+            await github.api(
+                "GET", f"/repos/{github.repo()}/pulls/{n}", github.PULLS_READ
+            )
+        )
         .check()
         .json()
     )
     commits = await github.paginate(
-        f"/repos/{github.repo()}/pulls/{n}/commits", github.PULLS
+        f"/repos/{github.repo()}/pulls/{n}/commits", github.PULLS_READ
     )
     email = github.bot_email()
     non_bot = any(
@@ -388,7 +392,7 @@ async def comment(req: CommentRequest) -> None:
         marker = render.notice_marker(req.key, req.notice_id)
         if any(
             marker in c["body"]
-            for c in await records.bot_comments(pr["number"], github.PULLS)
+            for c in await records.bot_comments(pr["number"], github.PULLS_READ)
         ):
             return
         body = render.notice_comment(

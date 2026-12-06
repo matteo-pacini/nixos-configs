@@ -4,6 +4,8 @@ master's locked nixpkgs revisions. Only this module produces ``Evidence``."""
 import asyncio
 import os
 import re
+import tempfile
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -21,7 +23,7 @@ NIXPKGS = "nixos/nixpkgs"
 _VERSION_RE = re.compile(r"[A-Za-z0-9._+-]{1,40}")
 _SHA_RE = re.compile(r"[0-9a-f]{7,40}")
 _BY_NAME_VERSION = re.compile(r'^\s*version\s*=\s*"([^"]+)";', re.M)
-_PYTHON_SETS = ("python314Packages", "python313Packages")
+_download_lock = threading.Lock()
 
 
 def _restricted(pattern: re.Pattern[str], value: object) -> str | None:
@@ -147,12 +149,13 @@ async def _discussion(c: _Check, owner: str, repo: str, n: str) -> ConditionResu
         raise _not_found(c.key.ref)
     if not disc.get("closed"):
         return c.result(Verdict.PENDING, "open", upstream_state="open")
-    if disc.get("stateReason") == "DUPLICATE":
+    if disc.get("stateReason") in ("DUPLICATE", "OUTDATED"):
+        reason = disc["stateReason"].lower()
         return c.result(
             Verdict.NEEDS_HUMAN,
-            "duplicate",
+            reason,
             upstream_state="closed",
-            state_reason="duplicate",
+            state_reason=reason,
         )
     return c.result(Verdict.MET, upstream_state="closed")
 
@@ -247,42 +250,35 @@ class _Reader:
         return out
 
 
-def _candidates(attr: str) -> list[str]:
-    # packages.json has no aliases: python3Packages.X is listed under the
-    # versioned sets only.
-    head, _, rest = attr.partition(".")
-    if head == "python3Packages" and rest:
-        return [attr] + [f"{s}.{rest}" for s in _PYTHON_SETS]
-    return [attr]
+def _download(release_url: str) -> Path:
+    """The release's packages.json.br in the cache, downloaded once per
+    release; older releases' files are removed."""
+    cache = _state_dir() / "packages"
+    cache.mkdir(parents=True, exist_ok=True)
+    path = cache / f"{release_url.rstrip('/').rsplit('/', 1)[1]}.json.br"
+    with _download_lock:
+        if not path.exists():
+            with (
+                github.open_stream(f"{release_url}/packages.json.br") as src,
+                tempfile.NamedTemporaryFile(
+                    dir=cache, suffix=".tmp", delete=False
+                ) as dst,
+            ):
+                while chunk := src.read(1 << 20):
+                    dst.write(chunk)
+            Path(dst.name).rename(path)
+            # An open reader keeps a removed file's data.
+            for old in cache.iterdir():
+                if old != path:
+                    old.unlink()
+    return path
 
 
 def _channel_version(release_url: str, attr: str) -> str | None:
-    cache = _state_dir() / "packages"
-    cache.mkdir(parents=True, exist_ok=True)
-    name = release_url.rstrip("/").rsplit("/", 1)[1]
-    path = cache / f"{name}.json.br"
-    if not path.exists():
-        tmp = path.with_suffix(".tmp")
-        with (
-            github.open_stream(f"{release_url}/packages.json.br") as src,
-            open(tmp, "wb") as dst,
-        ):
-            while chunk := src.read(1 << 20):
-                dst.write(chunk)
-        for old in cache.glob("*.json.br"):
-            old.unlink()
-        tmp.rename(path)
-    wanted = _candidates(attr)
-    found: dict[str, str] = {}
-    with open(path, "rb") as f:
+    with open(_download(release_url), "rb") as f:
         for name, pkg in ijson.kvitems(_Reader(f), "packages"):
-            if name in wanted:
-                found[name] = pkg.get("version")
-                if wanted[0] in found:
-                    break
-    for name in wanted:
-        if name in found:
-            return _restricted(_VERSION_RE, found[name])
+            if name == attr:
+                return _restricted(_VERSION_RE, pkg.get("version"))
     return None
 
 

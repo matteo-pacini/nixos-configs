@@ -35,7 +35,7 @@ def pr_info(pr: dict[str, Any]) -> PrInfo:
 
 
 async def latest_pr(
-    key: TagKey, permissions: dict[str, str] = github.PULLS
+    key: TagKey, permissions: dict[str, str] = github.PULLS_READ
 ) -> dict[str, Any] | None:
     """The newest bot-authored PR whose head is the key's branch, any state."""
     prs = await github.paginate(
@@ -58,7 +58,7 @@ async def bot_comments(issue: int, permissions: dict[str, str]) -> list[dict[str
 
 
 async def pr_log(
-    key: TagKey, pr: int, permissions: dict[str, str] = github.PULLS
+    key: TagKey, pr: int, permissions: dict[str, str] = github.PULLS_READ
 ) -> tuple[int, AttemptLog] | None:
     """The PR marker comment's id and attempt log."""
     for c in await bot_comments(pr, permissions):
@@ -75,24 +75,37 @@ def unavailable(msg: str) -> ApplicationError:
     )
 
 
-async def check_tracking_issue() -> None:
-    """Raise TrackingIssueUnavailable when the tracking issue is deleted,
-    closed or locked."""
+async def check_tracking_issue(writable: bool = True) -> None:
+    """Raise TrackingIssueUnavailable when the tracking issue is deleted or,
+    with ``writable``, closed or locked."""
     resp = await github.api(
-        "GET", f"/repos/{github.repo()}/issues/{tracking_issue()}", github.ISSUES
+        "GET", f"/repos/{github.repo()}/issues/{tracking_issue()}", github.ISSUES_READ
     )
     if resp.status in (404, 410):
         raise unavailable("tracking issue deleted")
     issue = resp.check().json()
-    if issue.get("state") != "open" or issue.get("locked"):
+    if writable and (issue.get("state") != "open" or issue.get("locked")):
         raise unavailable("tracking issue closed or locked")
+
+
+async def _write_refused(resp: github.Response) -> None:
+    """Raise for a failed write to the tracking issue: unavailable when it
+    is gone, or when a 403 comes from it being closed or locked; otherwise
+    the generic error (a 403 may be a rate limit or a missing permission)."""
+    if resp.status in (404, 410, 422):
+        raise unavailable(f"tracking issue write refused: HTTP {resp.status}")
+    if resp.status == 403:
+        await check_tracking_issue()
+    resp.check()
 
 
 async def record_comment(
     key: TagKey,
 ) -> tuple[int, RecordComment | None, list[dict[str, Any]]] | None:
-    """The key's record comment on the tracking issue: id, record, notices."""
-    for c in await bot_comments(tracking_issue(), github.ISSUES):
+    """The key's record comment on the tracking issue: id, record, notices.
+    Raises TrackingIssueUnavailable when the issue is deleted."""
+    await check_tracking_issue(writable=False)
+    for c in await bot_comments(tracking_issue(), github.ISSUES_READ):
         if render.record_marker(key) in c["body"] and (
             parsed := render.parse_record(key, c["body"])
         ):
@@ -126,9 +139,8 @@ async def put_record(
                 github.ISSUES,
                 {"body": body},
             )
-        if resp.status in (403, 404, 410, 422):
-            raise unavailable(f"record write refused: HTTP {resp.status}")
-        resp.check()
+        if not 200 <= resp.status < 300:
+            await _write_refused(resp)
 
 
 async def render_tracking_issue() -> None:
@@ -136,16 +148,15 @@ async def render_tracking_issue() -> None:
     await check_tracking_issue()
     records = [
         r
-        for c in await bot_comments(tracking_issue(), github.ISSUES)
+        for c in await bot_comments(tracking_issue(), github.ISSUES_READ)
         if (r := render.parse_any_record(c["body"]))
     ]
     body = render.tracking_table(records)
     path = f"/repos/{github.repo()}/issues/{tracking_issue()}"
-    current = (await github.api("GET", path, github.ISSUES)).check().json().get(
+    current = (await github.api("GET", path, github.ISSUES_READ)).check().json().get(
         "body"
     ) or ""
     if current != body:
         resp = await github.api("PATCH", path, github.ISSUES, {"body": body})
-        if resp.status in (403, 404, 410, 422):
-            raise unavailable(f"tracking issue write refused: HTTP {resp.status}")
-        resp.check()
+        if not 200 <= resp.status < 300:
+            await _write_refused(resp)
