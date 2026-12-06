@@ -52,7 +52,7 @@ async def test_G03_transient_5xx_then_success_one_effect(world):
     world.hub.fail("POST", r"/issues/590/comments", 502, times=2)
     from wfu.models import CommentKind, CommentRequest
 
-    req = CommentRequest(KEY, CommentKind.PARKED, "n1")
+    req = CommentRequest(KEY, CommentKind.CLAUDE_AUTH, "n1")
     for _ in range(2):
         err = await _fails(world, activities.comment, req)
         assert err.type == errors.GITHUB_TRANSIENT

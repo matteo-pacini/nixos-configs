@@ -146,3 +146,87 @@ def test_C12_packages_download_failure_leaves_no_temporary_file(tmp_path, monkey
     with pytest.raises(ApplicationError):
         conditions._download("https://releases.nixos.org/nixos/unstable/nixos-x")
     assert list((tmp_path / "packages").iterdir()) == []
+
+
+# --- marker updates, the tracking table, PR-bound notices -----------------------
+
+
+async def _open_pr(world):
+    await world.run(activities.push_branch, world.req())
+    return await world.run(
+        activities.open_or_update_pr, KEY, False, AttemptLog(1, 1, world.base)
+    )
+
+
+@pytest.mark.act
+async def test_I02_marker_update_on_open_pr_skips_condition(world, monkeypatch):
+    from wfu.models import AttemptEntry
+
+    pr = await _open_pr(world)
+    before = dict(world.hub.our_pulls()[0])
+    world.upstream_merged(merged=False, state="open")
+    monkeypatch.setattr(timing, "EVIDENCE_REUSE_MAX_AGE", timedelta(0))
+    upstream = len(world.hub.requests("GET", r"/repos/up/stream/"))
+    log = AttemptLog(2, 2, world.base, entries=[AttemptEntry(2, "j2", "ci_red")])
+    info = await world.run(activities.open_or_update_pr, KEY, True, log)
+    after = world.hub.our_pulls()[0]
+    assert info.number == pr.number and not info.draft and not after["draft"]
+    assert after["body"] == before["body"]
+    assert len(world.hub.requests("POST", r"/requested_reviewers")) == 1
+    assert len(world.hub.requests("GET", r"/repos/up/stream/")) == upstream
+    record = await world.run(activities.find_record_for_key, KEY)
+    assert record.log.attempts == 2 and [e.attempt for e in record.log.entries] == [2]
+
+
+@pytest.mark.act
+async def test_I03_marker_update_keeps_a_draft_pr_draft(world):
+    await _open_pr(world)
+    await world.run(activities.convert_to_draft, KEY)
+    info = await world.run(
+        activities.open_or_update_pr, KEY, False, AttemptLog(2, 2, world.base)
+    )
+    assert info.draft and world.hub.our_pulls()[0]["draft"]
+    assert len(world.hub.requests("POST", r"^/graphql$")) == 1
+
+
+@pytest.mark.act
+async def test_K11_tracking_table_lists_needs_human_omits_ended(world):
+    from wfu.models import Phase, RecordComment
+
+    other = TagKey(Condition.CLOSED, "github.com/other/repo/2")
+    ended = [
+        TagKey(Condition.CLOSED, f"github.com/ended/{p}/1")
+        for p in ("done", "gone", "rejected", "took")
+    ]
+    await world.run(
+        activities.write_record, RecordComment(other, Phase.NEEDS_HUMAN, 1, 1)
+    )
+    for k, phase in zip(
+        ended,
+        (Phase.DONE, Phase.GONE, Phase.REJECTED, Phase.HUMAN_TOOK_OVER),
+        strict=True,
+    ):
+        await world.run(activities.write_record, RecordComment(k, phase, 1, 1))
+    await world.run(activities.render_tracking_issue)
+    table = world.hub.issues[("owner/repo", 590)]["body"]
+    assert f"`{other.key}`" in table
+    assert not any(f"`{k.key}`" in table for k in ended)
+
+
+@pytest.mark.act
+@pytest.mark.parametrize("closed", [False, True])
+async def test_U08_pr_notice_without_open_pr_dropped(world, closed):
+    from wfu.models import CommentKind, CommentRequest
+
+    if closed:
+        pr = await _open_pr(world)
+        world.hub.pulls[("owner/repo", pr.number)]["state"] = "closed"
+    before = len(world.hub.comments)
+    for kind in (CommentKind.PARKED, CommentKind.KEY_GONE, CommentKind.INFRA_RERUN):
+        await world.run(activities.comment, CommentRequest(KEY, kind, f"n-{kind}"))
+    assert len(world.hub.comments) == before
+    await world.run(
+        activities.comment, CommentRequest(KEY, CommentKind.CLAUDE_AUTH, "a1")
+    )
+    [record] = world.hub.comments_on(590)
+    assert "credentials were refused" in record["body"]
