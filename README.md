@@ -157,6 +157,7 @@ See the [Diskpool Handbook](docs/nexus/diskpool-handbook.md) for the full storag
 - **Media** — Jellyfin (NVENC), Sonarr, Radarr, NZBGet, NZBHydra, Paperless-ngx
 - **Cloud & sync** — Nextcloud, Atuin shell-history server
 - **Home automation** — Home Assistant, Zigbee2MQTT, Mosquitto
+- **AI & automation** — Temporal and a Claude Code agent worker (NixOS containers; web UI on the home VLAN + tailnet only)
 - **Infrastructure** — PostgreSQL, Caddy, Tailscale, Mosh, Fail2ban
 
 </details>
