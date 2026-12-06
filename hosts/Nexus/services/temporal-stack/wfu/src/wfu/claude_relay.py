@@ -16,10 +16,10 @@ import os
 import re
 import struct
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, fields
 from datetime import datetime
-from typing import Any
+from typing import Any, TypeVar
 
 from temporalio import activity
 from temporalio.converter import value_to_type
@@ -33,6 +33,7 @@ from wfu.models import (
     ClaudeStatus,
     LintFact,
     RelayHeartbeat,
+    TagSite,
 )
 from wfu.protocol import Failure, Progress, Result, RunnerRequest
 
@@ -60,6 +61,31 @@ FAILURE_TYPES = {
 FINAL_PREPARE_ERRORS = {errors.PATCH_DOES_NOT_APPLY, errors.LEASE_REJECTED}
 """``prepare_bundle`` errors that a retry cannot change; claude_edit's retry
 policy does not list them, so they are re-raised non-retryable."""
+
+T = TypeVar("T")
+
+
+async def _core(call: Awaitable[T], prev: RelayHeartbeat) -> T:
+    """Await a core call. Its errors are re-raised with their type, message,
+    retryability, retry delay and details, plus ``SessionDetails`` of the
+    earlier attempts as the last detail (an earlier attempt may have started
+    sessions); ``FINAL_PREPARE_ERRORS`` become non-retryable. Any other
+    exception becomes an ApplicationError typed by its class name, as
+    Temporal would convert it, with the same last detail."""
+    sessions = errors.SessionDetails(prev.sessions_started)
+    try:
+        return await call
+    except ApplicationError as e:
+        raise ApplicationError(
+            e.message,
+            *e.details,
+            sessions,
+            type=e.type,
+            non_retryable=e.non_retryable or e.type in FINAL_PREPARE_ERRORS,
+            next_retry_delay=e.next_retry_delay,
+        ) from e
+    except Exception as e:
+        raise ApplicationError(str(e), sessions, type=type(e).__name__) from e
 
 
 class Malformed(Exception):
@@ -257,9 +283,11 @@ async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
     connection it raises non-retryable: ``RunnerFailed`` once earlier attempts
     reached ``timing.CLAUDE_EDIT_MAX_RUNS``; ``InvalidRequest`` for a request
     out of range or a key with no site at ``base_sha``; ``prepare_bundle``'s
-    ``PatchDoesNotApply`` and
-    ``LeaseRejected``, with their details. ``sessions_started`` everywhere is
-    the total for the job across activity attempts.
+    ``PatchDoesNotApply`` and ``LeaseRejected``. Errors of the core calls
+    (``prepare_bundle``, ``sites``, ``prompt_context``, ``fetch_facts``) keep
+    their type and details and gain ``SessionDetails`` as their last detail.
+    ``sessions_started`` everywhere is the total for the job across activity
+    attempts.
     """
     prev = _previous()
     activity.heartbeat(prev)
@@ -301,18 +329,15 @@ async def _relay(
             errors.SessionDetails(prev.sessions_started),
             non_retryable=True,
         )
-    try:
-        start_sha, bundle = await repo.prepare_bundle(
-            req.key, req.base_sha, req.fresh_base
-        )
-    except ApplicationError as e:
-        if e.type not in FINAL_PREPARE_ERRORS:
-            raise
-        raise ApplicationError(
-            e.message, *e.details, type=e.type, non_retryable=True
-        ) from e
-    async with repo.locked():
-        base_sites = await repo.sites(req.key, req.base_sha)
+    start_sha, bundle = await _core(
+        repo.prepare_bundle(req.key, req.base_sha, req.fresh_base), prev
+    )
+
+    async def sites_at_base() -> list[TagSite]:
+        async with repo.locked():
+            return await repo.sites(req.key, req.base_sha)
+
+    base_sites = await _core(sites_at_base(), prev)
     if not base_sites:
         raise _error(
             errors.INVALID_REQUEST,
@@ -320,7 +345,9 @@ async def _relay(
             errors.SessionDetails(prev.sessions_started),
             non_retryable=True,
         )
-    sites, evidence = await repo.prompt_context(req.key, start_sha)
+    # base_sites, not prompt_context's sites: those are re-derived after a
+    # second fetch and come back empty if the branch moved in between.
+    _, evidence = await _core(repo.prompt_context(req.key, start_sha), prev)
     request = RunnerRequest(
         version=protocol.VERSION,
         job_id=req.job_id,
@@ -328,9 +355,9 @@ async def _relay(
         key=req.key,
         start_sha=start_sha,
         base_sha=req.base_sha,
-        sites=sites,
+        sites=base_sites,
         evidence=evidence,
-        facts=await _facts(req),
+        facts=await _core(_facts(req), prev),
     )
     runs = prev.runs + 1
 

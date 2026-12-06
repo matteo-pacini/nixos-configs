@@ -284,7 +284,7 @@ def main() -> None:
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        ch.send(failure(errors.RUNNER_BUSY, 0, "another job holds the lock"))
+        ch.finish(failure(errors.RUNNER_BUSY, 0, "another job holds the lock"))
         return
     jobs = os.path.join(state, "jobs")
     shutil.rmtree(jobs, ignore_errors=True)
