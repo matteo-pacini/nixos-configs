@@ -16,6 +16,8 @@ from wfu.models import (
     PrStatus,
     Verdict,
 )
+from wfu.errors import PolicyDetails
+from wfu.workflows import Reconcile
 from wfu_harness import Run
 from wfu_world import Fail, World, ci, new_key, red_first, removed, run_of, sha
 
@@ -61,7 +63,18 @@ async def test_F01_retries_exhausted_write_record(ts2_env):
         await r.until(Phase.NEEDS_HUMAN, step=M)
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
-        assert w.calls[api.WRITE_RECORD] == 5
+        assert w.calls[api.WRITE_RECORD] == 5 and not state.record_written
+        # The parked poll retries the record; an unwritten record never reads
+        # as the owner deleting it (U13), even with the condition met now.
+        del w.broken[api.WRITE_RECORD]
+        w.verdict = Verdict.MET
+        await r.ff(timedelta(hours=7))
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.record_written and w.record is not None
+        assert w.record.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
+        await r.ff(timedelta(hours=7))
+        await r.check(Phase.NEEDS_HUMAN)
+        assert w.claude_jobs == [] and w.calls[api.FIND_RECORD_FOR_KEY] == 1
 
 
 async def test_F01_retries_exhausted_convert_to_draft(ts2_env):
@@ -148,15 +161,26 @@ async def test_Z02_parked_without_pr_tag_removed(ts2_env):
 
 
 async def test_Z03_restart_finds_draft_needs_human(ts2_env):
-    w = World(new_key())
-    w.pr = PrInfo(100, PrStatus.OPEN, True, sha(9))
-    w.log = AttemptLog(3, 4, sha(1), park_reason=ParkReason.ATTEMPTS_EXHAUSTED)
+    w = World(new_key(), ci=red_first())
+    w.script[api.PUSH_BRANCH] = [
+        lambda world, req: world.push(req),
+        Fail(errors.POLICY_VIOLATION, PolicyDetails(["new_lines"], ["a.nix"])),
+    ]
     async with Run(ts2_env, w) as r:
         await r.start()
+        await r.until(Phase.NEEDS_HUMAN, step=timedelta(minutes=10))
+        assert w.pr is not None and w.pr.draft and w.log is not None
+        assert w.log.park_reason is None
+        await r.handle().terminate("test: UI terminate")
+        await r.client.execute_workflow(
+            Reconcile.run, id="reconcile-z03", task_queue=api.TASK_QUEUE
+        )
+        assert w.started == [w.key]
+        r.first_run = None
+        await r.settle()
         state = await r.check(Phase.NEEDS_HUMAN)
-        assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
-        assert state.attempt == 3 and state.sessions_used == 4
-        assert w.claude_jobs == []
+        assert state.park_reason == ParkReason.POLICY_VIOLATION
+        assert len(w.claude_jobs) == 2 and len(w.ref_updates) == 1
 
 
 @pytest.mark.parametrize("green", [True, False], ids=["green", "pending"])
@@ -220,3 +244,55 @@ async def test_Z06_legitimate_large_tag_drop(ts2_env):
         assert state.gone_seen_on == sha(w.master)
         w.advance_master()
         await r.check(Phase.GONE, done=True)
+
+
+async def test_F02_pr_state_fails_in_push(ts2_env):
+    w = World(new_key(), ci=red_first())
+
+    def edit_then_pr_state_breaks(world, req):
+        world.broken[api.PR_STATE] = TRANSIENT
+        return removed(world, req)
+
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req: removed(world, req),
+        edit_then_pr_state_breaks,
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.PUSH, step=timedelta(minutes=10))
+        await r.ff(H)
+        state = await r.check(Phase.PUSH)
+        assert state.pending_push is not None and state.read_backoff_step >= 1
+        held = state.pending_push
+        del w.broken[api.PR_STATE]
+        await r.until(Phase.AWAIT_REVIEW, step=H)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert [j.attempt for j in w.claude_jobs] == [1, 2]
+        assert w.pushes[-1] == held and len(w.ref_updates) == 2
+
+
+async def test_F02_backoff_grows_in_prepare(ts2_env):
+    w = World(new_key())
+    w.pr = PrInfo(100, PrStatus.OPEN, False, sha(9))
+    w.log = AttemptLog(1, 1, sha(1))
+    w.broken[api.CI_STATUS] = TRANSIENT
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.ff(timedelta(hours=5))
+        state = await r.check(Phase.PREPARE)
+        assert state.read_backoff_step >= 3
+        backoffs = [t for t in (await r.facts()).timers if t >= timedelta(minutes=30)]
+        assert backoffs[:3] == [timedelta(minutes=30), H, 2 * H]
+
+
+async def test_Z01_pr_closed_at_marker_update(ts2_env):
+    w = World(new_key(), ci=red_first())
+    w.script[api.OPEN_OR_UPDATE_PR] = [
+        lambda world, key, draft, log: world.open_pr(draft, log),
+        Fail(errors.PR_CLOSED, errors.PrClosedDetails(False)),
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.REJECTED, step=timedelta(minutes=10))
+        await r.check(Phase.REJECTED)
+        assert w.records == [] and w.drafts == 0 and len(w.ref_updates) == 2

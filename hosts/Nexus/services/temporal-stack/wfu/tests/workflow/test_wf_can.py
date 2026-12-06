@@ -155,3 +155,29 @@ async def test_N05_await_review_interval_switch(ts2_env, can_every, monkeypatch)
         timers = [t for t in (await r.facts()).timers if t >= timedelta(hours=12)]
         assert timers[:4] == [timedelta(hours=12)] * 4
         assert timers[4:] and set(timers[4:]) == {timedelta(days=1)}
+
+
+@pytest.mark.parametrize("phase", [Phase.WAIT_CI, Phase.AWAIT_REVIEW])
+async def test_N04_corrupted_carried_state_with_pr(ts2_env, phase):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        clean = await r.until(Phase.AWAIT_REVIEW, step=M)
+        await r.handle().terminate("test: corrupt and restart")
+        corrupt = replace(
+            clean,
+            phase=phase,
+            pr=999,
+            attempt=7,
+            base_sha="not-a-sha",
+            last_pushed_sha="bad",
+            ci_poll_step=40,
+            watch_only=True,
+        )
+        await r.start(corrupt)
+        # Up to the corrupted ladder step's poll (~90m after the push).
+        await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=15))
+        state = await r.check(Phase.AWAIT_REVIEW)
+        assert (state.pr, state.attempt, state.base_sha) == (100, 1, sha(1))
+        assert state.last_pushed_sha == w.ref_updates[0] and not state.watch_only
+        assert len(w.claude_jobs) == 1 and w.prs_opened == [100]

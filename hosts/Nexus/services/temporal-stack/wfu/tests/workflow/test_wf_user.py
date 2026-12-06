@@ -236,6 +236,7 @@ async def stopped_then_rerun(ts2_env, held: str, stop: str, monkeypatch) -> None
             assert isinstance(err.value.cause, CancelledError)
             assert w.record is not None and w.record.phase == Phase.CANCELLED
             assert w.record.note == RecordNote.CANCELLED
+            assert w.record.attempts_counted == 0
             assert await r.sa_state() == Phase.CANCELLED.value
             status = WorkflowExecutionStatus.CANCELED
         else:
@@ -254,6 +255,8 @@ async def stopped_then_rerun(ts2_env, held: str, stop: str, monkeypatch) -> None
         await r.until(Phase.AWAIT_REVIEW, step=M)
         await r.check(Phase.AWAIT_REVIEW)
         assert w.prs_opened == [100] and len(w.ref_updates) == 1
+        # The stopped attempt never completed: the restart redoes attempt 1.
+        assert w.claude_jobs[-1].attempt == 1
 
 
 @pytest.mark.parametrize(
@@ -318,3 +321,16 @@ async def test_U15_ui_reset_before_edit(ts2_env):
         assert len(w.claude_jobs) == 2
         assert w.pushes[1].start_sha == w.ref_updates[0]
         assert len(w.ref_updates) == 2 and w.prs_opened == [100]
+
+
+async def test_U06_lease_rejected_at_marker_update(ts2_env):
+    w = World(new_key(), ci=red_first())
+    w.script[api.OPEN_OR_UPDATE_PR] = [
+        lambda world, key, draft, log: world.open_pr(draft, log),
+        Fail(errors.LEASE_REJECTED),
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HUMAN_TOOK_OVER, step=timedelta(minutes=10))
+        await r.check(Phase.HUMAN_TOOK_OVER)
+        assert w.records == [] and w.drafts == 0

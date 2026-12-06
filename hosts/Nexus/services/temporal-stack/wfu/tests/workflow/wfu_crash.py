@@ -102,4 +102,5 @@ async def run_scenario(
         await r.check(Phase.DONE, done=True)
         assert len({j.job_id for j in w.claude_jobs}) == 1
         assert len(w.ref_updates) == 1 and w.prs_opened == [100]
-        assert len(w.comments) <= 1 and len(w.records) <= 1
+        parks = 1 if phase == "needs_human" else 0
+        assert w.calls[api.COMMENT] == parks and len(w.records) == parks

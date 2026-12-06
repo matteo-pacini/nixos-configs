@@ -24,7 +24,13 @@ from temporalio.exceptions import (
 )
 
 from wfu import api, errors, policy, timing
-from wfu.errors import LintDetails, PrClosedDetails, SessionDetails, UsageLimitDetails
+from wfu.errors import (
+    LintDetails,
+    PolicyDetails,
+    PrClosedDetails,
+    SessionDetails,
+    UsageLimitDetails,
+)
 from wfu.models import (
     AttemptEntry,
     AttemptLog,
@@ -69,6 +75,8 @@ _STUBS = {
 }
 
 _TERMINAL = (Phase.DONE, Phase.GONE)
+_UNCOUNTED = (Phase.EDIT, Phase.PUSH, Phase.AUTH_PARKED_CLAUDE)
+"""Phases whose attempt is in progress, not yet counted."""
 
 
 def poll_jitter(key: TagKey, poll: int) -> timedelta:
@@ -97,21 +105,46 @@ def _error_type(err: ActivityError) -> str | None:
     return cause.type if isinstance(cause, ApplicationError) else None
 
 
-def _details[T](err: ActivityError, cls: type[T]) -> T:
-    assert isinstance(err.cause, ApplicationError)
-    return errors.details_of(err.cause, cls)
+def _details[T](err: ActivityError, cls: type[T]) -> T | None:
+    """The failure's details as ``cls``, or None when it has none or they do
+    not decode: a bad detail must not fail the workflow task."""
+    cause = err.cause
+    if not isinstance(cause, ApplicationError) or not cause.details:
+        return None
+    try:
+        return errors.details_of(cause, cls)
+    except (TypeError, ValueError, KeyError):
+        workflow.logger.warning("undecodable %s details", cause.type)
+        return None
+
+
+_SESSION_DETAILS: dict[str, type] = {
+    errors.CLAUDE_AUTH_FAILED: SessionDetails,
+    errors.CLAUDE_BILLING: SessionDetails,
+    errors.CLAUDE_NO_CHANGE: SessionDetails,
+    errors.CLAUDE_BUDGET_EXCEEDED: SessionDetails,
+    errors.RUNNER_BUSY: SessionDetails,
+    errors.RUNNER_FAILED: SessionDetails,
+    errors.CLAUDE_USAGE_LIMIT: UsageLimitDetails,
+    errors.POLICY_VIOLATION: PolicyDetails,
+}
+"""The details type that carries ``sessions_started``, per claude_edit
+failure type (errors.py)."""
 
 
 def _sessions_started(err: ActivityError) -> int:
     """Sessions a failed claude_edit reports, from its error details or, after
-    a timeout, its last heartbeat."""
+    a timeout, its last heartbeat; 0 for any other failure."""
     cause = err.cause
-    if isinstance(cause, ApplicationError) and cause.details:
-        if cause.type == errors.CLAUDE_USAGE_LIMIT:
-            return errors.details_of(cause, UsageLimitDetails).sessions_started
-        return errors.details_of(cause, SessionDetails).sessions_started
+    if isinstance(cause, ApplicationError):
+        cls = _SESSION_DETAILS.get(cause.type or "")
+        details = _details(err, cls) if cls is not None else None
+        return details.sessions_started if details is not None else 0
     if isinstance(cause, TimeoutError) and cause.last_heartbeat_details:
-        beat = value_to_type(RelayHeartbeat, cause.last_heartbeat_details[0])
+        try:
+            beat = value_to_type(RelayHeartbeat, cause.last_heartbeat_details[0])
+        except (TypeError, ValueError, KeyError):
+            return 0
         return beat.sessions_started
     return 0
 
@@ -187,13 +220,15 @@ class WaitForUpstream:
                 ):
                     workflow.continue_as_new(args=[s.key, s])
         except asyncio.CancelledError:
+            record = self._record(
+                Phase.CANCELLED,
+                RecordNote.CANCELLED,
+                uncounted=self._s.phase in _UNCOUNTED,
+            )
             self._s.phase = Phase.CANCELLED
             self._publish()
             try:
-                await self._run(
-                    api.WRITE_RECORD,
-                    self._record(Phase.CANCELLED, RecordNote.CANCELLED),
-                )
+                await self._run(api.WRITE_RECORD, record)
             except ActivityError:
                 workflow.logger.warning("recording the cancellation failed")
             raise
@@ -265,12 +300,16 @@ class WaitForUpstream:
         except ActivityError:
             workflow.logger.warning("comment %s failed", notice_id)
 
-    def _record(self, phase: Phase, note: RecordNote | None = None) -> RecordComment:
+    def _record(
+        self, phase: Phase, note: RecordNote | None = None, *, uncounted: bool
+    ) -> RecordComment:
+        """The record; ``uncounted`` when written while ``attempt`` is still
+        in progress, which then does not count as completed."""
         s = self._s
         return RecordComment(
             key=s.key,
             phase=phase,
-            attempts_counted=s.attempt,
+            attempts_counted=max(s.attempt - 1, 0) if uncounted else s.attempt,
             sessions_used=s.sessions_used,
             park_reason=s.park_reason,
             last_pushable_job_id=s.last_pushable.job_id if s.last_pushable else None,
@@ -278,17 +317,22 @@ class WaitForUpstream:
         )
 
     async def _write_record(self, phase: Phase, note: RecordNote | None = None) -> bool:
-        """Write the key's record, best-effort; False when that parked
+        """Write the key's record, best-effort, from the current phase; sets
+        ``record_written`` on success. False when that parked
         AUTH_PARKED(github)."""
+        s = self._s
+        record = self._record(phase, note, uncounted=s.phase in _UNCOUNTED)
         try:
-            await self._run(api.WRITE_RECORD, self._record(phase, note))
+            await self._run(api.WRITE_RECORD, record)
         except ActivityError as err:
             kind = _error_type(err)
             if kind == errors.GITHUB_AUTH_FAILED:
                 self._auth_github(phase)
                 return False
             if kind == errors.TRACKING_ISSUE_UNAVAILABLE:
-                self._s.park_reason = ParkReason.TRACKING_ISSUE_UNAVAILABLE
+                s.park_reason = ParkReason.TRACKING_ISSUE_UNAVAILABLE
+            return True
+        s.record_written = True
         return True
 
     def _log(self, job_id: str, result: str) -> AttemptLog:
@@ -318,6 +362,7 @@ class WaitForUpstream:
         noted, not fatal) and comment; then write the record."""
         s = self._s
         s.park_reason = reason
+        s.record_written = False
         note = None
         if s.pr is not None:
             if draft:
@@ -373,7 +418,10 @@ class WaitForUpstream:
         self._counted()
 
     def _closed(self, err: ActivityError) -> None:
-        merged = _details(err, PrClosedDetails).merged
+        """PrClosed: DONE if merged, else REJECTED (undecodable details count as
+        not merged; the parked poll still reaches DONE on a merged PR)."""
+        details = _details(err, PrClosedDetails)
+        merged = details is not None and details.merged
         self._s.phase = Phase.DONE if merged else Phase.REJECTED
 
     def _presence(self, scan: ScanResult) -> _Presence:
@@ -401,13 +449,16 @@ class WaitForUpstream:
 
     async def _pr_gate(self) -> bool:
         """pr_state: merged → DONE, closed → REJECTED, a non-bot commit →
-        HUMAN_TOOK_OVER. True when the phase may go on."""
+        HUMAN_TOOK_OVER, no PR or another number → PREPARE. True when the
+        phase may go on."""
         s = self._s
         state = await self._read(api.PR_STATE, s.key)
         if state is None:
             return False
-        if state.pr is None:
-            return True
+        if state.pr is None or state.pr.number != s.pr:
+            # The carried PR is not the key's: re-derive (N04).
+            s.phase = Phase.PREPARE
+            return False
         if state.pr.status == PrStatus.MERGED:
             s.phase = Phase.DONE
         elif state.pr.status == PrStatus.CLOSED:
@@ -457,7 +508,8 @@ class WaitForUpstream:
         return False
 
     async def _open_pr(self, draft: bool, job_id: str) -> PrInfo | None:
-        """open_or_update_pr; ConditionNotMet → WAITING, auth → AUTH_PARKED,
+        """open_or_update_pr; ConditionNotMet → WAITING, PrClosed →
+        DONE/REJECTED, LeaseRejected → HUMAN_TOOK_OVER, auth → AUTH_PARKED,
         anything else parks. None when the phase changed."""
         s = self._s
         try:
@@ -467,12 +519,16 @@ class WaitForUpstream:
         except ActivityError as err:
             kind = _error_type(err)
             if kind == errors.GITHUB_AUTH_FAILED:
-                # pending_push stays: the return repeats the (idempotent) push.
+                # pending_push stays for the return to PUSH or FINAL.
                 self._auth_github()
                 return None
             s.pending_push = None
             if kind == errors.CONDITION_NOT_MET:
                 s.phase = Phase.WAITING
+            elif kind == errors.PR_CLOSED:
+                self._closed(err)
+            elif kind == errors.LEASE_REJECTED:
+                s.phase = Phase.HUMAN_TOOK_OVER
             else:
                 await self._park(ParkReason.SIDE_EFFECT_FAILED)
             return None
@@ -518,13 +574,14 @@ class WaitForUpstream:
         found: Record | None = await self._read(api.FIND_RECORD_FOR_KEY, s.key)
         if found is None:
             return
-        # Re-derive: everything but the session count and the gone marker
-        # comes from GitHub (M-31, N04).
+        # Re-derive: everything but the session count, the gone marker and
+        # the generic backoff comes from GitHub (M-31, N04).
         s = self._s = WfuState(
             s.key,
             phase=Phase.PREPARE,
             sessions_used=s.sessions_used,
             gone_seen_on=s.gone_seen_on,
+            read_backoff_step=s.read_backoff_step,
         )
         if found.record is not None:
             s.attempt = found.record.attempts_counted
@@ -535,6 +592,7 @@ class WaitForUpstream:
             return
         if found.record is not None and found.record.phase == Phase.NEEDS_HUMAN:
             s.park_reason = found.record.park_reason
+            s.record_written = True
             s.phase = Phase.NEEDS_HUMAN
             return
         if found.branch is not None and found.branch.bot_only:
@@ -586,13 +644,16 @@ class WaitForUpstream:
             s.sessions_used = max(s.sessions_used, log.sessions_used)
             s.wait_ci_started_at = log.wait_ci_started_at
             s.await_review_started_at = log.await_review_started_at
-            if pr.draft and log.park_reason is not None:
-                s.park_reason = log.park_reason
-                s.phase = Phase.NEEDS_HUMAN
-                return
         elif found.branch is not None:
             s.base_sha = found.branch.base_sha
         s.attempt = max(s.attempt, 1)
+        if found.record is not None and found.record.phase == Phase.NEEDS_HUMAN:
+            # Parked with its PR, draft or since marked ready: the parked
+            # loop's ready → watch edge applies from here.
+            s.park_reason = found.record.park_reason
+            s.record_written = True
+            s.phase = Phase.NEEDS_HUMAN
+            return
         ci = await self._read(api.CI_STATUS, s.key, pr.head_sha)
         if ci is None:
             return
@@ -641,7 +702,8 @@ class WaitForUpstream:
             kind = _error_type(err)
             s.sessions_used += _sessions_started(err)
             if kind == errors.CLAUDE_USAGE_LIMIT:
-                reset_at = _details(err, UsageLimitDetails).reset_at
+                limit = _details(err, UsageLimitDetails)
+                reset_at = limit.reset_at if limit is not None else None
                 now = workflow.now()
                 wait = (
                     timing.USAGE_LIMIT_FALLBACK
@@ -659,6 +721,8 @@ class WaitForUpstream:
                 self._counted()
             elif kind in (errors.CLAUDE_AUTH_FAILED, errors.CLAUDE_BILLING):
                 await self._auth_claude()
+            elif kind == errors.GITHUB_AUTH_FAILED:
+                self._auth_github()
             elif kind == errors.POLICY_VIOLATION:
                 await self._park(ParkReason.POLICY_VIOLATION)
             elif kind == errors.PATCH_DOES_NOT_APPLY:
@@ -694,10 +758,12 @@ class WaitForUpstream:
         if request is None:
             s.phase = Phase.PREPARE
             return
-        # The post-EDIT pr_state (P15, P16) runs here so that a failed read
-        # retries the push, not Claude.
+        # The post-EDIT pr_state (P15, P16) runs here, not in EDIT, so that a
+        # failed or auth-failed read keeps pending_push and the next PUSH
+        # iteration retries the same push instead of running Claude again.
         if s.pr is not None and not await self._pr_gate():
-            s.pending_push = None
+            if s.phase in (Phase.DONE, Phase.REJECTED, Phase.HUMAN_TOOK_OVER):
+                s.pending_push = None
             return
         try:
             result = await self._run(api.PUSH_BRANCH, request)
@@ -735,11 +801,15 @@ class WaitForUpstream:
         elif kind == errors.LEASE_REJECTED:
             s.phase = Phase.HUMAN_TOOK_OVER
         elif kind == errors.LOCAL_LINT_FAILED and not request.final:
-            s.lint_facts = _details(err, LintDetails).facts
-            if request.diff.count("\n") <= timing.LAST_PUSHABLE_MAX_LINES:
-                s.last_pushable = LastPushable(
+            lint = _details(err, LintDetails)
+            s.lint_facts = lint.facts if lint is not None else None
+            s.last_pushable = (
+                LastPushable(
                     request.job_id, request.start_sha, request.diff, request.message
                 )
+                if request.diff.count("\n") <= timing.LAST_PUSHABLE_MAX_LINES
+                else None
+            )
             self._counted()
         else:
             await self._park(ParkReason.SIDE_EFFECT_FAILED)
@@ -811,7 +881,9 @@ class WaitForUpstream:
             s.phase = Phase.AWAIT_REVIEW
             return
         if ci.state == CiState.RED:
-            if s.ci_run != ci.run_id:
+            # A run without an id is never "seen before": no re-poll can
+            # confirm it, so it is polled until it changes or the ceiling.
+            if ci.run_id is None or s.ci_run != ci.run_id:
                 s.ci_run = ci.run_id
             elif s.attempt >= timing.MAX_ATTEMPTS:
                 s.phase = Phase.FINAL
@@ -903,10 +975,13 @@ class WaitForUpstream:
                 s.gone_notice_sent = True
             return
         if (
-            s.phase == Phase.NEEDS_HUMAN
-            and s.pr is None
-            and s.park_reason != ParkReason.TRACKING_ISSUE_UNAVAILABLE
+            s.phase != Phase.NEEDS_HUMAN
+            or s.park_reason == ParkReason.TRACKING_ISSUE_UNAVAILABLE
         ):
+            return
+        if not s.record_written:
+            await self._write_record(Phase.NEEDS_HUMAN)
+        elif s.pr is None:
             found: Record | None = await self._read(api.FIND_RECORD_FOR_KEY, s.key)
             if found is not None and found.record is None and found.pr is None:
                 # The owner deleted the record: retry from scratch (M-29).

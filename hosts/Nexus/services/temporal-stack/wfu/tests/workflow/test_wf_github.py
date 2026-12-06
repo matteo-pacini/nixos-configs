@@ -8,7 +8,7 @@ from temporalio.api.enums.v1 import EventType
 from wfu import api, errors
 from wfu.models import CiState, ParkReason, Phase, RecordNote, Verdict
 from wfu_harness import Run
-from wfu_world import Fail, World, ci, new_key
+from wfu_world import Fail, World, ci, new_key, red_first, removed
 
 pytestmark = [pytest.mark.ts2, pytest.mark.asyncio(loop_scope="module")]
 
@@ -199,3 +199,43 @@ async def test_G11_auth_fail_in_parked(ts2_env):
         w.github_ok = True
         await r.ff(timedelta(hours=7))
         await r.check(Phase.NEEDS_HUMAN)
+
+
+async def test_G10_auth_fail_in_push_pr_state(ts2_env):
+    w = World(new_key(), ci=red_first())
+
+    def edit_then_auth_breaks(world, req):
+        outcome = removed(world, req)
+        world.github_ok = False
+        return outcome
+
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req: removed(world, req),
+        edit_then_auth_breaks,
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.until(Phase.AUTH_PARKED_GITHUB, step=timedelta(minutes=10))
+        assert state.auth_return_phase == Phase.PUSH
+        held = state.pending_push
+        assert held is not None
+        w.github_ok = True
+        await r.ff(timedelta(hours=7))
+        await r.until(Phase.AWAIT_REVIEW, step=H)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert [j.attempt for j in w.claude_jobs] == [1, 2]
+        assert w.pushes[-1] == held
+        assert w.ref_updates[-1] == w.commit_for(held) and len(w.ref_updates) == 2
+
+
+async def test_G05_auth_fail_in_claude_edit(ts2_env):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [auth()]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.EDIT and state.attempt == 1
+        await r.ff(timedelta(hours=7))
+        await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=1))
+        await r.check(Phase.AWAIT_REVIEW)
+        assert [j.attempt for j in w.claude_jobs] == [1, 1]

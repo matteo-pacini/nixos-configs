@@ -188,3 +188,15 @@ async def test_X16_ceiling_across_can_and_auth_parked(ts2_env, monkeypatch):
         # at the ~8h probe); a restarted clock would have parked at ~14h.
         assert timedelta(hours=6) <= parked_after < timedelta(hours=9)
         assert w.calls[api.PROBE_GITHUB] >= 1
+
+
+async def test_X10_logs_unavailable_edit_proceeds(ts2_env):
+    w = World(new_key(), ci=red_first())
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=10))
+        await r.check(Phase.AWAIT_REVIEW)
+        # The workflow hands claude_edit the red run, whose facts (degraded
+        # or not) the activity fetches; it never waits on the logs itself.
+        first, second = w.claude_jobs
+        assert second.ci_run == run_of(w.ref_updates[0]) and first.ci_run is None

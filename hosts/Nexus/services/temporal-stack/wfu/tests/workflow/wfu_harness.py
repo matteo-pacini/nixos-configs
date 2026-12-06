@@ -370,8 +370,12 @@ class Run:
         export = os.environ.get("WFU_EXPORT_HISTORIES")
         if export:
             test = os.environ["PYTEST_CURRENT_TEST"].split("::")[-1].split(" ")[0]
+            test = test.replace("[", "-").replace("]", "")
+            # The chain's first run in the name: a test may replay several.
+            chain = histories[0].run_id[:8]
             for i, history in enumerate(histories):
-                with open(os.path.join(export, f"{test}-run{i}.json"), "w") as f:
+                name = f"{test}-{chain}-run{i}.json"
+                with open(os.path.join(export, name), "w") as f:
                     f.write(history.to_json())
 
     async def check(

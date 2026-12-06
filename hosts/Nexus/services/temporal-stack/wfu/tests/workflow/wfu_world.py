@@ -276,6 +276,7 @@ class World:
 
         @activity.defn(name=api.SCAN_MASTER)
         async def scan_master() -> ScanResult:
+            await w._held(api.SCAN_MASTER)
             hit, value = w._scripted(api.SCAN_MASTER)
             return value if hit else w.scan()
 

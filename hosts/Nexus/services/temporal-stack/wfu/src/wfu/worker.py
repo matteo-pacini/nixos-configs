@@ -47,6 +47,8 @@ def workflow_runner() -> SandboxedWorkflowRunner:
 
 
 def reconcile_schedule() -> Schedule:
+    """The Reconcile schedule: every ``timing.RECONCILE_INTERVAL``, a run
+    skipped while the previous one still runs."""
     return Schedule(
         action=ScheduleActionStartWorkflow(
             api.RECONCILE, id=api.RECONCILE_SCHEDULE_ID, task_queue=api.TASK_QUEUE

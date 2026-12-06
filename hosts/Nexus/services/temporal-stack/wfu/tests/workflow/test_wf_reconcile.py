@@ -1,5 +1,6 @@
 """Record and reconcile rows of design §8.2 on TS2."""
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -228,6 +229,8 @@ async def test_K12_adopt_open_pr_red(ts2_env, attempts):
         await r.start()
         if attempts < 3:
             await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=1))
+            state = await r.check(Phase.AWAIT_REVIEW)
+            assert state.attempt == attempts + 1
             [job] = w.claude_jobs
             assert job.attempt == attempts + 1 and job.ci_run == 42
             assert job.base_sha == sha(1)
@@ -235,3 +238,39 @@ async def test_K12_adopt_open_pr_red(ts2_env, attempts):
             state = await r.check(Phase.NEEDS_HUMAN)
             assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
             assert w.claude_jobs == [] and w.pr.draft
+
+
+async def test_K09_reconcile_overlap_skipped(ts2_env):
+    w = waiting_world()
+    w.hold[api.SCAN_MASTER] = asyncio.Event()
+    client = ts2_env.client
+    await ensure_schedule(client)
+    handle = client.get_schedule_handle(api.RECONCILE_SCHEDULE_ID)
+    async with Run(ts2_env, w) as r:
+        try:
+            await handle.trigger()
+            for _ in range(200):
+                if w.entered[api.SCAN_MASTER]:
+                    break
+                await asyncio.sleep(0.05)
+            assert w.entered[api.SCAN_MASTER] == 1
+            await handle.trigger()
+            await handle.trigger()
+            desc = None
+            for _ in range(100):
+                desc = await handle.describe()
+                if desc.info.num_actions_skipped_overlap >= 2:
+                    break
+                await asyncio.sleep(0.1)
+            assert desc is not None and desc.info.num_actions_skipped_overlap == 2
+            assert len(desc.info.running_actions) == 1
+            r.extra_ids.append(desc.info.running_actions[0].workflow_id)
+            w.hold[api.SCAN_MASTER].set()
+            running = client.get_workflow_handle(
+                desc.info.running_actions[0].workflow_id
+            )
+            await asyncio.wait_for(running.result(), 60)
+            # One Reconcile ran: one table render, one start.
+            assert w.renders == 1 and w.started == [w.key]
+        finally:
+            await handle.delete()

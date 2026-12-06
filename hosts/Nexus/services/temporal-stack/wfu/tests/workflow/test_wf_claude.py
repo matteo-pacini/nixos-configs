@@ -8,7 +8,7 @@ import pytest
 from temporalio import activity
 
 from wfu import api, errors, timing
-from wfu.errors import SessionDetails, UsageLimitDetails
+from wfu.errors import PolicyDetails, SessionDetails, UsageLimitDetails
 from wfu.models import (
     ClaudeOutcome,
     ClaudeStatus,
@@ -233,3 +233,19 @@ async def test_A16_reset_at_clamped(ts2_env, after, timer):
         await r.until(Phase.AWAIT_REVIEW, step=timedelta(days=1))
         assert any(near(t, timer) for t in (await r.facts()).timers)
         assert len(w.claude_jobs) == 2
+
+
+async def test_A13_policy_violation_from_claude_edit(ts2_env):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [
+        Fail(
+            errors.POLICY_VIOLATION,
+            PolicyDetails(["diff_too_large"], [], sessions_started=1),
+            non_retryable=True,
+        )
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.POLICY_VIOLATION
+        assert state.sessions_used == 1 and w.pushes == []

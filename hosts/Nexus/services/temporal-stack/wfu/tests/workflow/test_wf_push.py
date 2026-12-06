@@ -1,5 +1,6 @@
 """Push and PR rows of design §8.2 on TS2."""
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -373,3 +374,42 @@ async def test_P24_tag_removed_during_edit(ts2_env):
         w.advance_master()
         await r.check(Phase.GONE, done=True)
         assert w.prs_opened == []
+
+
+@pytest.mark.parametrize(
+    "details",
+    [errors.SessionDetails(1), {"unexpected": True}],
+    ids=["session_details", "undecodable"],
+)
+async def test_P08_patch_does_not_apply_with_details(ts2_env, details):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [
+        Fail(errors.PATCH_DOES_NOT_APPLY, details, non_retryable=True)
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.PATCH_DOES_NOT_APPLY
+        # PatchDoesNotApply carries no session count by contract.
+        assert state.sessions_used == 0
+
+
+async def test_P11_oversized_lint_fails_push_nothing(ts2_env):
+    w = World(new_key())
+
+    def oversized(world, req):
+        big = removed(world, req)
+        return replace(big, diff="-x\n" * 501)
+
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req: removed(world, req),
+        oversized,
+        oversized,
+    ]
+    w.script[api.PUSH_BRANCH] = [lint(), lint(), lint()]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
+        assert len(w.pushes) == 3 and not any(p.final for p in w.pushes)
+        assert w.ref_updates == [] and w.prs_opened == []
