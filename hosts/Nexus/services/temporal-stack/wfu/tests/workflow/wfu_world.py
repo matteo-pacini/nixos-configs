@@ -1,0 +1,356 @@
+"""A scripted World behind fake activities registered under the real names.
+
+The World holds master (its SHA counter and the key's tag sites), the
+upstream verdict, the key's bot branch, PR, attempt log and record, CI and
+Claude scripts, and every side effect the fakes performed. By default each
+fake derives its answer from that state the way the real activity would (a
+push of an unchanged commit is a no-op, a push or PR with the condition not
+met raises ConditionNotMet, …); ``script`` queues per-activity answers that
+take precedence, one per call, and ``broken`` makes an activity fail every
+call until cleared.
+"""
+
+import hashlib
+from collections import Counter, defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from typing import Any
+
+from temporalio import activity
+from temporalio.client import WorkflowExecutionStatus
+from temporalio.common import WorkflowIDConflictPolicy
+from temporalio.converter import value_to_type
+from temporalio.exceptions import ApplicationError
+
+from wfu import api, errors
+from wfu.models import (
+    AttemptLog,
+    BranchInfo,
+    CiState,
+    CiStatus,
+    ClaudeEditRequest,
+    ClaudeOutcome,
+    ClaudeStatus,
+    CommentRequest,
+    Condition,
+    ConditionResult,
+    Evidence,
+    LockRevs,
+    PrInfo,
+    PrState,
+    PrStatus,
+    PushRequest,
+    PushResult,
+    Record,
+    RecordComment,
+    RelayHeartbeat,
+    ScannedTag,
+    ScanResult,
+    TagKey,
+    TagSite,
+    Verdict,
+)
+
+LOCK = LockRevs("a" * 40, "b" * 40)
+
+
+def sha(n: int) -> str:
+    return f"{n:040x}"
+
+
+@dataclass(frozen=True)
+class Fail:
+    """A scripted failure: ``ApplicationError(type, details)``."""
+
+    type: str
+    details: Any = None
+    non_retryable: bool = False
+
+    def error(self) -> ApplicationError:
+        details = () if self.details is None else (self.details,)
+        return ApplicationError(
+            self.type, *details, type=self.type, non_retryable=self.non_retryable
+        )
+
+
+def prior_sessions() -> int:
+    """Sessions a retried claude_edit reported in its last heartbeat."""
+    details = activity.info().heartbeat_details
+    if not details:
+        return 0
+    return value_to_type(RelayHeartbeat, details[0]).sessions_started
+
+
+def removed(world: "World", req: ClaudeEditRequest, sessions: int = 1) -> ClaudeOutcome:
+    """A successful edit from where the relay would start: the remote bot
+    head unless the request asks for a fresh base."""
+    start = (
+        world.branch.head_sha
+        if world.branch is not None and not req.fresh_base
+        else req.base_sha
+    )
+    return ClaudeOutcome(
+        ClaudeStatus.REMOVED,
+        start,
+        f"-tag {req.job_id}\n",
+        "fix(nexus): drop a satisfied wait",
+        "removed",
+        "",
+        prior_sessions() + sessions,
+    )
+
+
+@dataclass
+class World:
+    key: TagKey
+    master: int = 1
+    sites: list[TagSite] | None = field(
+        default_factory=lambda: [TagSite("hosts/BrightFalls/default.nix", 10)]
+    )
+    other_keys: list[TagKey] = field(default_factory=list)
+    verdict: Verdict = Verdict.MET
+    reason: str | None = None
+    pr: PrInfo | None = None
+    log: AttemptLog | None = None
+    branch: BranchInfo | None = None
+    record: RecordComment | None = None
+    non_bot_commit: bool = False
+    github_ok: bool = True
+    next_pr: int = 100
+    script: dict[str, list[Any]] = field(default_factory=lambda: defaultdict(list))
+    broken: dict[str, Fail] = field(default_factory=dict)
+    calls: Counter[str] = field(default_factory=Counter)
+    ref_updates: list[str] = field(default_factory=list)
+    prs_opened: list[int] = field(default_factory=list)
+    comments: dict[str, CommentRequest] = field(default_factory=dict)
+    drafts: int = 0
+    records: list[RecordComment] = field(default_factory=list)
+    renders: int = 0
+    claude_jobs: list[ClaudeEditRequest] = field(default_factory=list)
+    started: list[TagKey] = field(default_factory=list)
+
+    # User and upstream actions
+
+    def merge(self) -> None:
+        assert self.pr is not None
+        self.pr = replace(self.pr, status=PrStatus.MERGED)
+
+    def close(self) -> None:
+        assert self.pr is not None
+        self.pr = replace(self.pr, status=PrStatus.CLOSED)
+
+    def reopen(self) -> None:
+        assert self.pr is not None
+        self.pr = replace(self.pr, status=PrStatus.OPEN)
+
+    def ready(self) -> None:
+        assert self.pr is not None
+        self.pr = replace(self.pr, draft=False)
+
+    def user_push(self) -> None:
+        """A non-bot commit on the bot branch (a user push or "Update
+        branch")."""
+        self.non_bot_commit = True
+        if self.branch is not None:
+            self.branch = replace(self.branch, head_sha=sha(0xBEEF), bot_only=False)
+        if self.pr is not None:
+            self.pr = replace(self.pr, head_sha=sha(0xBEEF))
+
+    def remove_tag(self) -> None:
+        """The owner removes the key's tag: master moves without it."""
+        self.sites = None
+        self.master += 1
+
+    def advance_master(self, commits: int = 1) -> None:
+        self.master += commits
+
+    def delete_branch(self) -> None:
+        self.branch = None
+
+    # Plumbing
+
+    def _scripted(self, name: str, *args: Any) -> tuple[bool, Any]:
+        self.calls[name] += 1
+        if name in self.broken:
+            raise self.broken[name].error()
+        if name != api.CLAUDE_EDIT and not self.github_ok:
+            raise ApplicationError("auth", type=errors.GITHUB_AUTH_FAILED)
+        queue = self.script.get(name)
+        if not queue:
+            return False, None
+        item = queue.pop(0)
+        if isinstance(item, Fail):
+            raise item.error()
+        if callable(item):
+            return True, item(self, *args)
+        return True, item
+
+    def commit_for(self, req: PushRequest) -> str:
+        material = f"{req.job_id}|{req.start_sha}|{req.diff}|{req.message}|{req.commit_ts.isoformat()}"
+        return hashlib.sha1(material.encode()).hexdigest()
+
+    def activities(self) -> list[Callable[..., Any]]:
+        """Fakes for every activity, registered under the real names."""
+        w = self
+
+        @activity.defn(name=api.SCAN_MASTER)
+        async def scan_master() -> ScanResult:
+            hit, value = w._scripted(api.SCAN_MASTER)
+            if hit:
+                return value
+            tags = [ScannedTag(k, [TagSite("a.nix", 1)]) for k in w.other_keys]
+            if w.sites is not None:
+                tags.append(ScannedTag(w.key, w.sites))
+            return ScanResult(sha(w.master), LOCK, tags)
+
+        @activity.defn(name=api.CHECK_CONDITION)
+        async def check_condition(key: TagKey) -> ConditionResult:
+            hit, value = w._scripted(api.CHECK_CONDITION, key)
+            if hit:
+                return value
+            evidence = Evidence(key.condition, datetime.now(UTC), LOCK)
+            return ConditionResult(w.verdict, evidence, w.reason)
+
+        @activity.defn(name=api.ENSURE_WAIT_WORKFLOWS)
+        async def ensure_wait_workflows(keys: list[TagKey]) -> int:
+            hit, value = w._scripted(api.ENSURE_WAIT_WORKFLOWS, keys)
+            if hit:
+                return value
+            client = activity.client()
+            started = 0
+            for key in keys:
+                try:
+                    desc = await client.get_workflow_handle(key.workflow_id).describe()
+                    if desc.status == WorkflowExecutionStatus.RUNNING:
+                        continue
+                except Exception:
+                    pass
+                await client.start_workflow(
+                    api.WAIT_FOR_UPSTREAM,
+                    args=[key, None],
+                    id=key.workflow_id,
+                    task_queue=api.TASK_QUEUE,
+                    id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+                )
+                w.started.append(key)
+                started += 1
+            return started
+
+        @activity.defn(name=api.FIND_RECORD_FOR_KEY)
+        async def find_record_for_key(key: TagKey) -> Record:
+            hit, value = w._scripted(api.FIND_RECORD_FOR_KEY, key)
+            if hit:
+                return value
+            return Record(w.pr, w.log, w.branch, w.record)
+
+        @activity.defn(name=api.PROBE_GITHUB)
+        async def probe_github() -> None:
+            w._scripted(api.PROBE_GITHUB)
+
+        @activity.defn(name=api.CLAUDE_EDIT)
+        async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
+            w.claude_jobs.append(req)
+            hit, value = w._scripted(api.CLAUDE_EDIT, req)
+            return value if hit else removed(w, req)
+
+        @activity.defn(name=api.PUSH_BRANCH)
+        async def push_branch(req: PushRequest) -> PushResult:
+            hit, value = w._scripted(api.PUSH_BRANCH, req)
+            if hit:
+                return value
+            commit = w.commit_for(req)
+            if w.branch is not None and w.branch.head_sha == commit:
+                return PushResult(commit)
+            if w.branch is None and w.pr is not None and w.pr.status != PrStatus.OPEN:
+                raise Fail(
+                    errors.PR_CLOSED, errors.PrClosedDetails(w.pr.status == PrStatus.MERGED)
+                ).error()
+            if w.sites is None:
+                raise Fail(errors.KEY_GONE).error()
+            if w.non_bot_commit:
+                raise Fail(errors.LEASE_REJECTED).error()
+            if w.verdict != Verdict.MET:
+                raise Fail(errors.CONDITION_NOT_MET).error()
+            w.branch = BranchInfo(w.key.branch, commit, req.base_sha, True)
+            w.ref_updates.append(commit)
+            if w.pr is not None:
+                w.pr = replace(w.pr, head_sha=commit)
+            return PushResult(commit)
+
+        @activity.defn(name=api.OPEN_OR_UPDATE_PR)
+        async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
+            hit, value = w._scripted(api.OPEN_OR_UPDATE_PR, key, draft, log)
+            if hit:
+                return value
+            if w.verdict != Verdict.MET:
+                raise Fail(errors.CONDITION_NOT_MET).error()
+            assert w.branch is not None
+            w.log = log
+            if w.pr is None:
+                w.pr = PrInfo(w.next_pr, PrStatus.OPEN, draft, w.branch.head_sha)
+                w.prs_opened.append(w.next_pr)
+                w.next_pr += 1
+            else:
+                w.pr = replace(w.pr, draft=w.pr.draft or draft, head_sha=w.branch.head_sha)
+            return w.pr
+
+        @activity.defn(name=api.CI_STATUS)
+        async def ci_status(key: TagKey, head: str) -> CiStatus:
+            hit, value = w._scripted(api.CI_STATUS, key, head)
+            return value if hit else CiStatus(CiState.GREEN, run_id=1)
+
+        @activity.defn(name=api.PR_STATE)
+        async def pr_state(key: TagKey) -> PrState:
+            hit, value = w._scripted(api.PR_STATE, key)
+            return value if hit else PrState(w.pr, w.non_bot_commit)
+
+        @activity.defn(name=api.COMMENT)
+        async def comment(req: CommentRequest) -> None:
+            w._scripted(api.COMMENT, req)
+            w.comments.setdefault(req.notice_id, req)
+
+        @activity.defn(name=api.CONVERT_TO_DRAFT)
+        async def convert_to_draft(key: TagKey) -> None:
+            w._scripted(api.CONVERT_TO_DRAFT, key)
+            assert w.pr is not None
+            if not w.pr.draft:
+                w.drafts += 1
+                w.pr = replace(w.pr, draft=True)
+
+        @activity.defn(name=api.WRITE_RECORD)
+        async def write_record(record: RecordComment) -> None:
+            w._scripted(api.WRITE_RECORD, record)
+            w.record = record
+            w.records.append(record)
+
+        @activity.defn(name=api.RENDER_TRACKING_ISSUE)
+        async def render_tracking_issue() -> None:
+            w._scripted(api.RENDER_TRACKING_ISSUE)
+            w.renders += 1
+
+        return [
+            scan_master,
+            check_condition,
+            ensure_wait_workflows,
+            find_record_for_key,
+            probe_github,
+            claude_edit,
+            push_branch,
+            open_or_update_pr,
+            ci_status,
+            pr_state,
+            comment,
+            convert_to_draft,
+            write_record,
+            render_tracking_issue,
+        ]
+
+
+_serial = Counter[str]()
+
+
+def new_key(condition: Condition = Condition.MERGED, label: str = "k") -> TagKey:
+    """A key no other test in the process uses (one workflow ID each)."""
+    _serial[label] += 1
+    return TagKey(condition, f"NixOS/nixpkgs#{label}{_serial[label]}")

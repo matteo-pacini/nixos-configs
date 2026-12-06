@@ -1,0 +1,290 @@
+"""Servers and a per-test driver for the workflow rows (design §8.1).
+
+TS2: the dev server with per-workflow time skipping, started with skipping
+off; tests advance one workflow's clock with ``Run.ff``. TS1: the Java test
+server, whose clock moves while a result is awaited or ``env.sleep`` runs.
+DEV-R: the plain dev server on a database file, killed and restarted. Each
+harness skips its tests when its server binary's variable is unset.
+"""
+
+import asyncio
+import os
+from collections import Counter
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from temporalio.api.enums.v1 import EventType
+from temporalio.client import (
+    Client,
+    WorkflowExecutionStatus,
+    WorkflowFailureError,
+    WorkflowHandle,
+    WorkflowHistory,
+)
+from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
+from temporalio.service import RPCError
+from temporalio.testing import TimeSkippingConfig, WorkflowEnvironment
+from temporalio.worker import Replayer, Worker
+
+from wfu import api
+from wfu.models import Phase, TagKey, WfuState
+from wfu.worker import workflow_runner
+from wfu.workflows import Reconcile, WaitForUpstream
+from wfu_world import World
+
+CAN_SUGGEST_AT = 400
+"""limit.historyCount.suggestContinueAsNew on TS2: low enough for C02/A03/N01
+to see a suggestion, high enough that no other row does."""
+
+
+def _binary(var: str) -> str:
+    path = os.environ.get(var)
+    if not path:
+        pytest.skip(f"{var} is unset")
+    return path
+
+
+@asynccontextmanager
+async def ts2(suggest_can: int = CAN_SUGGEST_AT) -> AsyncIterator[WorkflowEnvironment]:
+    env = await WorkflowEnvironment.start_time_skipping_v2(
+        ts_config=TimeSkippingConfig(enabled=False, max_session_skip_count=1_000_000),
+        dev_server_existing_path=_binary("WFU_TEMPORAL_CLI"),
+        dev_server_extra_args=[
+            "--dynamic-config-value",
+            "frontend.WorkflowTimeSkippingEnabled=true",
+            "--dynamic-config-value",
+            f"limit.historyCount.suggestContinueAsNew={suggest_can}",
+        ],
+        search_attributes=[api.SA_STATE, api.SA_KEY],
+    )
+    async with env:
+        yield env
+
+
+@asynccontextmanager
+async def ts1() -> AsyncIterator[WorkflowEnvironment]:
+    env = await WorkflowEnvironment.start_time_skipping(
+        test_server_existing_path=_binary("WFU_TEST_SERVER")
+    )
+    async with env:
+        yield env
+
+
+@dataclass
+class Facts:
+    """What the workflow's histories (every run of the chain) show."""
+
+    activities: Counter[str] = field(default_factory=Counter)
+    timers: list[timedelta] = field(default_factory=list)
+    continued: int = 0
+    runs: int = 0
+
+
+class Run:
+    """Workers on both task queues serving ``world``'s fakes, and the key's
+    workflow. Leaving the context terminates the workflow if it still runs,
+    so the next test's World never sees it."""
+
+    def __init__(
+        self, env: WorkflowEnvironment, world: World, *, max_cached: int | None = None
+    ) -> None:
+        self.env = env
+        self.world = world
+        self.client: Client = env.client
+        self.max_cached = max_cached
+        self.first_run: str | None = None
+        self._workers: list[Worker] = []
+        self._tasks: list[asyncio.Task[None]] = []
+
+    @property
+    def key(self) -> TagKey:
+        return self.world.key
+
+    async def __aenter__(self) -> "Run":
+        await self.start_workers()
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        try:
+            desc = await self.handle().describe()
+            if desc.status == WorkflowExecutionStatus.RUNNING:
+                await self.handle().terminate("test over")
+        except RPCError:
+            pass
+        await self.stop_workers()
+
+    async def start_workers(self) -> None:
+        acts = self.world.activities()
+        claude = [a for a in acts if a.__name__ == "claude_edit"]
+        rest = [a for a in acts if a.__name__ != "claude_edit"]
+        extra: dict[str, Any] = {}
+        if self.max_cached is not None:
+            extra["max_cached_workflows"] = self.max_cached
+        self._workers = [
+            Worker(
+                self.client,
+                task_queue=api.TASK_QUEUE,
+                workflows=[WaitForUpstream, Reconcile],
+                activities=rest,
+                workflow_runner=workflow_runner(),
+                **extra,
+            ),
+            Worker(
+                self.client,
+                task_queue=api.CLAUDE_TASK_QUEUE,
+                activities=claude,
+                max_concurrent_activities=1,
+            ),
+        ]
+        self._tasks = [asyncio.create_task(w.run()) for w in self._workers]
+
+    async def stop_workers(self) -> None:
+        for w in self._workers:
+            await w.shutdown()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._workers, self._tasks = [], []
+
+    async def restart_workers(self) -> None:
+        """Worker 1 stops and worker 2 takes over (a worker crash, R01-R09)."""
+        await self.stop_workers()
+        await self.start_workers()
+
+    async def start(self, carried: WfuState | None = None) -> WorkflowHandle[Any, Any]:
+        handle = await self.client.start_workflow(
+            WaitForUpstream.run,
+            args=[self.key, carried],
+            id=self.key.workflow_id,
+            task_queue=api.TASK_QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+            id_conflict_policy=WorkflowIDConflictPolicy.FAIL,
+        )
+        self.first_run = self.first_run or handle.first_execution_run_id
+        await self.settle()
+        return handle
+
+    def handle(self) -> WorkflowHandle[Any, Any]:
+        """The key's workflow, latest run (follows continue-as-new)."""
+        return self.client.get_workflow_handle(self.key.workflow_id)
+
+    async def settle(self, timeout: float = 30) -> None:
+        """Wait until the latest run has no task or activity in flight: it is
+        blocked on a timer or has ended."""
+        calm = 0
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while calm < 3:
+            assert loop.time() < deadline, "workflow never settled"
+            await asyncio.sleep(0.05)
+            raw = (await self.handle().describe()).raw_description
+            busy = (
+                raw.workflow_execution_info.status
+                == WorkflowExecutionStatus.RUNNING.value
+                and (raw.pending_activities or raw.HasField("pending_workflow_task"))
+            )
+            calm = 0 if busy else calm + 1
+
+    async def ff(self, duration: timedelta) -> None:
+        """Advance the workflow's clock by ``duration`` and let it settle."""
+        if self.env.supports_time_skipping_v2:
+            await self.env.fast_forward(self.handle(), duration)
+        else:
+            await self.env.sleep(duration)
+        await self.settle()
+
+    async def state(self) -> WfuState:
+        for _ in range(100):
+            try:
+                return await self.handle().query(WaitForUpstream.state)
+            except RPCError as err:
+                if "not scheduled" not in str(err) and "not started" not in str(err):
+                    raise
+                await asyncio.sleep(0.05)
+        raise AssertionError("state query never answered")
+
+    async def phase(self) -> Phase:
+        return (await self.state()).phase
+
+    async def result(self, timeout: timedelta = timedelta(days=60)) -> Phase:
+        """Fast-forward to the end and return the workflow's result."""
+        if self.env.supports_time_skipping_v2:
+            await self.env.fast_forward(self.handle(), timeout)
+        return await asyncio.wait_for(self.handle().result(), 120)
+
+    async def sa_state(self) -> str | None:
+        desc = await self.handle().describe()
+        return desc.typed_search_attributes.get(api.SA_STATE)
+
+    async def histories(self) -> list[WorkflowHistory]:
+        """Every run of the chain, first to latest, walked through the
+        continue-as-new events."""
+        assert self.first_run is not None
+        out: list[WorkflowHistory] = []
+        run_id: str | None = self.first_run
+        while run_id:
+            history = await self.client.get_workflow_handle(
+                self.key.workflow_id, run_id=run_id
+            ).fetch_history()
+            out.append(history)
+            last = history.events[-1]
+            run_id = (
+                last.workflow_execution_continued_as_new_event_attributes.new_execution_run_id
+                if last.event_type
+                == EventType.EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW
+                else None
+            )
+        return out
+
+    async def facts(self) -> Facts:
+        facts = Facts()
+        for history in await self.histories():
+            facts.runs += 1
+            for e in history.events:
+                if e.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED:
+                    facts.activities[
+                        e.activity_task_scheduled_event_attributes.activity_type.name
+                    ] += 1
+                elif e.event_type == EventType.EVENT_TYPE_TIMER_STARTED:
+                    facts.timers.append(
+                        e.timer_started_event_attributes.start_to_fire_timeout.ToTimedelta()
+                    )
+                elif (
+                    e.event_type
+                    == EventType.EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW
+                ):
+                    facts.continued += 1
+        return facts
+
+    async def replay(self) -> None:
+        """(d): every run replays without nondeterminism."""
+        replayer = Replayer(
+            workflows=[WaitForUpstream, Reconcile], workflow_runner=workflow_runner()
+        )
+        for history in await self.histories():
+            await replayer.replay_workflow(history)
+
+    async def check(self, phase: Phase, *, done: bool = False) -> WfuState:
+        """(a) + (d): the state, search attribute and (when ``done``) result
+        are ``phase``; the histories replay."""
+        if done:
+            assert await self.result() == phase
+            desc = await self.handle().describe()
+            assert desc.typed_search_attributes.get(api.SA_STATE) == phase.value
+            await self.replay()
+            return WfuState(self.key, phase=phase)
+        state = await self.state()
+        assert state.phase == phase, state
+        assert await self.sa_state() == phase.value
+        await self.replay()
+        return state
+
+
+async def expect_failure(handle: WorkflowHandle[Any, Any]) -> BaseException:
+    try:
+        await handle.result()
+    except WorkflowFailureError as err:
+        return err.cause
+    raise AssertionError("workflow did not fail")

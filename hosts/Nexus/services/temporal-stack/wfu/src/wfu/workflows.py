@@ -1,0 +1,931 @@
+"""The WaitForUpstream and Reconcile workflows (design §3.1, §3.2).
+
+WaitForUpstream runs one phase per loop iteration and continues-as-new at
+every phase boundary, when the server suggests it, and after
+``timing.CAN_TEST_ITERATIONS`` iterations when that is set. Its only state is
+the carried ``WfuState``; activities re-derive what they rely on. No activity
+failure fails the workflow (the generic failure rule, design §3.2).
+"""
+
+import asyncio
+import hashlib
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
+from enum import Enum
+from typing import Any
+
+from temporalio import workflow
+from temporalio.converter import value_to_type
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    CancelledError,
+    TimeoutError,
+)
+
+from wfu import api, errors, policy, timing
+from wfu.errors import LintDetails, PrClosedDetails, SessionDetails, UsageLimitDetails
+from wfu.models import (
+    AttemptEntry,
+    AttemptLog,
+    CiFacts,
+    CiState,
+    ClaudeEditRequest,
+    ClaudeStatus,
+    CommentKind,
+    CommentRequest,
+    ConditionResult,
+    LastPushable,
+    ParkReason,
+    Phase,
+    PrInfo,
+    PrStatus,
+    PushRequest,
+    Record,
+    RecordComment,
+    RecordNote,
+    RelayHeartbeat,
+    ScanResult,
+    TagKey,
+    Verdict,
+    WfuState,
+)
+
+_STUBS = {
+    api.SCAN_MASTER: api.scan_master,
+    api.CHECK_CONDITION: api.check_condition,
+    api.ENSURE_WAIT_WORKFLOWS: api.ensure_wait_workflows,
+    api.FIND_RECORD_FOR_KEY: api.find_record_for_key,
+    api.PROBE_GITHUB: api.probe_github,
+    api.CLAUDE_EDIT: api.claude_edit,
+    api.PUSH_BRANCH: api.push_branch,
+    api.OPEN_OR_UPDATE_PR: api.open_or_update_pr,
+    api.CI_STATUS: api.ci_status,
+    api.PR_STATE: api.pr_state,
+    api.COMMENT: api.comment,
+    api.CONVERT_TO_DRAFT: api.convert_to_draft,
+    api.WRITE_RECORD: api.write_record,
+    api.RENDER_TRACKING_ISSUE: api.render_tracking_issue,
+}
+
+_TERMINAL = (Phase.DONE, Phase.GONE)
+_PARKED = (Phase.NEEDS_HUMAN, Phase.HUMAN_TOOK_OVER, Phase.REJECTED)
+
+def poll_jitter(key: TagKey, poll: int) -> timedelta:
+    """Deterministic offset in ±``timing.POLL_JITTER`` for the key's
+    ``poll``-th WAITING poll."""
+    h = int(hashlib.sha256(f"{key.key}#{poll}".encode()).hexdigest()[:8], 16)
+    return timing.POLL_JITTER * (h / 0xFFFFFFFF * 2 - 1)
+
+
+def ci_poll_offset(step: int) -> timedelta:
+    """Delay after the push of WAIT_CI's ``step``-th poll (contract decision
+    5): CI_POLL_FIRST, then every CI_POLL_FAST until CI_POLL_FAST_UNTIL, then
+    every CI_POLL_SLOW."""
+    fast_steps = (timing.CI_POLL_FAST_UNTIL - timing.CI_POLL_FIRST) // timing.CI_POLL_FAST
+    return (
+        timing.CI_POLL_FIRST
+        + min(step, fast_steps) * timing.CI_POLL_FAST
+        + max(0, step - fast_steps) * timing.CI_POLL_SLOW
+    )
+
+
+def _error_type(err: ActivityError) -> str | None:
+    cause = err.cause
+    return cause.type if isinstance(cause, ApplicationError) else None
+
+
+def _details[T](err: ActivityError, cls: type[T]) -> T:
+    assert isinstance(err.cause, ApplicationError)
+    return errors.details_of(err.cause, cls)
+
+
+def _sessions_started(err: ActivityError) -> int:
+    """Sessions a failed claude_edit reports, from its error details or, after
+    a timeout, its last heartbeat."""
+    cause = err.cause
+    if isinstance(cause, ApplicationError) and cause.details:
+        if cause.type == errors.CLAUDE_USAGE_LIMIT:
+            return errors.details_of(cause, UsageLimitDetails).sessions_started
+        return errors.details_of(cause, SessionDetails).sessions_started
+    if isinstance(cause, TimeoutError) and cause.last_heartbeat_details:
+        beat = value_to_type(RelayHeartbeat, cause.last_heartbeat_details[0])
+        return beat.sessions_started
+    return 0
+
+
+class _Presence(Enum):
+    PRESENT = 1
+    ABSENT_ONCE = 2
+    GONE = 3
+
+
+@workflow.defn(name=api.WAIT_FOR_UPSTREAM)
+class WaitForUpstream:
+    """One wait per ``TagKey``; workflow ID ``TagKey.workflow_id``.
+
+    Returns DONE or GONE. Parked phases loop until the user acts. A carried
+    state for another key is ignored. Cancelling records ``cancelled``
+    best-effort and ends the run CANCELLED.
+    """
+
+    @workflow.init
+    def __init__(self, key: TagKey, carried: WfuState | None = None) -> None:
+        self._s = carried if carried is not None and carried.key == key else WfuState(key)
+        self._published: Phase | None = None
+        self._handlers: dict[Phase, Callable[[], Awaitable[None]]] = {
+            Phase.WAITING: self._waiting,
+            Phase.PREPARE: self._prepare,
+            Phase.EDIT: self._edit,
+            Phase.PUSH: self._push,
+            Phase.FINAL: self._final,
+            Phase.WAIT_CI: self._wait_ci,
+            Phase.AWAIT_REVIEW: self._await_review,
+            Phase.NEEDS_HUMAN: self._parked,
+            Phase.HUMAN_TOOK_OVER: self._parked,
+            Phase.REJECTED: self._parked,
+            Phase.AUTH_PARKED_GITHUB: self._auth_parked_github,
+            Phase.AUTH_PARKED_CLAUDE: self._auth_parked_claude,
+        }
+
+    @workflow.query(name=api.STATE_QUERY)
+    def state(self) -> WfuState:
+        return self._s
+
+    @workflow.run
+    async def run(self, key: TagKey, carried: WfuState | None = None) -> Phase:
+        iterations = 0
+        try:
+            while True:
+                phase = self._s.phase
+                self._publish()
+                if phase in _TERMINAL:
+                    return phase
+                await self._handlers[phase]()
+                iterations += 1
+                # A handler may replace the state (PREPARE re-derives it).
+                s = self._s
+                if s.phase in _TERMINAL:
+                    self._publish()
+                    return s.phase
+                if s.phase != phase:
+                    s.read_backoff_step = 0
+                if (
+                    s.phase != phase
+                    or workflow.info().is_continue_as_new_suggested()
+                    or (
+                        timing.CAN_TEST_ITERATIONS is not None
+                        and iterations >= timing.CAN_TEST_ITERATIONS
+                    )
+                ):
+                    workflow.continue_as_new(args=[s.key, s])
+        except asyncio.CancelledError:
+            self._s.phase = Phase.CANCELLED
+            self._publish()
+            try:
+                await self._run(
+                    api.WRITE_RECORD, self._record(Phase.CANCELLED, RecordNote.CANCELLED)
+                )
+            except ActivityError:
+                workflow.logger.warning("recording the cancellation failed")
+            raise
+
+    def _publish(self) -> None:
+        if self._published == self._s.phase:
+            return
+        updates = [api.SA_STATE.value_set(self._s.phase.value)]
+        if self._published is None:
+            updates.append(api.SA_KEY.value_set(self._s.key.key))
+        workflow.upsert_search_attributes(updates)
+        self._published = self._s.phase
+
+    # Activity plumbing
+
+    async def _run(self, name: str, *args: Any) -> Any:
+        """Execute an activity; a cancellation surfaces as
+        asyncio.CancelledError, every other failure as ActivityError."""
+        condition = self._s.key.condition if name == api.CHECK_CONDITION else None
+        try:
+            return await workflow.execute_activity(
+                _STUBS[name], args=list(args), **api.activity_options(name, condition)
+            )
+        except ActivityError as err:
+            if isinstance(err.cause, CancelledError):
+                raise asyncio.CancelledError() from err
+            raise
+
+    async def _read(self, name: str, *args: Any) -> Any:
+        """A pure read. On failure: GitHubAuthFailed parks AUTH_PARKED(github);
+        anything else sleeps the generic backoff. Either way returns None and
+        the caller returns, staying in its phase."""
+        try:
+            result = await self._run(name, *args)
+        except ActivityError as err:
+            if _error_type(err) == errors.GITHUB_AUTH_FAILED:
+                self._auth_github()
+            else:
+                await self._backoff()
+            return None
+        self._s.read_backoff_step = 0
+        return result
+
+    async def _backoff(self) -> None:
+        s = self._s
+        delay = min(
+            timing.READ_FAILURE_BACKOFF_FIRST * 2**s.read_backoff_step,
+            timing.READ_FAILURE_BACKOFF_MAX,
+        )
+        s.read_backoff_step += 1
+        await workflow.sleep(delay)
+
+    async def _notice(
+        self,
+        kind: CommentKind,
+        notice_id: str,
+        reason: ParkReason | None = None,
+        facts: CiFacts | None = None,
+    ) -> None:
+        """Best-effort comment; its failure never changes the flow."""
+        try:
+            await self._run(
+                api.COMMENT, CommentRequest(self._s.key, kind, notice_id, reason, facts)
+            )
+        except ActivityError:
+            workflow.logger.warning("comment %s failed", notice_id)
+
+    def _record(self, phase: Phase, note: RecordNote | None = None) -> RecordComment:
+        s = self._s
+        return RecordComment(
+            key=s.key,
+            phase=phase,
+            attempts_counted=s.attempt,
+            sessions_used=s.sessions_used,
+            park_reason=s.park_reason,
+            last_pushable_job_id=s.last_pushable.job_id if s.last_pushable else None,
+            note=note,
+        )
+
+    async def _write_record(self, phase: Phase, note: RecordNote | None = None) -> bool:
+        """Write the key's record, best-effort; False when that parked
+        AUTH_PARKED(github)."""
+        try:
+            await self._run(api.WRITE_RECORD, self._record(phase, note))
+        except ActivityError as err:
+            kind = _error_type(err)
+            if kind == errors.GITHUB_AUTH_FAILED:
+                self._auth_github(phase)
+                return False
+            if kind == errors.TRACKING_ISSUE_UNAVAILABLE:
+                self._s.park_reason = ParkReason.TRACKING_ISSUE_UNAVAILABLE
+        return True
+
+    def _log(self, job_id: str, result: str) -> AttemptLog:
+        s = self._s
+        assert s.base_sha is not None
+        return AttemptLog(
+            attempts=s.attempt,
+            sessions_used=s.sessions_used,
+            base_sha=s.base_sha,
+            wait_ci_started_at=s.wait_ci_started_at,
+            await_review_started_at=s.await_review_started_at,
+            park_reason=s.park_reason,
+            entries=[AttemptEntry(s.attempt, job_id, result, s.last_pushed_sha)],
+        )
+
+    # Transitions shared by phases
+
+    async def _park(
+        self,
+        reason: ParkReason,
+        *,
+        draft: bool = True,
+        comment: bool = True,
+        facts: CiFacts | None = None,
+    ) -> None:
+        """Park NEEDS_HUMAN: with a PR, convert it to draft (a failure is
+        noted, not fatal) and comment; then write the record."""
+        s = self._s
+        s.park_reason = reason
+        note = None
+        if s.pr is not None:
+            if draft:
+                try:
+                    await self._run(api.CONVERT_TO_DRAFT, s.key)
+                except ActivityError:
+                    note = RecordNote.DRAFT_FAILED
+            if comment:
+                await self._notice(
+                    CommentKind.PARKED,
+                    f"parked:{reason}:{s.attempt}:{s.last_pushed_sha}",
+                    reason,
+                    facts,
+                )
+        if await self._write_record(Phase.NEEDS_HUMAN, note):
+            s.phase = Phase.NEEDS_HUMAN
+
+    def _auth_github(self, return_phase: Phase | None = None) -> None:
+        s = self._s
+        if s.phase != Phase.AUTH_PARKED_GITHUB:
+            s.auth_return_phase = return_phase or s.phase
+            s.phase = Phase.AUTH_PARKED_GITHUB
+
+    async def _auth_claude(self) -> None:
+        s = self._s
+        s.park_reason = ParkReason.CLAUDE_AUTH
+        await self._notice(
+            CommentKind.CLAUDE_AUTH, f"claude_auth:{s.attempt}", ParkReason.CLAUDE_AUTH
+        )
+        if await self._write_record(Phase.AUTH_PARKED_CLAUDE):
+            s.auth_return_phase = Phase.EDIT
+            s.phase = Phase.AUTH_PARKED_CLAUDE
+
+    def _counted(self) -> None:
+        """A counted failure of the current attempt: the next attempt, or
+        FINAL after the last."""
+        s = self._s
+        if s.attempt < timing.MAX_ATTEMPTS:
+            s.attempt += 1
+            s.phase = Phase.EDIT
+        else:
+            s.phase = Phase.FINAL
+
+    async def _fresh_base(self) -> None:
+        """The next attempt starts afresh from master's tip, regenerating the
+        branch."""
+        s = self._s
+        scan: ScanResult | None = await self._read(api.SCAN_MASTER)
+        if scan is None:
+            return
+        s.base_sha = scan.master_sha
+        s.fresh_base = True
+        self._counted()
+
+    def _closed(self, err: ActivityError) -> None:
+        merged = _details(err, PrClosedDetails).merged
+        self._s.phase = Phase.DONE if merged else Phase.REJECTED
+
+    def _presence(self, scan: ScanResult) -> _Presence:
+        """Two consecutive scans on different master SHAs without the key make
+        it gone (design §2.1)."""
+        s = self._s
+        if scan.sites_of(s.key) is not None:
+            s.gone_seen_on = None
+            return _Presence.PRESENT
+        if s.gone_seen_on is not None and s.gone_seen_on != scan.master_sha:
+            return _Presence.GONE
+        s.gone_seen_on = scan.master_sha
+        return _Presence.ABSENT_ONCE
+
+    async def _gone(self) -> None:
+        """The key is gone: GONE, unless its PR is open (then park once with a
+        comment; design R4-N2)."""
+        s = self._s
+        if s.pr is None:
+            s.phase = Phase.GONE
+            return
+        await self._notice(CommentKind.KEY_GONE, f"key_gone:{s.pr}")
+        s.gone_notice_sent = True
+        await self._park(ParkReason.KEY_GONE_PR_OPEN, draft=False, comment=False)
+
+    async def _pr_gate(self) -> bool:
+        """pr_state: merged → DONE, closed → REJECTED, a non-bot commit →
+        HUMAN_TOOK_OVER. True when the phase may go on."""
+        s = self._s
+        state = await self._read(api.PR_STATE, s.key)
+        if state is None:
+            return False
+        if state.pr is None:
+            return True
+        if state.pr.status == PrStatus.MERGED:
+            s.phase = Phase.DONE
+        elif state.pr.status == PrStatus.CLOSED:
+            s.phase = Phase.REJECTED
+        elif state.non_bot_commit:
+            s.phase = Phase.HUMAN_TOOK_OVER
+        else:
+            return True
+        return False
+
+    async def _check(self) -> ConditionResult | None:
+        """check_condition; its failures park (C08, C20) or AUTH_PARK and
+        return None."""
+        try:
+            return await self._run(api.CHECK_CONDITION, self._s.key)
+        except ActivityError as err:
+            kind = _error_type(err)
+            if kind == errors.GITHUB_AUTH_FAILED:
+                self._auth_github()
+            elif kind == errors.REF_NOT_FOUND:
+                await self._park(ParkReason.REF_NOT_FOUND)
+            else:
+                await self._park(ParkReason.CHECK_FAILED)
+            return None
+
+    async def _recheck(self) -> bool:
+        """The daily condition re-check of WAIT_CI and AWAIT_REVIEW (F12).
+        True when the phase may go on."""
+        s = self._s
+        now = workflow.now()
+        if s.condition_checked_at and now - s.condition_checked_at < timing.CONDITION_RECHECK:
+            return True
+        result = await self._check()
+        if result is None:
+            return False
+        s.condition_checked_at = now
+        if result.verdict == Verdict.MET:
+            return True
+        await self._park(
+            ParkReason.CONDITION_FLAPPED
+            if result.verdict == Verdict.PENDING
+            else ParkReason.CONDITION_NEEDS_HUMAN
+        )
+        return False
+
+    async def _open_pr(self, draft: bool, job_id: str) -> PrInfo | None:
+        """open_or_update_pr; ConditionNotMet → WAITING, auth → AUTH_PARKED,
+        anything else parks. None when the phase changed."""
+        s = self._s
+        try:
+            return await self._run(
+                api.OPEN_OR_UPDATE_PR, s.key, draft, self._log(job_id, "pushed")
+            )
+        except ActivityError as err:
+            kind = _error_type(err)
+            s.pending_push = None if kind != errors.GITHUB_AUTH_FAILED else s.pending_push
+            if kind == errors.CONDITION_NOT_MET:
+                s.phase = Phase.WAITING
+            elif kind == errors.GITHUB_AUTH_FAILED:
+                self._auth_github()
+            else:
+                await self._park(ParkReason.SIDE_EFFECT_FAILED)
+            return None
+
+    def _pushed(self, head: str) -> None:
+        s = self._s
+        if head != s.last_pushed_sha:
+            now = workflow.now()
+            s.wait_ci_started_at = now
+            s.condition_checked_at = now
+            s.ci_poll_step = 0
+            s.infra_notice_sent = False
+            s.ci_run = None
+        s.last_pushed_sha = head
+        s.last_pushable = None
+
+    # Phases
+
+    async def _waiting(self) -> None:
+        s = self._s
+        scan: ScanResult | None = await self._read(api.SCAN_MASTER)
+        if scan is None:
+            return
+        presence = self._presence(scan)
+        if presence == _Presence.GONE:
+            await self._gone()
+            return
+        if presence == _Presence.PRESENT:
+            result = await self._check()
+            if result is None:
+                return
+            if result.verdict == Verdict.MET:
+                s.phase = Phase.PREPARE
+                return
+            if result.verdict == Verdict.NEEDS_HUMAN:
+                await self._park(ParkReason.CONDITION_NEEDS_HUMAN)
+                return
+        poll = int(workflow.now().timestamp() // timing.POLL_INTERVAL.total_seconds())
+        await workflow.sleep(timing.POLL_INTERVAL + poll_jitter(s.key, poll))
+
+    async def _prepare(self) -> None:
+        s = self._s
+        found: Record | None = await self._read(api.FIND_RECORD_FOR_KEY, s.key)
+        if found is None:
+            return
+        # Re-derive: everything but the session count and the gone marker
+        # comes from GitHub (M-31, N04).
+        s = self._s = WfuState(
+            s.key,
+            phase=Phase.PREPARE,
+            sessions_used=s.sessions_used,
+            gone_seen_on=s.gone_seen_on,
+        )
+        if found.record is not None:
+            s.attempt = found.record.attempts_counted
+            s.sessions_used = max(s.sessions_used, found.record.sessions_used)
+        pr = found.pr
+        if pr is not None:
+            await self._adopt_pr(found, pr)
+            return
+        if found.record is not None and found.record.phase == Phase.NEEDS_HUMAN:
+            s.park_reason = found.record.park_reason
+            s.phase = Phase.NEEDS_HUMAN
+            return
+        if found.branch is not None and found.branch.bot_only:
+            s.base_sha = found.branch.base_sha
+            s.last_pushed_sha = found.branch.head_sha
+            s.attempt = max(s.attempt, 1)
+            s.wait_ci_started_at = s.condition_checked_at = workflow.now()
+            opened = await self._open_pr(False, "adopted")
+            if opened is not None:
+                s.pr = opened.number
+                s.phase = Phase.WAIT_CI
+            return
+        scan: ScanResult | None = await self._read(api.SCAN_MASTER)
+        if scan is None:
+            return
+        presence = self._presence(scan)
+        if presence != _Presence.PRESENT:
+            s.phase = Phase.WAITING
+            return
+        if any(policy.is_denied(site.path) for site in scan.sites_of(s.key) or []):
+            await self._park(ParkReason.DENIED_PATH)
+            return
+        result = await self._check()
+        if result is None:
+            return
+        if result.verdict == Verdict.PENDING:
+            s.phase = Phase.WAITING
+        elif result.verdict == Verdict.NEEDS_HUMAN:
+            await self._park(ParkReason.CONDITION_NEEDS_HUMAN)
+        else:
+            s.base_sha = scan.master_sha
+            s.attempt += 1
+            s.phase = Phase.EDIT
+
+    async def _adopt_pr(self, found: Record, pr: PrInfo) -> None:
+        s = self._s
+        if pr.status == PrStatus.MERGED:
+            s.phase = Phase.DONE
+            return
+        if pr.status == PrStatus.CLOSED:
+            s.phase = Phase.REJECTED
+            return
+        s.pr = pr.number
+        s.last_pushed_sha = pr.head_sha
+        log = found.log
+        if log is not None:
+            s.attempt = log.attempts
+            s.base_sha = log.base_sha
+            s.sessions_used = max(s.sessions_used, log.sessions_used)
+            s.wait_ci_started_at = log.wait_ci_started_at
+            s.await_review_started_at = log.await_review_started_at
+            if pr.draft and log.park_reason is not None:
+                s.park_reason = log.park_reason
+                s.phase = Phase.NEEDS_HUMAN
+                return
+        elif found.branch is not None:
+            s.base_sha = found.branch.base_sha
+        s.attempt = max(s.attempt, 1)
+        ci = await self._read(api.CI_STATUS, s.key, pr.head_sha)
+        if ci is None:
+            return
+        now = workflow.now()
+        if ci.state == CiState.GREEN:
+            s.await_review_started_at = s.await_review_started_at or now
+            s.phase = Phase.AWAIT_REVIEW
+        elif ci.state == CiState.RED:
+            s.ci_run = ci.run_id
+            self._counted()
+        else:
+            s.wait_ci_started_at = s.wait_ci_started_at or now
+            s.phase = Phase.WAIT_CI
+
+    async def _edit(self) -> None:
+        s = self._s
+        if s.pending_reset_at is not None:
+            now = workflow.now()
+            if now < s.pending_reset_at:
+                await workflow.sleep(s.pending_reset_at - now)
+            s.pending_reset_at = None
+        if s.sessions_used >= timing.MAX_SESSIONS:
+            await self._park(ParkReason.SESSIONS_EXHAUSTED)
+            return
+        if s.pr is not None and not await self._pr_gate():
+            return
+        scan: ScanResult | None = await self._read(api.SCAN_MASTER)
+        if scan is None:
+            return
+        presence = self._presence(scan)
+        if presence == _Presence.GONE:
+            await self._gone()
+            return
+        if presence == _Presence.ABSENT_ONCE:
+            s.phase = Phase.WAITING
+            return
+        assert s.base_sha is not None
+        job_id = str(workflow.uuid4())
+        commit_ts = workflow.now()
+        request = ClaudeEditRequest(
+            s.key, s.attempt, job_id, s.base_sha, s.fresh_base, s.ci_run, s.lint_facts
+        )
+        try:
+            outcome = await self._run(api.CLAUDE_EDIT, request)
+        except ActivityError as err:
+            kind = _error_type(err)
+            s.sessions_used += _sessions_started(err)
+            if kind == errors.CLAUDE_USAGE_LIMIT:
+                reset_at = _details(err, UsageLimitDetails).reset_at
+                now = workflow.now()
+                wait = (
+                    timing.USAGE_LIMIT_FALLBACK
+                    if reset_at is None
+                    else min(
+                        max(reset_at + timing.USAGE_LIMIT_MARGIN - now, timing.USAGE_LIMIT_MIN),
+                        timing.USAGE_LIMIT_MAX,
+                    )
+                )
+                s.pending_reset_at = now + wait
+            elif kind in (errors.CLAUDE_NO_CHANGE, errors.CLAUDE_BUDGET_EXCEEDED):
+                self._counted()
+            elif kind in (errors.CLAUDE_AUTH_FAILED, errors.CLAUDE_BILLING):
+                await self._auth_claude()
+            elif kind == errors.POLICY_VIOLATION:
+                await self._park(ParkReason.POLICY_VIOLATION)
+            else:
+                await self._backoff()
+            return
+        s.sessions_used += outcome.sessions_started
+        if outcome.status == ClaudeStatus.CANNOT_REMOVE:
+            await self._park(ParkReason.CANNOT_REMOVE)
+            return
+        s.pending_push = PushRequest(
+            key=s.key,
+            attempt=s.attempt,
+            job_id=job_id,
+            base_sha=s.base_sha,
+            start_sha=outcome.start_sha,
+            diff=outcome.diff,
+            message=outcome.message,
+            commit_ts=commit_ts,
+            expected_remote=s.last_pushed_sha,
+        )
+        s.fresh_base = False
+        s.lint_facts = None
+        s.ci_run = None
+        s.phase = Phase.PUSH
+
+    async def _push(self) -> None:
+        s = self._s
+        request = s.pending_push
+        if request is None:
+            s.phase = Phase.PREPARE
+            return
+        # The post-EDIT pr_state (P15, P16) runs here so that a failed read
+        # retries the push, not Claude.
+        if s.pr is not None and not await self._pr_gate():
+            s.pending_push = None
+            return
+        try:
+            result = await self._run(api.PUSH_BRANCH, request)
+        except ActivityError as err:
+            await self._push_failed(err, request)
+            return
+        self._pushed(result.head)
+        opened = await self._open_pr(False, request.job_id)
+        if opened is not None:
+            s.pr = opened.number
+            s.pending_push = None
+            s.phase = Phase.WAIT_CI
+
+    async def _push_failed(self, err: ActivityError, request: PushRequest) -> None:
+        """push_branch's errors, for PUSH and FINAL alike (design §3.2)."""
+        s = self._s
+        kind = _error_type(err)
+        if kind == errors.GITHUB_AUTH_FAILED:
+            self._auth_github()
+            return
+        s.pending_push = None
+        if kind == errors.KEY_GONE:
+            s.phase = Phase.WAITING
+        elif kind == errors.CONDITION_NOT_MET:
+            if s.pr is not None:
+                await self._park(ParkReason.CONDITION_FLAPPED)
+            else:
+                s.phase = Phase.WAITING
+        elif kind == errors.PR_CLOSED:
+            self._closed(err)
+        elif kind == errors.POLICY_VIOLATION:
+            await self._park(ParkReason.POLICY_VIOLATION)
+        elif kind == errors.PATCH_DOES_NOT_APPLY:
+            await self._park(ParkReason.PATCH_DOES_NOT_APPLY)
+        elif kind == errors.LEASE_REJECTED:
+            s.phase = Phase.HUMAN_TOOK_OVER
+        elif kind == errors.LOCAL_LINT_FAILED and not request.final:
+            s.lint_facts = _details(err, LintDetails).facts
+            if request.diff.count("\n") <= timing.LAST_PUSHABLE_MAX_LINES:
+                s.last_pushable = LastPushable(
+                    request.job_id, request.start_sha, request.diff, request.message
+                )
+            self._counted()
+        else:
+            await self._park(ParkReason.SIDE_EFFECT_FAILED)
+
+    async def _final(self) -> None:
+        s = self._s
+        if s.pr is not None:
+            await self._park(ParkReason.ATTEMPTS_EXHAUSTED)
+            return
+        pushable = s.last_pushable
+        if (
+            s.pending_push is None
+            and pushable is not None
+            and pushable.start_sha == (s.last_pushed_sha or s.base_sha)
+        ):
+            assert s.base_sha is not None
+            s.pending_push = PushRequest(
+                key=s.key,
+                attempt=s.attempt,
+                job_id=pushable.job_id,
+                base_sha=s.base_sha,
+                start_sha=pushable.start_sha,
+                diff=pushable.diff,
+                message=pushable.message,
+                commit_ts=workflow.now(),
+                expected_remote=s.last_pushed_sha,
+                final=True,
+            )
+        request = s.pending_push
+        if request is None or not request.final:
+            s.pending_push = None
+            await self._park(ParkReason.ATTEMPTS_EXHAUSTED)
+            return
+        try:
+            result = await self._run(api.PUSH_BRANCH, request)
+        except ActivityError as err:
+            await self._push_failed(err, request)
+            return
+        self._pushed(result.head)
+        opened = await self._open_pr(True, request.job_id)
+        if opened is None:
+            return
+        s.pr = opened.number
+        s.pending_push = None
+        await self._park(ParkReason.ATTEMPTS_EXHAUSTED, draft=False, facts=result.lint_facts)
+
+    async def _wait_ci(self) -> None:
+        s = self._s
+        now = workflow.now()
+        if s.wait_ci_started_at is None:
+            s.wait_ci_started_at = now
+        started = s.wait_ci_started_at
+        while started + ci_poll_offset(s.ci_poll_step) < now:
+            s.ci_poll_step += 1
+        await workflow.sleep(started + ci_poll_offset(s.ci_poll_step) - now)
+        s.ci_poll_step += 1
+        if not await self._pr_gate() or not await self._recheck():
+            return
+        assert s.last_pushed_sha is not None
+        ci = await self._read(api.CI_STATUS, s.key, s.last_pushed_sha)
+        if ci is None:
+            return
+        now = workflow.now()
+        if ci.state == CiState.GREEN:
+            s.ci_run = None
+            s.await_review_started_at = now
+            s.phase = Phase.AWAIT_REVIEW
+            return
+        if ci.state == CiState.RED:
+            if s.ci_run != ci.run_id:
+                s.ci_run = ci.run_id
+            elif s.attempt >= timing.MAX_ATTEMPTS:
+                s.phase = Phase.FINAL
+                return
+            elif (ci.behind_by or 0) > timing.FRESH_BASE_AFTER:
+                await self._fresh_base()
+                return
+            else:
+                self._counted()
+                return
+        elif ci.state == CiState.CONFLICT:
+            if s.attempt >= timing.MAX_ATTEMPTS:
+                s.phase = Phase.FINAL
+            else:
+                await self._fresh_base()
+            return
+        elif ci.state == CiState.INFRA and not s.infra_notice_sent:
+            await self._notice(CommentKind.INFRA_RERUN, f"infra:{s.last_pushed_sha}")
+            s.infra_notice_sent = True
+        elif ci.state == CiState.ABNORMAL:
+            await self._park(ParkReason.CI_ABNORMAL)
+            return
+        elif ci.state == CiState.NO_RUN and now - started >= timing.CI_NO_RUN_AFTER:
+            await self._park(ParkReason.CI_NO_RUN)
+            return
+        if now - started >= timing.CI_CEILING:
+            await self._park(ParkReason.CI_CEILING)
+
+    async def _await_review(self) -> None:
+        s = self._s
+        if not await self._pr_gate():
+            return
+        if not s.watch_only:
+            scan: ScanResult | None = await self._read(api.SCAN_MASTER)
+            if scan is None:
+                return
+            if self._presence(scan) == _Presence.GONE:
+                await self._gone()
+                return
+            if not await self._recheck():
+                return
+        now = workflow.now()
+        started = s.await_review_started_at or now
+        s.await_review_started_at = started
+        fast = now < started + timing.AWAIT_REVIEW_FAST_FOR
+        await workflow.sleep(
+            timing.AWAIT_REVIEW_POLL if fast else timing.AWAIT_REVIEW_SLOW_POLL
+        )
+
+    async def _parked(self) -> None:
+        s = self._s
+        await workflow.sleep(timing.PARKED_POLL)
+        pr_open = False
+        if s.pr is not None:
+            state = await self._read(api.PR_STATE, s.key)
+            if state is None:
+                return
+            if state.pr is not None:
+                status = state.pr.status
+                pr_open = status == PrStatus.OPEN
+                if status == PrStatus.MERGED:
+                    s.phase = Phase.DONE
+                elif status == PrStatus.CLOSED and s.phase != Phase.REJECTED:
+                    s.phase = Phase.REJECTED
+                elif pr_open and (
+                    s.phase == Phase.REJECTED
+                    or (s.phase == Phase.NEEDS_HUMAN and not state.pr.draft)
+                ):
+                    s.watch_only = True
+                    s.phase = Phase.AWAIT_REVIEW
+                if s.phase not in _PARKED:
+                    return
+        scan: ScanResult | None = await self._read(api.SCAN_MASTER)
+        if scan is None:
+            return
+        if self._presence(scan) == _Presence.GONE:
+            if not pr_open:
+                s.phase = Phase.GONE
+            elif not s.gone_notice_sent:
+                await self._notice(CommentKind.KEY_GONE, f"key_gone:{s.pr}")
+                s.gone_notice_sent = True
+            return
+        if (
+            s.phase == Phase.NEEDS_HUMAN
+            and s.pr is None
+            and s.park_reason != ParkReason.TRACKING_ISSUE_UNAVAILABLE
+        ):
+            found: Record | None = await self._read(api.FIND_RECORD_FOR_KEY, s.key)
+            if found is not None and found.record is None and found.pr is None:
+                # The owner deleted the record: retry from scratch (M-29).
+                s.attempt = s.sessions_used = 0
+                s.park_reason = None
+                s.phase = Phase.PREPARE
+
+    async def _auth_parked_github(self) -> None:
+        s = self._s
+        await workflow.sleep(timing.GITHUB_AUTH_PROBE)
+        try:
+            await self._run(api.PROBE_GITHUB)
+        except ActivityError:
+            return
+        s.phase = s.auth_return_phase or Phase.WAITING
+        s.auth_return_phase = None
+
+    async def _auth_parked_claude(self) -> None:
+        s = self._s
+        await workflow.sleep(timing.CLAUDE_AUTH_RETRY)
+        s.phase = s.auth_return_phase or Phase.EDIT
+        s.auth_return_phase = None
+        s.park_reason = None
+
+
+@workflow.defn(name=api.RECONCILE)
+class Reconcile:
+    """scan_master → ensure_wait_workflows → render_tracking_issue (design
+    §3.1). Each step is retried by its own policy; a failed step is logged
+    and does not undo or skip the steps that do not depend on it."""
+
+    @workflow.run
+    async def run(self) -> None:
+        scan: ScanResult | None = None
+        try:
+            scan = await workflow.execute_activity(
+                api.scan_master, **api.activity_options(api.SCAN_MASTER)
+            )
+        except ActivityError:
+            workflow.logger.warning("scan_master failed")
+        if scan is not None:
+            try:
+                await workflow.execute_activity(
+                    api.ensure_wait_workflows,
+                    [tag.key for tag in scan.tags],
+                    **api.activity_options(api.ENSURE_WAIT_WORKFLOWS),
+                )
+            except ActivityError:
+                workflow.logger.warning("ensure_wait_workflows failed")
+        try:
+            await workflow.execute_activity(
+                api.render_tracking_issue,
+                **api.activity_options(api.RENDER_TRACKING_ISSUE),
+            )
+        except ActivityError:
+            workflow.logger.warning("render_tracking_issue failed")
