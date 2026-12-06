@@ -203,7 +203,10 @@ def activity_options(name: str, condition: Condition | None = None) -> dict[str,
     notice = {
         "start_to_close_timeout": t.NOTICE_TIMEOUT,
         "retry_policy": _retry(
-            t.PR_STATE_RETRY_FIRST, t.PR_STATE_RETRY_MAX, t.READ_MAX_ATTEMPTS, github
+            t.PR_STATE_RETRY_FIRST,
+            t.PR_STATE_RETRY_MAX,
+            t.READ_MAX_ATTEMPTS,
+            github + (errors.TRACKING_ISSUE_UNAVAILABLE,),
         ),
     }
     table: dict[str, dict[str, Any]] = {

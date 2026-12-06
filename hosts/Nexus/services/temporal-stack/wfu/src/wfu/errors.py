@@ -51,6 +51,10 @@ PATCH_DOES_NOT_APPLY = "PatchDoesNotApply"
 LOCAL_LINT_FAILED = "LocalLintFailed"
 """Details: ``LintDetails``."""
 LEASE_REJECTED = "LeaseRejected"
+TRACKING_ISSUE_UNAVAILABLE = "TrackingIssueUnavailable"
+"""Raised by write_record and render_tracking_issue when the tracking issue
+is closed, locked or deleted; the workflow parks with
+``ParkReason.TRACKING_ISSUE_UNAVAILABLE``."""
 
 
 @dataclass(frozen=True)
