@@ -2,15 +2,23 @@
 talking to a scripted fake runner on a unix socket."""
 
 import asyncio
-import json
-import struct
 import sys
 from dataclasses import asdict, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from runner_harness import KEY, FakeCore
+from runner_harness import (
+    DIFF,
+    KEY,
+    PROGRESS0,
+    PROGRESS1,
+    FakeCore,
+    FakeRunner,
+    failure,
+    line,
+    result,
+)
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
@@ -27,67 +35,6 @@ from wfu.models import (
 )
 
 pytestmark = pytest.mark.act
-
-DIFF = "diff --git a/host.nix b/host.nix\n--- a/host.nix\n+++ b/host.nix\n@@ -1 +0,0 @@\n-x\n"
-
-
-def line(**fields) -> bytes:
-    return (json.dumps(fields) + "\n").encode()
-
-
-PROGRESS0 = line(type="progress", sessions_started=0)
-PROGRESS1 = line(type="progress", sessions_started=1)
-
-
-def result(**kw) -> bytes:
-    fields = dict(
-        type="result",
-        status="removed",
-        diff=DIFF,
-        message="fix(nexus): drop it",
-        summary="s",
-        risk_notes="r",
-        sessions_started=1,
-    )
-    fields.update(kw)
-    return line(**fields)
-
-
-def failure(error_type: str, sessions: int = 1, **kw) -> bytes:
-    return line(type="failure", error_type=error_type, sessions_started=sessions, **kw)
-
-
-class FakeRunner:
-    """Serves each connection with the next script: bytes to send after the
-    request and bundle are read, or None to close at once."""
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.scripts: list[bytes | None] = []
-        self.requests: list[dict] = []
-        self.bundles: list[bytes] = []
-        self.eof = asyncio.Event()
-        self.hold = False
-
-    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-        script = self.scripts.pop(0)
-        if script is not None:
-            self.requests.append(json.loads(await reader.readline()))
-            (size,) = struct.unpack(">Q", await reader.readexactly(8))
-            self.bundles.append(await reader.readexactly(size))
-            writer.write(script)
-            await writer.drain()
-            if self.hold:
-                if await reader.read(1) == b"":
-                    self.eof.set()
-        writer.close()
-
-    async def __aenter__(self):
-        self.server = await asyncio.start_unix_server(self.handle, path=str(self.path))
-        return self
-
-    async def __aexit__(self, *exc):
-        self.server.close()
 
 
 @pytest.fixture
@@ -171,6 +118,8 @@ async def test_A12_busy_cap_is_non_retryable(
         PROGRESS0 + failure("Bash", 1),
         PROGRESS0
         + failure(errors.CLAUDE_AUTH_FAILED, 1, reset_at="2026-12-06T00:00:00+00:00"),
+        PROGRESS0
+        + failure(errors.CLAUDE_USAGE_LIMIT, 0, reset_at="2027-01-01T00:00:00"),
         PROGRESS0 + result(status="cannot_remove"),
         PROGRESS0 + result(diff="rm -rf /\n"),
         PROGRESS0 + b"x" * (protocol.MAX_RESULT_LINE + 10) + b"\n",
@@ -183,6 +132,7 @@ async def test_A12_busy_cap_is_non_retryable(
         "sessions",
         "error-type",
         "reset-at",
+        "naive-reset-at",
         "cannot-remove-diff",
         "not-a-diff",
         "line-too-long",
@@ -393,3 +343,36 @@ async def test_P08_other_prepare_errors_pass_through_unchanged(
     monkeypatch.setattr(sys.modules["wfu.repo"], "prepare_bundle", prepare_bundle)
     err = await Env().error(req())
     assert (err.type, err.non_retryable) == (errors.GITHUB_TRANSIENT, False)
+
+
+async def test_A15_silent_runner_hits_the_read_deadline(
+    fake: FakeRunner, core: FakeCore, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(timing, "RUNNER_HEARTBEAT", timedelta(milliseconds=50))
+    fake.hold = True
+    fake.scripts = [PROGRESS0 + PROGRESS1]
+    err = await Env().error(req())
+    assert err.type == errors.RUNNER_FAILED
+    assert err.details[0] == errors.SessionDetails(1)
+    await asyncio.wait_for(fake.eof.wait(), 5)
+
+
+async def test_A07_keep_alive_heartbeats_while_the_bundle_is_prepared(
+    fake: FakeRunner, core: FakeCore, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(timing, "RUNNER_HEARTBEAT", timedelta(milliseconds=50))
+    slow = sys.modules["wfu.repo"].prepare_bundle
+
+    async def prepare_bundle(key, base_sha, fresh_base):
+        await asyncio.sleep(0.4)
+        return await slow(key, base_sha, fresh_base)
+
+    monkeypatch.setattr(sys.modules["wfu.repo"], "prepare_bundle", prepare_bundle)
+    fake.scripts = [PROGRESS0 + PROGRESS1 + result()]
+    prev = RelayHeartbeat(1, 1, 0)
+    env = Env(prev)
+    outcome = await env.attempt(req())
+    assert outcome.sessions_started == 2
+    before_runner = env.beats[: env.beats.index(RelayHeartbeat(2, 2, 0))]
+    assert len(before_runner) >= 5
+    assert set(before_runner) == {prev}

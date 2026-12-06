@@ -86,6 +86,7 @@ async def test_I09_same_job_id_twice_one_clean_result_each(
         assert "-  workaround = true;" in run.final.diff
         assert "stale" not in run.final.diff
     assert first.final.diff == second.final.diff
+    assert first.returncode == second.returncode == 0
     assert not (runner.state / "jobs").exists()
     assert [e["reply"].get("isError") for e in second.log if "mcp" in e] == [None]
 
@@ -338,7 +339,10 @@ async def test_A14_cli_options(runner: Runner, source: Source):
         "mcpServers": {"wfu": {"type": "sdk", "name": "wfu"}}
     }
     assert json.loads(flag("--settings")) == {
-        "permissions": {"blockReadsOutsideWorkingDirectories": True}
+        "permissions": {
+            "blockReadsOutsideWorkingDirectories": True,
+            "deny": ["Read(./.git/**)", "Edit(./.git/**)"],
+        }
     }
     assert (flag("--model"), flag("--effort")) == ("opus", "medium")
     assert (flag("--max-turns"), flag("--max-budget-usd")) == ("40", "5.0")
@@ -435,3 +439,80 @@ async def test_A14_mcp_tools_fixed_argv(runner: Runner, source: Source):
     if shutil.which("nixfmt"):
         assert replies["nixfmt_fix"][0].get("isError") is not True
     assert isinstance(run.final, Result)
+
+
+REJECTED = {
+    "emit": {
+        "type": "rate_limit_event",
+        "rate_limit_info": {
+            "status": "rejected",
+            "resetsAt": RESET,
+            "overageStatus": "allowed",
+        },
+    }
+}
+
+
+async def test_A01_rejection_continued_on_overage_then_max_turns_is_budget(
+    runner: Runner, source: Source
+):
+    scenario = [
+        REJECTED,
+        TOOL_USE,
+        {"result": {"is_error": True, "subtype": "error_max_turns"}},
+        {"exit": 1},
+    ]
+    run = await runner.run(scenario, request(source), source.bundle)
+    failed(run, errors.CLAUDE_BUDGET_EXCEEDED, 1)
+
+
+async def test_A01_rejection_then_execution_error_is_a_counted_crash(
+    runner: Runner, source: Source
+):
+    scenario = [
+        REJECTED,
+        {"result": {"is_error": True, "subtype": "error_during_execution"}},
+        {"exit": 1},
+    ]
+    run = await runner.run(scenario, request(source), source.bundle)
+    failed(run, errors.RUNNER_FAILED, 1)
+
+
+async def test_A04_unreadable_credential_is_auth_failed_without_a_session(
+    runner: Runner, source: Source, tmp_path
+):
+    runner.extra_env["CREDENTIALS_DIRECTORY"] = str(tmp_path / "no-creds")
+    run = await runner.run(REMOVE, request(source), source.bundle)
+    failed(run, errors.CLAUDE_AUTH_FAILED, 0)
+    assert run.log == []
+
+
+async def test_A13_second_commit_replaces_the_first(runner: Runner, source: Source):
+    scenario = [
+        TOOL_USE,
+        {"write": {"path": "host.nix", "content": REMOVED + "# one\n"}},
+        {"mcp": {"tool": "git_commit", "args": {"message": "fix(nexus): first"}}},
+        {"write": {"path": "host.nix", "content": REMOVED}},
+        {"write": {"path": "AGENTS.md", "content": "changed\n"}},
+        {"mcp": {"tool": "git_commit", "args": {"message": MESSAGE}}},
+        {"mcp": {"tool": "git_status", "args": {}}},
+        REMOVE[-1],
+    ]
+    run = await runner.run(scenario, request(source), source.bundle)
+    assert isinstance(run.final, Result), run.final
+    assert run.final.message == MESSAGE
+    assert "# one" not in run.final.diff
+    assert "+changed" in run.final.diff and "-  workaround = true;" in run.final.diff
+
+
+async def test_A13_binary_change_is_sent_as_a_binary_patch(
+    runner: Runner, source: Source
+):
+    scenario = [
+        TOOL_USE,
+        {"write": {"path": "host.nix", "content": "bin\u0000ary\n"}},
+        *REMOVE[2:],
+    ]
+    run = await runner.run(scenario, request(source), source.bundle)
+    assert isinstance(run.final, Result), run.final
+    assert "GIT binary patch" in run.final.diff

@@ -1,0 +1,126 @@
+"""claude_edit's retry caps on a real server (TS2). Whether the busy and run
+counters reach the next attempt depends on the server keeping a failed
+attempt's last, throttled heartbeat, which ActivityEnvironment cannot show."""
+
+import os
+import uuid
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from runner_harness import KEY, PROGRESS0, PROGRESS1, FakeRunner, result
+from temporalio import workflow
+from temporalio.exceptions import ActivityError, ApplicationError
+from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import UnsandboxedWorkflowRunner, Worker
+
+from wfu import api, errors, timing
+from wfu.claude_relay import claude_edit
+from wfu.models import ClaudeEditRequest
+
+pytestmark = [
+    pytest.mark.ts2,
+    pytest.mark.asyncio(loop_scope="module"),
+    pytest.mark.skipif(
+        "WFU_TEMPORAL_CLI" not in os.environ, reason="WFU_TEMPORAL_CLI unset"
+    ),
+]
+
+QUEUE = "runner-ts2"
+
+
+@workflow.defn
+class EditOnce:
+    """Runs claude_edit with its production options; returns
+    ``["ok", sessions]`` or ``[error type, non_retryable, details]``."""
+
+    @workflow.run
+    async def run(self, req: ClaudeEditRequest) -> list:
+        try:
+            outcome = await workflow.execute_activity(
+                api.claude_edit, req, **api.activity_options(api.CLAUDE_EDIT)
+            )
+        except ActivityError as e:
+            cause = e.cause
+            assert isinstance(cause, ApplicationError)
+            return [cause.type, cause.non_retryable, list(cause.details)]
+        return ["ok", outcome.sessions_started]
+
+
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
+async def client():
+    env = await WorkflowEnvironment.start_time_skipping_v2(
+        dev_server_existing_path=os.environ["WFU_TEMPORAL_CLI"],
+        dev_server_extra_args=[
+            "--dynamic-config-value",
+            "frontend.WorkflowTimeSkippingEnabled=true",
+        ],
+    )
+    async with env:
+        runner = UnsandboxedWorkflowRunner()
+        async with (
+            Worker(
+                env.client,
+                task_queue=QUEUE,
+                workflows=[EditOnce],
+                workflow_runner=runner,
+            ),
+            Worker(
+                env.client,
+                task_queue=api.CLAUDE_TASK_QUEUE,
+                activities=[claude_edit],
+                max_concurrent_activities=1,
+            ),
+        ):
+            yield env.client
+
+
+async def edit(
+    client, tmp_path: Path, monkeypatch, scripts: list
+) -> tuple[list, FakeRunner]:
+    monkeypatch.setattr(timing, "CLAUDE_EDIT_RETRY_FIRST", timedelta(milliseconds=50))
+    path = tmp_path / "runner.sock"
+    monkeypatch.setenv("WFU_RUNNER_SOCKET", str(path))
+    req = ClaudeEditRequest(
+        key=KEY, attempt=1, job_id=str(uuid.uuid4()), base_sha="b" * 40
+    )
+    async with FakeRunner(path) as fake:
+        fake.scripts = list(scripts)
+        out = await client.execute_workflow(
+            EditOnce.run, req, id=f"edit-{uuid.uuid4()}", task_queue=QUEUE
+        )
+    return out, fake
+
+
+async def test_A12_ts2_busy_refusals_then_success(client, tmp_path, monkeypatch, core):
+    out, fake = await edit(
+        client,
+        tmp_path,
+        monkeypatch,
+        [None, None, None, PROGRESS0 + PROGRESS1 + result()],
+    )
+    assert out == ["ok", 1]
+    assert fake.scripts == [] and len(fake.requests) == 1
+
+
+async def test_A12_ts2_busy_cap_trips_across_server_retries(
+    client, tmp_path, monkeypatch, core
+):
+    monkeypatch.setattr(timing, "CLAUDE_EDIT_MAX_BUSY", 3)
+    out, fake = await edit(client, tmp_path, monkeypatch, [None] * 6)
+    assert out == [errors.RUNNER_BUSY, True, [{"sessions_started": 0}]]
+    assert len(fake.scripts) == 3
+
+
+async def test_A07_ts2_run_cap_and_sessions_across_server_retries(
+    client, tmp_path, monkeypatch, core
+):
+    crash = PROGRESS0 + PROGRESS1
+    out, fake = await edit(client, tmp_path, monkeypatch, [crash] * 4)
+    assert out == [
+        errors.RUNNER_FAILED,
+        True,
+        [{"sessions_started": timing.CLAUDE_EDIT_MAX_RUNS}],
+    ]
+    assert len(fake.scripts) == 4 - timing.CLAUDE_EDIT_MAX_RUNS

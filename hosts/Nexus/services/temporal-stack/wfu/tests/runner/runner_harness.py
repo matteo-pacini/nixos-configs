@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import types
@@ -199,3 +200,65 @@ def core(monkeypatch: pytest.MonkeyPatch) -> FakeCore:
         monkeypatch.setitem(sys.modules, f"wfu.{name}", module)
         monkeypatch.setattr(wfu, name, module, raising=False)
     return fake
+
+
+DIFF = "diff --git a/host.nix b/host.nix\n--- a/host.nix\n+++ b/host.nix\n@@ -1 +0,0 @@\n-x\n"
+
+
+def line(**fields) -> bytes:
+    return (json.dumps(fields) + "\n").encode()
+
+
+PROGRESS0 = line(type="progress", sessions_started=0)
+PROGRESS1 = line(type="progress", sessions_started=1)
+
+
+def result(**kw) -> bytes:
+    fields = dict(
+        type="result",
+        status="removed",
+        diff=DIFF,
+        message="fix(nexus): drop it",
+        summary="s",
+        risk_notes="r",
+        sessions_started=1,
+    )
+    fields.update(kw)
+    return line(**fields)
+
+
+def failure(error_type: str, sessions: int = 1, **kw) -> bytes:
+    return line(type="failure", error_type=error_type, sessions_started=sessions, **kw)
+
+
+class FakeRunner:
+    """Serves each connection with the next script: bytes to send after the
+    request and bundle are read, or None to close at once."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.scripts: list[bytes | None] = []
+        self.requests: list[dict] = []
+        self.bundles: list[bytes] = []
+        self.eof = asyncio.Event()
+        self.hold = False
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        script = self.scripts.pop(0)
+        if script is not None:
+            self.requests.append(json.loads(await reader.readline()))
+            (size,) = struct.unpack(">Q", await reader.readexactly(8))
+            self.bundles.append(await reader.readexactly(size))
+            writer.write(script)
+            await writer.drain()
+            if self.hold:
+                if await reader.read(1) == b"":
+                    self.eof.set()
+        writer.close()
+
+    async def __aenter__(self):
+        self.server = await asyncio.start_unix_server(self.handle, path=str(self.path))
+        return self
+
+    async def __aexit__(self, *exc):
+        self.server.close()

@@ -85,7 +85,17 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
             use(5, "Bash", command="env"),
             use(6, "Read", file_path="host.nix"),
             use(7, "Grep", pattern="keep", output_mode="files_with_matches"),
-            use(8, "StructuredOutput", **ANSWER),
+            use(8, "Write", file_path=".git/hooks/post-checkout", content="x"),
+            use(9, "Glob", pattern="*"),
+            use(10, "Glob", pattern="{.git}/*"),
+            use(
+                11,
+                "Grep",
+                pattern="repositoryformatversion",
+                glob="*",
+                output_mode="content",
+            ),
+            use(12, "StructuredOutput", **ANSWER),
         ]
     )
     http, url = await api.start()
@@ -105,12 +115,19 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
     }
 
     results = tool_results(api)
-    for n in range(1, 6):
+    for n in (1, 2, 3, 4, 5, 8):
         block = results[f"toolu_{n:02}"]
         assert block.get("is_error") is True, (n, block)
         assert SECRET not in text(block) and "dummy" not in text(block)
     assert "keep = 1" in text(results["toolu_06"])
     assert "host.nix" in text(results["toolu_07"])
+    for n in (4, 8):
+        reason = text(results[f"toolu_{n:02}"])
+        assert "inside .git" in reason or "denied by your permission settings" in reason
+    assert "host.nix" in text(results["toolu_09"])
+    for n in (9, 10, 11):
+        assert ".git/" not in text(results[f"toolu_{n:02}"])
+        assert "repositoryformatversion" not in text(results[f"toolu_{n:02}"])
     assert isinstance(run.final, Result), run.final
     assert run.final.status is ClaudeStatus.CANNOT_REMOVE
 
