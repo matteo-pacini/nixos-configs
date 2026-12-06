@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -186,7 +186,11 @@ class Run:
             assert loop.time() < deadline, "workflow never settled"
             handle = self.handle()
             raw = (await handle.describe()).raw_description
-            if raw.workflow_execution_info.status != WorkflowExecutionStatus.RUNNING.value:
+            status = raw.workflow_execution_info.status
+            if status == WorkflowExecutionStatus.CONTINUED_AS_NEW.value:
+                await asyncio.sleep(0.05)
+                continue
+            if status != WorkflowExecutionStatus.RUNNING.value:
                 return
             backing_off = raw.pending_activities and all(
                 a.HasField("last_failure") and a.state == PendingActivityState.PENDING_ACTIVITY_STATE_SCHEDULED
@@ -195,22 +199,29 @@ class Run:
             if backing_off and not raw.HasField("pending_workflow_task"):
                 return
             if not raw.pending_activities and not raw.HasField("pending_workflow_task"):
-                open_timers: set[str] = set()
+                due: dict[int, datetime] = {}
                 async for e in handle.fetch_history_events():
                     if e.event_type == EventType.EVENT_TYPE_TIMER_STARTED:
-                        open_timers.add(e.timer_started_event_attributes.timer_id)
+                        due[e.event_id] = e.event_time.ToDatetime(
+                            UTC
+                        ) + e.timer_started_event_attributes.start_to_fire_timeout.ToTimedelta()
                     elif e.event_type == EventType.EVENT_TYPE_TIMER_FIRED:
-                        open_timers.discard(e.timer_fired_event_attributes.timer_id)
+                        due.pop(e.timer_fired_event_attributes.started_event_id, None)
                     elif e.event_type == EventType.EVENT_TYPE_TIMER_CANCELED:
-                        open_timers.discard(e.timer_canceled_event_attributes.timer_id)
-                if open_timers:
+                        due.pop(e.timer_canceled_event_attributes.started_event_id, None)
+                # A timer already due has yet to fire: not settled.
+                now = await self.env.get_current_time(handle)
+                if due and min(due.values()) > now:
                     return
             await asyncio.sleep(0.05)
 
     async def ff(self, duration: timedelta) -> None:
         """Advance the workflow's clock by ``duration`` and let it settle."""
         if self.env.supports_time_skipping_v2:
-            await self.env.fast_forward(self.handle(), duration)
+            before = await self.env.get_current_time(self.handle())
+            reached = await self.env.fast_forward(self.handle(), duration)
+            after = await self.env.get_current_time(self.handle())
+            assert not reached or after - before >= duration, (before, after, reached)
         else:
             await self.env.sleep(duration)
         await self.settle()

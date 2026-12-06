@@ -1,0 +1,313 @@
+"""User rows of design §8.2 on TS2: merges, closes, takeovers, UI cancel,
+terminate and reset."""
+
+import asyncio
+import uuid
+from datetime import timedelta
+
+import pytest
+from temporalio.api.common.v1 import WorkflowExecution
+from temporalio.api.enums.v1 import EventType
+from temporalio.api.workflowservice.v1 import ResetWorkflowExecutionRequest
+from temporalio.client import WorkflowExecutionStatus, WorkflowFailureError
+from temporalio.exceptions import CancelledError
+
+from wfu import api, errors, timing
+from wfu.models import CiState, CommentKind, ParkReason, Phase, RecordNote, Verdict
+from wfu_harness import Run
+from wfu_world import Fail, World, ci, new_key, red_first, removed
+
+pytestmark = [pytest.mark.ts2, pytest.mark.asyncio(loop_scope="module")]
+
+M = timedelta(minutes=1)
+H = timedelta(hours=1)
+
+
+async def review(r: Run) -> None:
+    await r.start()
+    await r.until(Phase.AWAIT_REVIEW, step=M)
+
+
+async def wait_ci(r: Run) -> None:
+    await r.start()
+    await r.until(Phase.WAIT_CI, step=M)
+
+
+async def test_U01_merge_in_await_review(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await review(r)
+        w.merge()
+        await r.check(Phase.DONE, done=True)
+
+
+async def test_U02_merge_in_wait_ci(ts2_env):
+    w = World(new_key(), ci=ci(CiState.PENDING))
+    async with Run(ts2_env, w) as r:
+        await wait_ci(r)
+        w.merge()
+        await r.check(Phase.DONE, done=True)
+
+
+async def test_U03_close_in_wait_ci_then_restart(ts2_env):
+    w = World(new_key(), ci=ci(CiState.PENDING))
+    async with Run(ts2_env, w) as r:
+        await wait_ci(r)
+        w.close()
+        await r.ff(timedelta(minutes=3))
+        await r.check(Phase.REJECTED)
+        await r.handle().terminate("test: restart")
+        await r.start()
+        await r.check(Phase.REJECTED)
+        assert len(w.claude_jobs) == 1 and (await r.facts()).activities[api.CLAUDE_EDIT] == 0
+
+
+async def test_U04_close_then_reopen(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await review(r)
+        w.close()
+        await r.ff(H)
+        await r.check(Phase.REJECTED)
+        w.reopen()
+        await r.ff(timedelta(hours=7))
+        state = await r.check(Phase.AWAIT_REVIEW)
+        assert state.watch_only
+        w.merge()
+        await r.check(Phase.DONE, done=True)
+
+
+async def test_U05_user_fix_mid_wait_ci(ts2_env):
+    w = World(new_key(), ci=ci(CiState.PENDING))
+    async with Run(ts2_env, w) as r:
+        await wait_ci(r)
+        w.user_push()
+        await r.ff(timedelta(minutes=3))
+        await r.check(Phase.HUMAN_TOOK_OVER)
+        w.merge()
+        await r.check(Phase.DONE, done=True)
+        assert len(w.claude_jobs) == 1
+
+
+async def test_U06_user_push_during_edit(ts2_env):
+    w = World(new_key(), ci=red_first())
+
+    def user_pushes(world, req):
+        world.user_push()
+        return removed(world, req)
+
+    w.script[api.CLAUDE_EDIT] = [lambda world, req: removed(world, req), user_pushes]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HUMAN_TOOK_OVER, step=timedelta(minutes=10))
+        await r.check(Phase.HUMAN_TOOK_OVER)
+        assert len(w.ref_updates) == 1 and w.calls[api.PUSH_BRANCH] == 1
+
+
+async def test_U06_lease_rejected_before_claude(ts2_env):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [Fail(errors.LEASE_REJECTED, non_retryable=True)]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.check(Phase.HUMAN_TOOK_OVER)
+        assert w.calls[api.PUSH_BRANCH] == 0
+
+
+async def test_U07_update_branch(ts2_env):
+    w = World(new_key(), ci=ci(CiState.PENDING))
+    async with Run(ts2_env, w) as r:
+        await wait_ci(r)
+        w.user_push()
+        await r.ff(timedelta(minutes=2))
+        await r.check(Phase.HUMAN_TOOK_OVER)
+
+
+@pytest.mark.parametrize("merge", [False, True], ids=["closed", "merged"])
+async def test_U08_tag_removed_pr_open(ts2_env, merge):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await review(r)
+        w.remove_tag()
+        await r.ff(H)
+        w.advance_master()
+        await r.ff(H)
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.KEY_GONE_PR_OPEN
+        await r.ff(timedelta(hours=13))
+        assert (await r.state()).phase == Phase.NEEDS_HUMAN
+        kinds = [c.kind for c in w.comments.values()]
+        assert kinds == [CommentKind.KEY_GONE]
+        if merge:
+            w.merge()
+            await r.check(Phase.DONE, done=True)
+        else:
+            w.close()
+            await r.until(Phase.REJECTED)
+            await r.check(Phase.REJECTED)
+            # Parked with the key gone and no open PR (design §3.2).
+            await r.check(Phase.GONE, done=True)
+
+
+async def test_U09_merge_and_key_gone_same_poll(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await review(r)
+        w.remove_tag()
+        await r.ff(H)
+        assert (await r.state()).gone_seen_on is not None
+        w.advance_master()
+        w.merge()
+        await r.check(Phase.DONE, done=True)
+        assert w.comments == {}
+
+
+async def test_U10_draft_ready_merge(ts2_env):
+    w = World(new_key(), ci=ci(CiState.ABNORMAL))
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.NEEDS_HUMAN, step=M)
+        w.ready()
+        await r.ff(timedelta(hours=7))
+        assert (await r.check(Phase.AWAIT_REVIEW)).watch_only
+        w.merge()
+        await r.check(Phase.DONE, done=True)
+
+
+async def test_U11_close_in_await_review(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await review(r)
+        w.close()
+        await r.ff(H)
+        await r.check(Phase.REJECTED)
+
+
+async def test_U12_non_bot_commit_in_await_review(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await review(r)
+        w.user_push()
+        await r.ff(H)
+        await r.check(Phase.HUMAN_TOOK_OVER)
+
+
+async def test_U13_owner_deletes_record(ts2_env):
+    w = World(new_key(), verdict=Verdict.NEEDS_HUMAN)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.check(Phase.NEEDS_HUMAN)
+        await r.ff(timedelta(hours=7))
+        assert (await r.state()).phase == Phase.NEEDS_HUMAN
+        w.record = None
+        w.verdict = Verdict.MET
+        await r.ff(timedelta(hours=7))
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        state = await r.check(Phase.AWAIT_REVIEW)
+        assert state.attempt == 1 and len(w.claude_jobs) == 1 and w.prs_opened == [100]
+
+
+async def in_flight(w: World, name: str) -> None:
+    started = {api.CLAUDE_EDIT: w.claude_jobs, api.PUSH_BRANCH: w.pushes}[name]
+    for _ in range(200):
+        if started:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"{name} never started")
+
+
+async def stopped_then_rerun(ts2_env, held: str, stop: str, monkeypatch) -> None:
+    """Stop the workflow (``cancel`` or ``terminate``) while ``held`` runs;
+    the activity must be cancelled, and a restart must re-derive without
+    duplicates."""
+    monkeypatch.setattr(timing, "CLAUDE_EDIT_HEARTBEAT", timedelta(seconds=2))
+    monkeypatch.setattr(timing, "PUSH_HEARTBEAT", timedelta(seconds=2))
+    w = World(new_key())
+    w.hold[held] = asyncio.Event()
+    async with Run(ts2_env, w) as r:
+        await r.start(settle=False)
+        await in_flight(w, held)
+        if stop == "cancel":
+            await r.handle().cancel()
+            with pytest.raises(WorkflowFailureError) as err:
+                await r.handle().result()
+            assert isinstance(err.value.cause, CancelledError)
+            assert w.record is not None and w.record.phase == Phase.CANCELLED
+            assert w.record.note == RecordNote.CANCELLED
+            assert await r.sa_state() == Phase.CANCELLED.value
+            status = WorkflowExecutionStatus.CANCELED
+        else:
+            await r.handle().terminate("test: UI terminate")
+            assert w.records == []
+            status = WorkflowExecutionStatus.TERMINATED
+        assert (await r.handle().describe()).status == status
+        for _ in range(200):
+            if w.cancelled[held]:
+                break
+            await asyncio.sleep(0.05)
+        assert w.cancelled[held] == 1
+        await r.replay()
+        w.hold[held].set()
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert w.prs_opened == [100] and len(w.ref_updates) == 1
+
+
+@pytest.mark.parametrize("held", [api.CLAUDE_EDIT, api.PUSH_BRANCH], ids=["edit", "push"])
+async def test_U14_ui_cancel(ts2_env, held, monkeypatch):
+    await stopped_then_rerun(ts2_env, held, "cancel", monkeypatch)
+
+
+@pytest.mark.parametrize("held", [api.CLAUDE_EDIT, api.PUSH_BRANCH], ids=["edit", "push"])
+async def test_U16_ui_terminate(ts2_env, held, monkeypatch):
+    await stopped_then_rerun(ts2_env, held, "terminate", monkeypatch)
+
+
+async def reset_to_start_of(r: Run, phase: Phase) -> None:
+    """A UI reset to the first workflow task of the run that began in
+    ``phase``."""
+    runs = await r.histories()
+    inputs = await r.inputs()
+    [history] = [h for h, s in zip(runs, inputs) if s is not None and s.phase == phase]
+    first_task = next(
+        e.event_id
+        for e in history.events
+        if e.event_type == EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED
+    )
+    resp = await r.client.workflow_service.reset_workflow_execution(
+        ResetWorkflowExecutionRequest(
+            namespace=r.client.namespace,
+            workflow_execution=WorkflowExecution(
+                workflow_id=r.key.workflow_id, run_id=history.run_id
+            ),
+            reason="test: UI reset",
+            workflow_task_finish_event_id=first_task,
+            request_id=str(uuid.uuid4()),
+        )
+    )
+    r.first_run = resp.run_id
+    await r.settle()
+
+
+async def test_U15_ui_reset_before_push(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await review(r)
+        await reset_to_start_of(r, Phase.PUSH)
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert len(w.pushes) == 2 and w.pushes[0] == w.pushes[1]
+        assert len(w.ref_updates) == 1 and w.prs_opened == [100]
+        assert len(w.claude_jobs) == 1
+
+
+async def test_U15_ui_reset_before_edit(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await review(r)
+        await reset_to_start_of(r, Phase.EDIT)
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert len(w.claude_jobs) == 2
+        assert w.pushes[1].start_sha == w.ref_updates[0]
+        assert len(w.ref_updates) == 2 and w.prs_opened == [100]

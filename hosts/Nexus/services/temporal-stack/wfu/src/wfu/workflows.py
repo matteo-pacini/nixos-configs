@@ -69,7 +69,6 @@ _STUBS = {
 }
 
 _TERMINAL = (Phase.DONE, Phase.GONE)
-_PARKED = (Phase.NEEDS_HUMAN, Phase.HUMAN_TOOK_OVER, Phase.REJECTED)
 
 def poll_jitter(key: TagKey, poll: int) -> timedelta:
     """Deterministic offset in ±``timing.POLL_JITTER`` for the key's
@@ -215,14 +214,18 @@ class WaitForUpstream:
             raise
 
     async def _read(self, name: str, *args: Any) -> Any:
-        """A pure read. On failure: GitHubAuthFailed parks AUTH_PARKED(github);
-        anything else sleeps the generic backoff. Either way returns None and
-        the caller returns, staying in its phase."""
+        """A pure read. On failure: GitHubAuthFailed parks AUTH_PARKED(github),
+        TrackingIssueUnavailable parks NEEDS_HUMAN (K08), anything else sleeps
+        the generic backoff and stays in the phase. Returns None after any
+        failure, and the caller returns."""
         try:
             result = await self._run(name, *args)
         except ActivityError as err:
-            if _error_type(err) == errors.GITHUB_AUTH_FAILED:
+            kind = _error_type(err)
+            if kind == errors.GITHUB_AUTH_FAILED:
                 self._auth_github()
+            elif kind == errors.TRACKING_ISSUE_UNAVAILABLE:
+                await self._park(ParkReason.TRACKING_ISSUE_UNAVAILABLE)
             else:
                 await self._backoff()
             return None
@@ -841,6 +844,7 @@ class WaitForUpstream:
 
     async def _parked(self) -> None:
         s = self._s
+        phase = s.phase
         await workflow.sleep(timing.PARKED_POLL)
         pr_open = False
         if s.pr is not None:
@@ -856,11 +860,18 @@ class WaitForUpstream:
                     s.phase = Phase.REJECTED
                 elif pr_open and (
                     s.phase == Phase.REJECTED
-                    or (s.phase == Phase.NEEDS_HUMAN and not state.pr.draft)
+                    or (
+                        s.phase == Phase.NEEDS_HUMAN
+                        and not state.pr.draft
+                        # The only NEEDS_HUMAN park that leaves its PR ready;
+                        # every other one converts it to draft, so a ready PR
+                        # means the user's decision.
+                        and s.park_reason != ParkReason.KEY_GONE_PR_OPEN
+                    )
                 ):
                     s.watch_only = True
                     s.phase = Phase.AWAIT_REVIEW
-                if s.phase not in _PARKED:
+                if s.phase != phase:
                     return
         scan: ScanResult | None = await self._read(api.SCAN_MASTER)
         if scan is None:
