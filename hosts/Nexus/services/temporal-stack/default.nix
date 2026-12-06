@@ -8,8 +8,9 @@
 #   wfu-worker (uid wfu) holds the GitHub App key, and hands each edit over
 #   claude-runner.socket to a claude-runner@ instance (uid claude) holding the
 #   subscription token. uid claude reaches nothing but loopback, and through
-#   tinyproxy only api.anthropic.com:443. The container may reach the internet
-#   and temporal:7233, nothing on the LAN, the tailnet or the host.
+#   tinyproxy only api.anthropic.com:443; with nscd off, even its DNS lookups
+#   are its own packets, which that rule drops. The container may reach the
+#   internet and temporal:7233, nothing on the LAN, the tailnet or the host.
 #
 # Isolation from the host's Nix: a container gets the host's /nix/store and
 # nix DB read-only and its nix-daemon socket, and container root talks to that
@@ -351,7 +352,24 @@ in
     ];
 
     config = {
-      imports = [ resolver ];
+      imports = [
+        resolver
+        (
+          { config, ... }:
+          {
+            assertions = [
+              {
+                assertion = lib.all (n: config.systemd.services.wfu-worker.environment.${n} != "") [
+                  "GITHUB_APP_CLIENT_ID"
+                  "WFU_APP_SLUG"
+                  "WFU_BOT_USER_ID"
+                ];
+                message = "temporal-stack: fill in githubApp in hosts/Nexus/services/temporal-stack/default.nix once the GitHub App exists (WaitForUpstream design §6.4).";
+              }
+            ];
+          }
+        )
+      ];
       system.stateVersion = "26.05";
       # The host's packages: overlays (claude-code from nixpkgs-master) and
       # allowUnfree.
@@ -465,8 +483,11 @@ in
       };
       systemd.services."claude-runner@" = {
         description = "Claude runner for one WaitForUpstream edit";
+        # Never without uid claude's egress rule: a ruleset that fails to
+        # load fails the job.
+        requires = [ "nftables.service" ];
+        after = [ "nftables.service" ];
         path = [
-          pkgs.claude-code
           pkgs.git
           pkgs.nixfmt
         ];
@@ -529,6 +550,10 @@ in
           sed -i 's/skuid "claude"/skuid 0/' ruleset.conf
         '';
       };
+      # nscd would resolve names for uid claude from its own uid, past the
+      # rule above; without it, glibc resolves in the calling process.
+      services.nscd.enable = false;
+      system.nssModules = lib.mkForce [ ];
     };
   };
 }
