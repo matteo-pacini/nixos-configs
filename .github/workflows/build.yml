@@ -193,10 +193,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The deploy key is a bypass actor of the ruleset that fences
+      # WaitForUpstream's App out of every branch but wait-for/*. Until the
+      # secret exists, checkout falls back to this job's GITHUB_TOKEN.
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ssh-key: ${{ secrets.DEPLOY_PUSH_KEY }}
 
       - name: Fast-forward deploy branch
         run: git push origin "$GITHUB_SHA:refs/heads/deploy"
