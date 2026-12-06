@@ -1,0 +1,437 @@
+"""RUN rows: the real runner process over a socketpair, with a stub claude
+CLI (``stub_claude.py``) playing scripted stream-json."""
+
+import asyncio
+import fcntl
+import json
+import os
+import shutil
+import signal
+import socket
+import struct
+import time
+from dataclasses import asdict
+from datetime import UTC, datetime
+
+import pytest
+from runner_harness import JOB_ID, REMOVED, Runner, Source, git, request
+
+from wfu import claude_relay, errors
+from wfu.models import ClaudeStatus
+from wfu.protocol import Failure, Result
+
+pytestmark = pytest.mark.run
+
+TOOL_USE = {
+    "assistant": [{"type": "tool_use", "id": "t1", "name": "Edit", "input": {}}]
+}
+TEXT = {"assistant": [{"type": "text", "text": "working"}]}
+MESSAGE = "fix(nexus): drop the merged workaround"
+REMOVE = [
+    TOOL_USE,
+    {"write": {"path": "host.nix", "content": REMOVED}},
+    {"mcp": {"tool": "git_commit", "args": {"message": MESSAGE}}},
+    {
+        "result": {
+            "structured_output": {
+                "status": "removed",
+                "summary": "s",
+                "risk_notes": "r",
+            }
+        }
+    },
+]
+RESET = 1_800_000_000
+
+
+def api_error(error: str | None, status: int | None = None, **result) -> list[dict]:
+    step = {"assistant": [{"type": "text", "text": "API Error"}]}
+    if error is not None:
+        step["error"] = error
+    return [
+        step,
+        {
+            "result": {
+                "is_error": True,
+                "result": "API Error",
+                "api_error_status": status,
+                **result,
+            }
+        },
+        {"exit": 1},
+    ]
+
+
+def failed(run, error_type: str, sessions: int) -> Failure:
+    assert isinstance(run.final, Failure), run.final
+    assert (run.final.error_type, run.final.sessions_started) == (error_type, sessions)
+    return run.final
+
+
+async def test_I09_same_job_id_twice_one_clean_result_each(
+    runner: Runner, source: Source
+):
+    req = request(source)
+    first = await runner.run(REMOVE, req, source.bundle)
+    leftover = runner.state / "jobs" / JOB_ID / "repo"
+    leftover.mkdir(parents=True)
+    (leftover / "stale").write_text("from a killed job")
+    second = await runner.run(REMOVE, req, source.bundle)
+
+    for run in (first, second):
+        assert isinstance(run.final, Result), run.final
+        assert run.final.status is ClaudeStatus.REMOVED
+        assert run.final.message == MESSAGE
+        assert run.final.sessions_started == 1
+        assert "-  workaround = true;" in run.final.diff
+        assert "stale" not in run.final.diff
+    assert first.final.diff == second.final.diff
+    assert not (runner.state / "jobs").exists()
+    assert [e["reply"].get("isError") for e in second.log if "mcp" in e] == [None]
+
+
+async def test_A01_usage_limit_on_first_response_not_counted(
+    runner: Runner, source: Source
+):
+    scenario = [
+        {
+            "emit": {
+                "type": "rate_limit_event",
+                "rate_limit_info": {
+                    "status": "rejected",
+                    "resetsAt": RESET,
+                    "rateLimitType": "five_hour",
+                },
+            }
+        },
+        *api_error("rate_limit", 429),
+    ]
+    run = await runner.run(scenario, request(source), source.bundle)
+    final = failed(run, errors.CLAUDE_USAGE_LIMIT, 0)
+    assert final.reset_at == datetime.fromtimestamp(RESET, UTC)
+
+
+async def test_A01_usage_limit_after_a_tool_call_counts(runner: Runner, source: Source):
+    run = await runner.run(
+        [TOOL_USE, *api_error("rate_limit", 429)], request(source), source.bundle
+    )
+    final = failed(run, errors.CLAUDE_USAGE_LIMIT, 1)
+    assert final.reset_at is None
+
+
+async def test_A04_dead_token_is_auth_failed(runner: Runner, source: Source):
+    run = await runner.run(
+        api_error("authentication_failed", 401), request(source), source.bundle
+    )
+    failed(run, errors.CLAUDE_AUTH_FAILED, 1)
+
+
+@pytest.mark.parametrize(
+    ("error", "error_type"),
+    [
+        ("oauth_org_not_allowed", errors.CLAUDE_AUTH_FAILED),
+        ("account_on_hold", errors.CLAUDE_BILLING),
+        ("billing_error", errors.CLAUDE_BILLING),
+    ],
+)
+async def test_A05_org_not_allowed_on_hold_billing(
+    runner: Runner, source: Source, error: str, error_type: str
+):
+    run = await runner.run([TEXT, *api_error(error)], request(source), source.bundle)
+    failed(run, error_type, 1)
+
+
+@pytest.mark.parametrize(
+    ("result", "error_type"),
+    [
+        ({"api_error_status": 401}, errors.CLAUDE_AUTH_FAILED),
+        ({"api_error_status": 429}, errors.CLAUDE_USAGE_LIMIT),
+        ({"subtype": "error_max_turns"}, errors.CLAUDE_BUDGET_EXCEEDED),
+        ({"subtype": "error_during_execution"}, errors.RUNNER_FAILED),
+    ],
+)
+async def test_A06_result_error_path_same_mapping(
+    runner: Runner, source: Source, result: dict, error_type: str
+):
+    scenario = [TOOL_USE, {"result": {"is_error": True, **result}}, {"exit": 1}]
+    run = await runner.run(scenario, request(source), source.bundle)
+    failed(run, error_type, 1)
+
+
+@pytest.mark.parametrize("subtype", ["error_max_turns", "error_max_budget_usd"])
+async def test_A09_max_turns_and_budget_counted(
+    runner: Runner, source: Source, subtype: str
+):
+    scenario = [TOOL_USE, {"result": {"is_error": True, "subtype": subtype}}]
+    run = await runner.run(scenario, request(source), source.bundle)
+    failed(run, errors.CLAUDE_BUDGET_EXCEEDED, 1)
+
+
+def _gone(pid: int, timeout: float = 10) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+async def _stall(runner: Runner, source: Source):
+    """Start a runner whose session stalls; return it once the session's
+    progress lines arrive."""
+    proc, sock = runner.start([TOOL_USE, {"sleep": 120}])
+    reader, writer = await asyncio.open_unix_connection(sock=sock)
+    seen = asyncio.Event()
+    task = asyncio.create_task(
+        claude_relay.exchange(
+            reader,
+            writer,
+            request(source),
+            source.bundle,
+            lambda n: n == 1 and seen.set(),
+        )
+    )
+    await asyncio.wait_for(seen.wait(), 30)
+    for _ in range(100):
+        pids = [e["pid"] for e in runner.entries() if "pid" in e]
+        if pids:
+            return proc, writer, task, pids[0]
+        await asyncio.sleep(0.05)
+    raise AssertionError("stub CLI never started")
+
+
+async def test_A07_relay_gone_kills_cli_and_retry_is_a_fresh_session(
+    runner: Runner, source: Source
+):
+    proc, writer, task, cli_pid = await _stall(runner, source)
+    task.cancel()
+    writer.close()
+    assert await asyncio.to_thread(_gone, cli_pid)
+    assert await asyncio.to_thread(proc.wait, 10) == -signal.SIGKILL
+
+    retry = await runner.run(REMOVE, request(source), source.bundle)
+    assert isinstance(retry.final, Result)
+    assert retry.final.sessions_started == 1
+    (argv,) = [e["argv"] for e in retry.log if "argv" in e]
+    assert not any(
+        a.startswith(("--resume", "--continue", "--session-id")) for a in argv
+    )
+
+
+async def test_A15_runner_killed_at_runtime_max_counts_its_session(
+    runner: Runner, source: Source
+):
+    proc, writer, task, cli_pid = await _stall(runner, source)
+    os.killpg(proc.pid, signal.SIGTERM)
+    with pytest.raises(claude_relay.Malformed) as e:
+        await asyncio.wait_for(task, 30)
+    writer.close()
+    assert e.value.sessions == 1
+    assert await asyncio.to_thread(_gone, cli_pid)
+
+
+async def test_A12_runner_busy_while_the_lock_is_held(runner: Runner, source: Source):
+    with open(runner.state / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        run = await runner.run(REMOVE, request(source), source.bundle)
+    failed(run, errors.RUNNER_BUSY, 0)
+    assert run.log == []
+
+
+async def test_A13_truncated_bundle_frame(runner: Runner, source: Source):
+    proc, sock = runner.start(REMOVE)
+    line = json.dumps(asdict(request(source))).encode() + b"\n"
+    sock.sendall(line + struct.pack(">Q", 100) + b"0123456789")
+    sock.shutdown(socket.SHUT_WR)
+    data = b""
+    while chunk := await asyncio.to_thread(sock.recv, 65536):
+        data += chunk
+    sock.close()
+    lines = [claude_relay.parse_line(raw + b"\n") for raw in data.splitlines()]
+    assert lines[-1].error_type == errors.RUNNER_FAILED
+    assert lines[-1].sessions_started == 0
+    assert runner.entries() == []
+    await asyncio.to_thread(proc.wait, 10)
+
+
+async def test_A13_invalid_request_is_runner_failed(runner: Runner, source: Source):
+    run = await runner.run(REMOVE, request(source, version=2), source.bundle)
+    failed(run, errors.RUNNER_FAILED, 0)
+    assert run.log == []
+
+
+async def test_A13_schema_invalid_output_is_no_change(runner: Runner, source: Source):
+    scenario = [TOOL_USE, {"result": {"structured_output": {"status": "done"}}}]
+    run = await runner.run(scenario, request(source), source.bundle)
+    failed(run, errors.CLAUDE_NO_CHANGE, 1)
+
+
+async def test_A13_removed_without_a_commit_is_no_change(
+    runner: Runner, source: Source
+):
+    scenario = [
+        TOOL_USE,
+        {"write": {"path": "host.nix", "content": REMOVED}},
+        {
+            "result": {
+                "structured_output": {
+                    "status": "removed",
+                    "summary": "",
+                    "risk_notes": "",
+                }
+            }
+        },
+    ]
+    run = await runner.run(scenario, request(source), source.bundle)
+    failed(run, errors.CLAUDE_NO_CHANGE, 1)
+
+
+async def test_A11_cannot_remove_returns_no_diff(runner: Runner, source: Source):
+    scenario = [
+        TOOL_USE,
+        {
+            "result": {
+                "structured_output": {
+                    "status": "cannot_remove",
+                    "summary": "no",
+                    "risk_notes": "unsafe",
+                }
+            }
+        },
+    ]
+    run = await runner.run(scenario, request(source), source.bundle)
+    assert isinstance(run.final, Result)
+    assert (run.final.status, run.final.diff, run.final.message) == (
+        ClaudeStatus.CANNOT_REMOVE,
+        "",
+        "",
+    )
+
+
+async def test_A14_cli_options(runner: Runner, source: Source):
+    run = await runner.run(REMOVE, request(source), source.bundle)
+    (invocation,) = [e for e in run.log if "argv" in e]
+    argv = invocation["argv"]
+
+    def flag(name: str) -> str:
+        return argv[argv.index(name) + 1]
+
+    assert flag("--tools") == "Read,Edit,Write,Glob,Grep"
+    assert "Bash" in flag("--disallowedTools").split(",")
+    assert set(flag("--allowedTools").split(",")) == {
+        "Read",
+        "Edit",
+        "Write",
+        "Glob",
+        "Grep",
+        "mcp__wfu__git_status",
+        "mcp__wfu__git_diff",
+        "mcp__wfu__git_commit",
+        "mcp__wfu__nixfmt_fix",
+    }
+    assert flag("--permission-mode") == "dontAsk"
+    assert "--setting-sources=" in argv
+    assert "--strict-mcp-config" in argv
+    assert json.loads(flag("--mcp-config")) == {
+        "mcpServers": {"wfu": {"type": "sdk", "name": "wfu"}}
+    }
+    assert json.loads(flag("--settings")) == {
+        "permissions": {"blockReadsOutsideWorkingDirectories": True}
+    }
+    assert (flag("--model"), flag("--effort")) == ("opus", "medium")
+    assert (flag("--max-turns"), flag("--max-budget-usd")) == ("40", "5.0")
+    assert json.loads(flag("--json-schema"))["required"] == [
+        "status",
+        "summary",
+        "risk_notes",
+    ]
+    append = flag("--append-system-prompt")
+    assert "Repo rules here." in append and "mcp__wfu__git_commit" in append
+    assert invocation["cwd"] == os.path.realpath(
+        runner.state / "jobs" / JOB_ID / "repo"
+    )
+    assert invocation["env"]["HOME"] == str(runner.state / "jobs" / JOB_ID / "home")
+
+
+async def test_A14_oauth_token_from_the_credential(
+    runner: Runner, source: Source, tmp_path
+):
+    creds = tmp_path / "creds"
+    creds.mkdir()
+    (creds / "claude-oauth").write_text("oauth-test-token\n")
+    runner.extra_env["CREDENTIALS_DIRECTORY"] = str(creds)
+    run = await runner.run(REMOVE, request(source), source.bundle)
+    (invocation,) = [e for e in run.log if "argv" in e]
+    assert invocation["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "oauth-test-token"
+
+
+DENIED = [
+    ("Read", {"file_path": "/proc/self/environ"}),
+    ("Read", {"file_path": "../../lock"}),
+    ("Glob", {"pattern": "/**"}),
+    ("Glob", {"pattern": "**/*", "path": "/"}),
+    ("Grep", {"pattern": "x", "glob": "../*"}),
+    ("Grep", {"pattern": "x", "path": ".git"}),
+    ("Edit", {"file_path": ".git/config", "old_string": "a", "new_string": "b"}),
+    ("Write", {"file_path": "link/secret", "content": ""}),
+    ("Bash", {"command": "env"}),
+]
+ALLOWED = [
+    ("Read", {"file_path": "host.nix"}),
+    ("Grep", {"pattern": "x"}),
+    ("Glob", {"pattern": "**/*.nix"}),
+    ("mcp__wfu__git_status", {}),
+    ("StructuredOutput", {"status": "removed"}),
+]
+
+
+async def test_A14_path_guard_through_the_sdk_hook(runner: Runner, source: Source):
+    os.symlink("/proc/self", source.path / "link")
+    git(source.path, "add", "link")
+    git(source.path, "commit", "--quiet", "-m", "link")
+    git(source.path, "bundle", "create", "--quiet", "../repo2.bundle", "--all")
+    sha = git(source.path, "rev-parse", "HEAD").strip()
+    bundle = (source.path.parent / "repo2.bundle").read_bytes()
+    hooks = [{"hook": {"tool_name": t, "tool_input": i}} for t, i in DENIED + ALLOWED]
+    run = await runner.run(
+        [*hooks, *REMOVE[1:]], request(source, start_sha=sha, base_sha=sha), bundle
+    )
+    replies = [e["reply"] for e in run.log if "hook" in e]
+    decisions = [
+        (r.get("hookSpecificOutput") or {}).get("permissionDecision") for r in replies
+    ]
+    assert decisions == ["deny"] * len(DENIED) + [None] * len(ALLOWED)
+
+
+async def test_A14_mcp_tools_fixed_argv(runner: Runner, source: Source):
+    scenario = [
+        {"write": {"path": "host.nix", "content": REMOVED}},
+        {"mcp": {"tool": "git_status", "args": {}}},
+        {"mcp": {"tool": "git_diff", "args": {}}},
+        {"mcp": {"tool": "git_commit", "args": {"message": ""}}},
+        {"mcp": {"tool": "nixfmt_fix", "args": {"paths": ["../x.nix"]}}},
+        {"mcp": {"tool": "nixfmt_fix", "args": {"paths": ["--help"]}}},
+        {"mcp": {"tool": "nixfmt_fix", "args": {"paths": [".git/config"]}}},
+        *REMOVE[2:],
+    ]
+    if shutil.which("nixfmt"):
+        scenario.insert(
+            1, {"mcp": {"tool": "nixfmt_fix", "args": {"paths": ["host.nix"]}}}
+        )
+    run = await runner.run(scenario, request(source), source.bundle)
+    replies = {}
+    for e in run.log:
+        if "mcp" in e:
+            replies.setdefault(e["mcp"], []).append(e["reply"]["result"])
+    status, diff = replies["git_status"][0], replies["git_diff"][0]
+    assert status["content"][0]["text"] == " M host.nix\n"
+    assert "-  workaround = true;" in diff["content"][0]["text"]
+    assert replies["git_commit"][0]["isError"] is True
+    assert replies["git_commit"][1].get("isError") is not True
+    checks = replies["nixfmt_fix"][-3:]
+    assert all(r["isError"] is True for r in checks)
+    if shutil.which("nixfmt"):
+        assert replies["nixfmt_fix"][0].get("isError") is not True
+    assert isinstance(run.final, Result)

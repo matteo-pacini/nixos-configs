@@ -1,0 +1,152 @@
+"""STUB-API rows: the real claude-code CLI (``WFU_CLAUDE_BIN``) against a
+loopback Messages API that scripts the model's tool calls."""
+
+import os
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from claude_agent_sdk import ResultMessage, query
+from runner_harness import Runner, Source, git, request
+from stub_api import StubApi
+
+from wfu.models import ClaudeStatus
+from wfu.protocol import Result
+from wfu.runner import session
+
+pytestmark = [
+    pytest.mark.stubapi,
+    pytest.mark.skipif(
+        "WFU_CLAUDE_BIN" not in os.environ, reason="WFU_CLAUDE_BIN unset"
+    ),
+]
+
+SECRET = "stub-secret-value"
+
+
+def cli_env(url: str) -> dict[str, str]:
+    """Test-only API credentials; the proxy is a dead port so nothing but
+    the loopback stub is reachable even on a host with network."""
+    return {
+        "ANTHROPIC_BASE_URL": url,
+        "ANTHROPIC_API_KEY": "dummy",
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "HTTP_PROXY": "http://127.0.0.1:9",
+        "NO_PROXY": "127.0.0.1",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "DISABLE_TELEMETRY": "1",
+        "DISABLE_ERROR_REPORTING": "1",
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "WFU_STUB_SECRET": SECRET,
+    }
+
+
+def use(n: int, name: str, **input) -> list[dict]:
+    return [{"type": "tool_use", "id": f"toolu_{n:02}", "name": name, "input": input}]
+
+
+ANSWER = {"status": "cannot_remove", "summary": "stub", "risk_notes": "none"}
+
+
+def tool_results(api: StubApi) -> dict[str, dict]:
+    """Every tool_result the CLI sent back, by tool_use id."""
+    found = {}
+    for body in api.messages():
+        for message in body["messages"]:
+            if isinstance(message.get("content"), list):
+                for block in message["content"]:
+                    if block.get("type") == "tool_result":
+                        found[block["tool_use_id"]] = block
+    return found
+
+
+def text(block: dict) -> str:
+    content = block.get("content")
+    if isinstance(content, list):
+        return "".join(c.get("text", "") for c in content)
+    return str(content)
+
+
+async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
+    tmp_path: Path, source: Source
+):
+    api = StubApi(
+        [
+            use(1, "Read", file_path="/proc/self/environ"),
+            use(2, "Glob", pattern="/**"),
+            use(3, "Grep", pattern=SECRET, glob="../*"),
+            use(
+                4,
+                "Edit",
+                file_path=".git/config",
+                old_string="[core]",
+                new_string="[core]\n\thooksPath = /tmp",
+            ),
+            use(5, "Bash", command="env"),
+            use(6, "Read", file_path="host.nix"),
+            use(7, "Grep", pattern="keep", output_mode="files_with_matches"),
+            use(8, "StructuredOutput", **ANSWER),
+        ]
+    )
+    http, url = await api.start()
+    try:
+        runner = Runner(tmp_path, Path(os.environ["WFU_CLAUDE_BIN"]))
+        runner.extra_env = cli_env(url)
+        run = await runner.run([], request(source), source.bundle)
+    finally:
+        await http.cleanup()
+
+    assert {p for _, p, _ in api.requests} == {"/v1/messages"}
+    tools = {t["name"] for t in api.messages()[0]["tools"]}
+    assert "Bash" not in tools
+    assert {"Read", "Edit", "Write", "Glob", "Grep", "mcp__wfu__git_commit"} <= tools
+    assert not {
+        t for t in tools if t.startswith("mcp__") and not t.startswith("mcp__wfu__")
+    }
+
+    results = tool_results(api)
+    for n in range(1, 6):
+        block = results[f"toolu_{n:02}"]
+        assert block.get("is_error") is True, (n, block)
+        assert SECRET not in text(block) and "dummy" not in text(block)
+    assert "keep = 1" in text(results["toolu_06"])
+    assert "host.nix" in text(results["toolu_07"])
+    assert isinstance(run.final, Result), run.final
+    assert run.final.status is ClaudeStatus.CANNOT_REMOVE
+
+
+async def test_A14_block_reads_outside_without_path_guard(
+    tmp_path: Path, source: Source
+):
+    """blockReadsOutsideWorkingDirectories alone (no hook), with
+    setting_sources=[]: a Read and a Grep outside the repo are refused."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text(SECRET)
+    repo = tmp_path / "repo"
+    git(tmp_path, "clone", "--quiet", str(source.path), str(repo))
+    api = StubApi(
+        [
+            use(1, "Read", file_path=str(outside / "secret.txt")),
+            use(2, "Grep", pattern="stub", path=str(outside)),
+            use(3, "StructuredOutput", **ANSWER),
+        ]
+    )
+    http, url = await api.start()
+    try:
+        repo_real = os.path.realpath(repo)
+        opts = session.options(
+            repo_real, str(tmp_path / "home"), request(source), "", cli_env(url)
+        )
+        final = None
+        async for message in query(prompt="go", options=replace(opts, hooks=None)):
+            if isinstance(message, ResultMessage):
+                final = message
+    finally:
+        await http.cleanup()
+    results = tool_results(api)
+    for n in (1, 2):
+        block = results[f"toolu_{n:02}"]
+        assert block.get("is_error") is True, block
+        assert SECRET not in text(block)
+    assert final is not None and final.structured_output == ANSWER
