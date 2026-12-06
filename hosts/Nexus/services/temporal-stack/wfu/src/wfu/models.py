@@ -233,12 +233,15 @@ class Phase(StrEnum):
 @dataclass(frozen=True)
 class AttemptEntry:
     """One counted attempt. ``result`` is ``[a-z_]{1,40}`` (e.g. ``pushed``,
-    ``no_change``, ``lint_failed``, ``ci_red``)."""
+    ``no_change``, ``lint_failed``, ``ci_red``). ``notes`` is Claude's summary
+    and risk notes for the attempt, sanitised by the relay, at most 1000
+    characters; rendered for the reviewer."""
 
     attempt: int
     job_id: str
     result: str
     head_sha: str | None = None
+    notes: str = ""
 
 
 @dataclass(frozen=True)

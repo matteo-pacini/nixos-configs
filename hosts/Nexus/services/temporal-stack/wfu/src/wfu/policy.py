@@ -1,5 +1,7 @@
-"""Paths a bot patch may never touch (design §5.2). Pure; safe in the
-workflow sandbox."""
+"""Paths a bot patch may never touch: design §5.2, plus Caddy's config (its
+source-IP gate is the Temporal UI's only access control) and Nexus'
+secrets.nix (it wires the credentials). Pure; safe in the workflow
+sandbox."""
 
 import unicodedata
 from fnmatch import fnmatchcase
@@ -20,6 +22,8 @@ DENIED = (
     ".gitmodules",
     "hosts/Nexus/services/temporal-stack/**",
     "README.md",
+    "hosts/Nexus/services/caddy.nix",
+    "hosts/Nexus/secrets.nix",
 )
 
 
