@@ -541,7 +541,7 @@ in
           content = ''
             chain output {
               type filter hook output priority filter; policy accept;
-              meta skuid "claude" oifname != "lo" drop
+              meta skuid "claude" oifname != "lo" counter drop
             }
           '';
         };

@@ -221,6 +221,11 @@ pkgs.testers.runNixOSTest {
           address = "203.0.113.10";
           prefixLength = 24;
         }
+        # The containers' nameserver, so their DNS queries reach udp53.
+        {
+          address = "1.1.1.1";
+          prefixLength = 32;
+        }
       ];
     };
 
@@ -284,6 +289,13 @@ pkgs.testers.runNixOSTest {
           prefixLength = 24;
         }
       ];
+      networking.interfaces.eth1.ipv4.routes = [
+        {
+          address = "1.1.1.1";
+          prefixLength = 32;
+          via = "203.0.113.10";
+        }
+      ];
       networking.nat.externalInterface = lib.mkForce "eth1";
 
       environment.etc."test-claude-oauth".text = "test-dummy-token";
@@ -293,6 +305,7 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     import json
+    import re
     import shlex
 
     T = "10.250.0.2"
@@ -606,13 +619,22 @@ pkgs.testers.runNixOSTest {
 
         with subtest("WaitForUpstream egress: no nscd, so uid claude's DNS packets are its own and dropped"):
             host.succeed(ac("! test -e /run/nscd/socket && ! systemctl is-active nscd"))
-            # Dropped on output, so the send itself fails for claude.
-            host.execute(ac("echo claude-probe > /dev/udp/203.0.113.10/53", "claude"))
-            host.succeed(ac("echo wfu-probe > /dev/udp/203.0.113.10/53", "wfu"))
-            internet.wait_until_succeeds("journalctl -u udp53 -o cat | grep -qF \"udp53 b'wfu-probe\"", timeout=30)
+            # The lookup nscd would have made for claude from its own uid.
+            # Nothing answers, so both fail; only wfu's query arrives.
+            host.fail(ac("getent hosts claude-probe.invalid", "claude"))
+            host.fail(ac("getent hosts wfu-probe.invalid", "wfu"))
+            internet.wait_until_succeeds("journalctl -u udp53 -o cat | grep -qF 'wfu-probe'", timeout=30)
             internet.fail("journalctl -u udp53 -o cat | grep -q claude-probe")
+
+            def claude_dropped():
+                out = host.succeed(ac("nft list table inet claude-egress"))
+                m = re.search(r"counter packets (\d+)", out)
+                assert m, out
+                return int(m[1])
+
             # The real CLI, as the runner starts it: it reaches the proxy
-            # without a lookup of its own.
+            # without a lookup of its own (the drop counter stays put).
+            dropped = claude_dropped()
             since = host.succeed(ac("date +%s")).strip()
             out = host.execute(ac(
                 "cd $(mktemp -d) && env HOME=$PWD HTTPS_PROXY=" + PROXY
@@ -625,6 +647,7 @@ pkgs.testers.runNixOSTest {
             proxy_log = host.succeed(ac(f"journalctl -u tinyproxy -o cat --since @{since}"))
             host.log(proxy_log)
             assert "CONNECT api.anthropic.com:443" in proxy_log, proxy_log
+            assert claude_dropped() == dropped, (dropped, claude_dropped())
 
         with subtest("restart container@temporal: schema reruns cleanly, workflows still run"):
             host.succeed("systemctl restart container@temporal.service")
