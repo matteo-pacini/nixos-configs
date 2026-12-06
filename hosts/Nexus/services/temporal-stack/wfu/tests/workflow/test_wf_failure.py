@@ -36,6 +36,8 @@ async def test_F01_retries_exhausted_push_or_pr(ts2_env, name):
     async with Run(ts2_env, w) as r:
         await r.start()
         await r.until(Phase.NEEDS_HUMAN, step=M)
+        # The park is committed first; let its side effects' retries finish.
+        await r.ff(H)
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.SIDE_EFFECT_FAILED
         assert (
@@ -51,6 +53,8 @@ async def test_F01_retries_exhausted_comment(ts2_env):
     async with Run(ts2_env, w) as r:
         await r.start()
         await r.until(Phase.NEEDS_HUMAN, step=M)
+        # The park is committed first; let its side effects' retries finish.
+        await r.ff(H)
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.CI_ABNORMAL
         assert w.calls[api.COMMENT] == 5 and w.record is not None
@@ -62,6 +66,8 @@ async def test_F01_retries_exhausted_write_record(ts2_env):
     async with Run(ts2_env, w) as r:
         await r.start()
         await r.until(Phase.NEEDS_HUMAN, step=M)
+        # The park is committed first; let its side effects' retries finish.
+        await r.ff(H)
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
         assert w.calls[api.WRITE_RECORD] == 5 and not state.record_written
@@ -84,6 +90,8 @@ async def test_F01_retries_exhausted_convert_to_draft(ts2_env):
     async with Run(ts2_env, w) as r:
         await r.start()
         await r.until(Phase.NEEDS_HUMAN, step=M)
+        # The park is committed first; let its side effects' retries finish.
+        await r.ff(H)
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.CI_NO_RUN
         assert w.calls[api.CONVERT_TO_DRAFT] == 5

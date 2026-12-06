@@ -6,7 +6,15 @@ import pytest
 from temporalio.api.enums.v1 import EventType
 
 from wfu import api, errors
-from wfu.models import CiState, ParkReason, Phase, RecordNote, Verdict
+from wfu.models import (
+    CiState,
+    ClaudeOutcome,
+    ClaudeStatus,
+    ParkReason,
+    Phase,
+    RecordNote,
+    Verdict,
+)
 from wfu_harness import Run
 from wfu_world import Fail, World, ci, new_key, red_first, removed
 
@@ -250,24 +258,59 @@ async def test_G05_auth_fail_in_claude_edit(ts2_env):
         assert [j.attempt for j in w.claude_jobs] == [1, 1]
 
 
+def auth_dies(world, *args):
+    world.github_ok = False
+    raise auth().error()
+
+
+async def park_completes_after_auth(r: Run, w: World, reason: ParkReason) -> None:
+    """The park is committed despite the auth failure; after recovery the
+    parked poll completes the draft, the comment and the record."""
+    state = await r.check(Phase.AUTH_PARKED_GITHUB)
+    assert state.auth_return_phase == Phase.NEEDS_HUMAN
+    assert state.park_reason == reason and w.records == []
+    w.github_ok = True
+    await r.ff(timedelta(hours=7))
+    state = await r.check(Phase.NEEDS_HUMAN)
+    await r.ff(timedelta(hours=6))
+    state = await r.check(Phase.NEEDS_HUMAN)
+    assert state.park_reason == reason and not state.draft_pending
+    assert state.pending_notice is None and state.record_written
+    assert w.pr is not None and w.pr.draft
+    assert [c.park_reason for c in w.comments.values()] == [reason]
+    assert len(w.records) == 1
+
+
 @pytest.mark.parametrize("name", [api.CONVERT_TO_DRAFT, api.COMMENT])
 async def test_G08_auth_fail_during_park(ts2_env, name):
     w = World(new_key(), ci=ci(CiState.ABNORMAL))
-
-    def auth_dies(world, *args):
-        world.github_ok = False
-        raise auth().error()
-
     w.script[name] = [auth_dies]
     async with Run(ts2_env, w) as r:
         await r.start()
-        state = await r.until(Phase.AUTH_PARKED_GITHUB, step=timedelta(minutes=1))
-        assert state.auth_return_phase == Phase.WAIT_CI and w.records == []
-        w.github_ok = True
-        await r.ff(timedelta(hours=7))
-        await r.until(Phase.NEEDS_HUMAN, step=timedelta(minutes=1))
-        state = await r.check(Phase.NEEDS_HUMAN)
-        assert state.park_reason == ParkReason.CI_ABNORMAL
-        assert w.pr is not None and w.pr.draft
-        assert [c.park_reason for c in w.comments.values()] == [ParkReason.CI_ABNORMAL]
-        assert len(w.records) == 1 and state.record_written
+        await r.until(Phase.AUTH_PARKED_GITHUB, step=timedelta(minutes=1))
+        await park_completes_after_auth(r, w, ParkReason.CI_ABNORMAL)
+
+
+async def test_G08_auth_fail_during_park_from_edit(ts2_env):
+    w = World(new_key(), ci=red_first())
+    w.script[api.CLAUDE_EDIT] = [
+        lambda world, req: removed(world, req),
+        ClaudeOutcome(ClaudeStatus.CANNOT_REMOVE, "0" * 40, "", "", "no", "", 1),
+    ]
+    w.script[api.CONVERT_TO_DRAFT] = [auth_dies]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AUTH_PARKED_GITHUB, step=timedelta(minutes=10))
+        await park_completes_after_auth(r, w, ParkReason.CANNOT_REMOVE)
+        assert len(w.claude_jobs) == 2
+
+
+async def test_G08_auth_fail_during_recheck_park(ts2_env):
+    w = World(new_key())
+    w.script[api.CONVERT_TO_DRAFT] = [auth_dies]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=1))
+        w.verdict = Verdict.PENDING
+        await r.until(Phase.AUTH_PARKED_GITHUB, step=timedelta(hours=1))
+        await park_completes_after_auth(r, w, ParkReason.CONDITION_FLAPPED)

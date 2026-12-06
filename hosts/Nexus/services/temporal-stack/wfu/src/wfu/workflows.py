@@ -135,6 +135,7 @@ failure type (errors.py)."""
 
 _NO_SESSION = frozenset(
     {
+        errors.GITHUB_TRANSIENT,
         errors.PATCH_DOES_NOT_APPLY,
         errors.LEASE_REJECTED,
         errors.REF_NOT_FOUND,
@@ -142,7 +143,9 @@ _NO_SESSION = frozenset(
         errors.GITHUB_AUTH_FAILED,
     }
 )
-"""claude_edit failures raised before the runner is reached."""
+"""claude_edit failures the relay raises only before it connects to the
+runner (claude_relay: prepare_bundle, prompt_context, the CI facts); every
+failure after the connection carries a sessions detail."""
 
 
 def _sessions_started(err: ActivityError) -> int:
@@ -220,7 +223,10 @@ class WaitForUpstream:
                 if phase in _TERMINAL:
                     return phase
                 self._backed_off = False
-                await self._handlers[phase]()
+                if phase != Phase.AUTH_PARKED_GITHUB and not await self._flush_notice():
+                    self._auth_github()
+                else:
+                    await self._handlers[phase]()
                 iterations += 1
                 # A handler may replace the state (PREPARE re-derives it).
                 s = self._s
@@ -360,12 +366,21 @@ class WaitForUpstream:
             note=note,
         )
 
-    async def _write_record(self, phase: Phase, note: RecordNote | None = None) -> bool:
-        """Write the key's record, best-effort, from the current phase; sets
+    async def _write_record(
+        self,
+        phase: Phase,
+        note: RecordNote | None = None,
+        *,
+        uncounted: bool | None = None,
+    ) -> bool:
+        """Write the key's record, best-effort; ``uncounted`` defaults to
+        whether the current phase's attempt is in progress. Sets
         ``record_written`` on success. False when that parked
         AUTH_PARKED(github)."""
         s = self._s
-        record = self._record(phase, note, uncounted=self._uncounted())
+        if uncounted is None:
+            uncounted = self._uncounted()
+        record = self._record(phase, note, uncounted=uncounted)
         try:
             await self._run(api.WRITE_RECORD, record)
         except ActivityError as err:
@@ -402,33 +417,60 @@ class WaitForUpstream:
         comment: bool = True,
         facts: CiFacts | None = None,
         note: RecordNote | None = None,
+        notice: CommentRequest | None = None,
     ) -> None:
-        """Park NEEDS_HUMAN: with a PR, convert it to draft and comment; then
-        write the record. A failed conversion is noted and left to the parked
-        poll (``draft_pending``); a GitHub auth failure AUTH_PARKs back to the
-        current phase, so the whole park repeats after recovery."""
+        """Park NEEDS_HUMAN, then, with a PR, convert it to draft and post
+        ``notice`` (a PARKED comment by default), then write the record.
+
+        The park is committed before any side effect, so a failure can never
+        undo or re-decide it: a failed conversion leaves ``draft_pending``, an
+        unposted comment ``pending_notice`` and an unwritten record
+        ``record_written`` False, which the parked poll completes. A GitHub
+        auth failure AUTH_PARKs, returning to NEEDS_HUMAN.
+        """
         s = self._s
-        if s.pr is not None:
-            if draft:
-                try:
-                    await self._run(api.CONVERT_TO_DRAFT, s.key)
-                except ActivityError as err:
-                    if _error_type(err) == errors.GITHUB_AUTH_FAILED:
-                        self._auth_github()
-                        return
-                    s.draft_pending = True
-                    note = note or RecordNote.DRAFT_FAILED
-            if comment and not await self._notice(
+        uncounted = self._uncounted()
+        s.phase = Phase.NEEDS_HUMAN
+        s.park_reason = reason
+        s.record_written = False
+        s.draft_pending = False
+        auth_failed = False
+        if s.pr is not None and draft:
+            try:
+                await self._run(api.CONVERT_TO_DRAFT, s.key)
+            except ActivityError as err:
+                s.draft_pending = True
+                note = note or RecordNote.DRAFT_FAILED
+                auth_failed = _error_type(err) == errors.GITHUB_AUTH_FAILED
+        if s.pr is not None and comment:
+            s.pending_notice = notice or CommentRequest(
+                s.key,
                 CommentKind.PARKED,
                 f"parked:{reason}:{s.attempt}:{s.last_pushed_sha}",
                 reason,
                 facts,
-            ):
-                return
-        s.park_reason = reason
-        s.record_written = False
-        if await self._write_record(Phase.NEEDS_HUMAN, note):
-            s.phase = Phase.NEEDS_HUMAN
+            )
+            auth_failed = auth_failed or not await self._flush_notice()
+        if auth_failed:
+            self._auth_github()
+            return
+        await self._write_record(Phase.NEEDS_HUMAN, note, uncounted=uncounted)
+
+    async def _flush_notice(self) -> bool:
+        """Post ``pending_notice``, best-effort. False, keeping it pending,
+        when GitHub auth failed; the caller AUTH_PARKs."""
+        s = self._s
+        request = s.pending_notice
+        if request is None:
+            return True
+        try:
+            await self._run(api.COMMENT, request)
+        except ActivityError as err:
+            if _error_type(err) == errors.GITHUB_AUTH_FAILED:
+                return False
+            workflow.logger.warning("comment %s failed", request.notice_id)
+        s.pending_notice = None
+        return True
 
     def _auth_github(self, return_phase: Phase | None = None) -> None:
         s = self._s
@@ -437,15 +479,23 @@ class WaitForUpstream:
             s.phase = Phase.AUTH_PARKED_GITHUB
 
     async def _auth_claude(self) -> None:
+        """AUTH_PARKED(claude), committed first; then the notice and the
+        record, as in ``_park``."""
         s = self._s
-        if not await self._notice(
-            CommentKind.CLAUDE_AUTH, f"claude_auth:{s.attempt}", ParkReason.CLAUDE_AUTH
-        ):
-            return
+        uncounted = self._uncounted()
         s.park_reason = ParkReason.CLAUDE_AUTH
-        if await self._write_record(Phase.AUTH_PARKED_CLAUDE):
-            s.auth_return_phase = Phase.EDIT
-            s.phase = Phase.AUTH_PARKED_CLAUDE
+        s.auth_return_phase = Phase.EDIT
+        s.phase = Phase.AUTH_PARKED_CLAUDE
+        s.pending_notice = CommentRequest(
+            s.key,
+            CommentKind.CLAUDE_AUTH,
+            f"claude_auth:{s.attempt}",
+            ParkReason.CLAUDE_AUTH,
+        )
+        if not await self._flush_notice():
+            self._auth_github()
+            return
+        await self._write_record(Phase.AUTH_PARKED_CLAUDE, uncounted=uncounted)
 
     def _counted(self) -> None:
         """A counted failure of the current attempt: the next attempt, or
@@ -504,10 +554,12 @@ class WaitForUpstream:
         if s.pr is None:
             s.phase = Phase.GONE
             return
-        if not await self._notice(CommentKind.KEY_GONE, f"key_gone:{s.pr}"):
-            return
         s.gone_notice_sent = True
-        await self._park(ParkReason.KEY_GONE_PR_OPEN, draft=False, comment=False)
+        await self._park(
+            ParkReason.KEY_GONE_PR_OPEN,
+            draft=False,
+            notice=CommentRequest(s.key, CommentKind.KEY_GONE, f"key_gone:{s.pr}"),
+        )
 
     async def _pr_gate(self) -> bool:
         """pr_state: merged → DONE, closed → REJECTED, a non-bot commit →

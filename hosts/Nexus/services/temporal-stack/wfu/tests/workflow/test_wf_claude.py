@@ -278,3 +278,18 @@ async def test_A07_unknown_failure_counts_max_runs(ts2_env):
         assert (await r.facts()).activities[api.CLAUDE_EDIT] == 3
         policy_attempts = timing.CLAUDE_EDIT_MAX_RUNS + timing.CLAUDE_EDIT_MAX_BUSY
         assert len(w.claude_jobs) == 3 * policy_attempts
+
+
+async def test_A07_pre_runner_failure_counts_no_session(ts2_env):
+    w = World(new_key())
+    w.script[api.CLAUDE_EDIT] = [Fail(errors.GITHUB_TRANSIENT)] * (
+        timing.CLAUDE_EDIT_MAX_RUNS + timing.CLAUDE_EDIT_MAX_BUSY
+    )
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=timedelta(hours=1))
+        state = await r.check(Phase.AWAIT_REVIEW)
+        # One EDIT exhausted its retries before reaching the runner: no
+        # session counted; the next EDIT's session is the only one.
+        assert state.sessions_used == 1
+        assert (await r.facts()).activities[api.CLAUDE_EDIT] == 2
