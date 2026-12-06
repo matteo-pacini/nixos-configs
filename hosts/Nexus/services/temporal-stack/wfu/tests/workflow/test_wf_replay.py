@@ -3,7 +3,10 @@ reordering does not, ``patched()`` keeps both, and the fixtures are
 append-only."""
 
 import hashlib
+import json
+from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from temporalio.api.enums.v1 import EventType
@@ -11,7 +14,7 @@ from temporalio.client import WorkflowHistory
 from temporalio.worker import Replayer
 from temporalio.workflow import NondeterminismError
 
-from wfu import api
+from wfu import api, timing
 from wfu.models import Phase, Verdict
 from wfu.worker import workflow_runner
 from wfu.workflows import WaitForUpstream
@@ -23,8 +26,29 @@ HISTORIES = Path(__file__).parent.parent / "histories"
 MANIFEST = HISTORIES / "MANIFEST.sha256"
 
 
+PROFILES = "profiles.json"
+"""Per directory: the ``wfu.timing`` overrides each source test recorded
+with, by test name; numbers are seconds for durations."""
+
+
 def fixtures() -> list[Path]:
-    return sorted(HISTORIES.glob("*/*.json"))
+    return sorted(p for p in HISTORIES.glob("*/*.json") if p.name != PROFILES)
+
+
+def profile(path: Path) -> dict[str, Any]:
+    """The timing overrides ``path`` was recorded with."""
+    file = path.parent / PROFILES
+    if not file.exists():
+        return {}
+    for test, overrides in json.loads(file.read_text()).items():
+        if path.name.startswith(f"{test}-"):
+            return {
+                name: timedelta(seconds=v)
+                if isinstance(getattr(timing, name), timedelta)
+                else v
+                for name, v in overrides.items()
+            }
+    return {}
 
 
 def load(path: Path) -> WorkflowHistory:
@@ -49,11 +73,14 @@ async def replay(workflow: type, history: WorkflowHistory) -> Exception | None:
 
 
 @pytest.mark.replay
-async def test_V01_replay_all_fixtures():
+async def test_V01_replay_all_fixtures(monkeypatch):
     paths = fixtures()
     assert len(paths) >= 50
     for path in paths:
-        assert await replay(WaitForUpstream, load(path)) is None, path.name
+        with monkeypatch.context() as patch:
+            for name, value in profile(path).items():
+                patch.setattr(timing, name, value)
+            assert await replay(WaitForUpstream, load(path)) is None, path.name
 
 
 @pytest.mark.replay
@@ -93,7 +120,7 @@ def test_V04_fixtures_append_only():
     for line in MANIFEST.read_text().splitlines():
         digest, name = line.split(maxsplit=1)
         listed[name] = digest
-    present = {str(p.relative_to(HISTORIES)) for p in fixtures()}
+    present = {str(p.relative_to(HISTORIES)) for p in HISTORIES.glob("*/*.json")}
     assert present == set(listed), "every fixture is listed, and only those"
     for name, digest in listed.items():
         data = (HISTORIES / name).read_bytes()
