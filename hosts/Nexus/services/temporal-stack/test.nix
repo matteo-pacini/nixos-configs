@@ -578,8 +578,17 @@ pkgs.testers.runNixOSTest {
             for user in ("claude", "wfu"):
                 uid = int(host.succeed(ac(f"id -u {user}")))
                 assert uid < 1000, (user, uid)
-            # The worker's clone and evidence cache.
+            # Each side's state directory: the worker's clone and evidence
+            # cache, the runner's jobs.
             blocked(ac("ls /var/lib/wfu", "claude"))
+            blocked(ac("ls /var/lib/claude-runner", "wfu"))
+            props = dict(
+                line.split("=", 1)
+                for line in host.succeed(ac(
+                    f"systemctl show -p RuntimeMaxUSec -p NoNewPrivileges -p PrivateTmp {unit}"
+                )).splitlines()
+            )
+            assert props == {"RuntimeMaxUSec": "40min", "NoNewPrivileges": "yes", "PrivateTmp": "yes"}, props
             pid = host.succeed(ac(f"systemctl show -p MainPID --value {unit}")).strip()
             env = dict(
                 kv.split("=", 1)
