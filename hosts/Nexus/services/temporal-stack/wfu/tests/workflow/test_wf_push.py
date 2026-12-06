@@ -55,7 +55,8 @@ async def test_P01_first_push(ts2_env):
         assert w.pr is not None and not w.pr.draft and w.prs_opened == [100]
         assert w.ref_updates == [w.pr.head_sha] == [state.last_pushed_sha]
         assert w.log is not None and w.log.attempts == 1 and w.log.base_sha == sha(1)
-        assert (await r.facts()).activities[api.OPEN_OR_UPDATE_PR] == 1
+        # The PR open, then the marker refresh on entering AWAIT_REVIEW.
+        assert (await r.facts()).activities[api.OPEN_OR_UPDATE_PR] == 2
 
 
 async def test_P02_lost_completion_attempt_1(ts2_env):
@@ -102,7 +103,7 @@ async def test_P04_pr_open_after_can(ts2_env, monkeypatch):
         await r.until(Phase.AWAIT_REVIEW, step=timedelta(minutes=5))
         await r.check(Phase.AWAIT_REVIEW)
         facts = await r.facts()
-        assert facts.activities[api.OPEN_OR_UPDATE_PR] == 1 and w.prs_opened == [100]
+        assert facts.activities[api.OPEN_OR_UPDATE_PR] == 2 and w.prs_opened == [100]
         assert facts.continued >= 7
 
 
