@@ -27,6 +27,7 @@ from temporalio.converter import value_to_type
 from temporalio.exceptions import ApplicationError
 
 from wfu import api, errors, timing
+from wfu.errors import SessionDetails
 from wfu.models import (
     AttemptLog,
     BranchInfo,
@@ -102,7 +103,9 @@ def removed(world: "World", req: ClaudeEditRequest, sessions: int = 1) -> Claude
     """
     known = {sha(n) for n in range(1, world.master + 1)}
     if not 1 <= req.attempt <= timing.MAX_ATTEMPTS or req.base_sha not in known:
-        raise Fail(errors.INVALID_REQUEST, non_retryable=True).error()
+        raise Fail(
+            errors.INVALID_REQUEST, SessionDetails(prior_sessions()), non_retryable=True
+        ).error()
     if (
         world.branch is not None
         and not req.fresh_base

@@ -141,6 +141,7 @@ _SESSION_DETAILS: dict[str, type] = {
     errors.CLAUDE_BUDGET_EXCEEDED: SessionDetails,
     errors.RUNNER_BUSY: SessionDetails,
     errors.RUNNER_FAILED: SessionDetails,
+    errors.INVALID_REQUEST: SessionDetails,
     errors.CLAUDE_USAGE_LIMIT: UsageLimitDetails,
     errors.POLICY_VIOLATION: PolicyDetails,
 }
@@ -151,7 +152,6 @@ failure type (errors.py)."""
 _NO_SESSION = frozenset(
     {
         errors.GITHUB_TRANSIENT,
-        errors.INVALID_REQUEST,
         errors.PATCH_DOES_NOT_APPLY,
         errors.LEASE_REJECTED,
         errors.REF_NOT_FOUND,

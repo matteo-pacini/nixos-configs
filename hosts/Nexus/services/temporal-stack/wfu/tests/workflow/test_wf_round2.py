@@ -393,3 +393,19 @@ async def test_P11_final_push_carries_its_patchs_notes(ts2_env):
         final = w.pushes[3]
         assert final.final and final.notes == "try 3"
         assert w.log is not None and [e.notes for e in w.log.entries] == ["try 3"]
+
+
+async def test_N04_invalid_request_counts_its_sessions(ts2_env):
+    w = World(new_key())
+    # Earlier runs of this job started two sessions before the relay found
+    # the request invalid.
+    w.script[api.CLAUDE_EDIT] = [
+        Fail(errors.INVALID_REQUEST, SessionDetails(2), non_retryable=True)
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        state = await r.check(Phase.AWAIT_REVIEW)
+        # Re-derived at PREPARE, the two sessions kept, plus the next job's.
+        assert state.sessions_used == 3
+        assert [j.attempt for j in w.claude_jobs] == [1, 1]
