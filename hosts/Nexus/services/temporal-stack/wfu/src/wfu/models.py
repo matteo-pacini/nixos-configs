@@ -233,9 +233,9 @@ class Phase(StrEnum):
 @dataclass(frozen=True)
 class AttemptEntry:
     """One counted attempt. ``result`` is ``[a-z_]{1,40}`` (e.g. ``pushed``,
-    ``no_change``, ``lint_failed``, ``ci_red``). ``notes`` is Claude's summary
-    and risk notes for the attempt, sanitised by the relay, at most 1000
-    characters; rendered for the reviewer."""
+    ``no_change``, ``lint_failed``, ``ci_red``). ``notes`` is rendered for the
+    reviewer: the workflow composes it from the attempt's summary and risk
+    notes (as sanitised by the relay) and truncates it to 1000 characters."""
 
     attempt: int
     job_id: str
