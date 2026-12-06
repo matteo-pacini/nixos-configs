@@ -140,7 +140,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirect())
 
 
-def _transient(msg: str, delay: float | None = None) -> ApplicationError:
+def transient(msg: str, delay: float | None = None) -> ApplicationError:
     return ApplicationError(
         msg,
         type=errors.GITHUB_TRANSIENT,
@@ -154,7 +154,7 @@ def auth_failed(msg: str) -> ApplicationError:
     return ApplicationError(msg, type=errors.GITHUB_AUTH_FAILED, non_retryable=True)
 
 
-def _retry_delay(headers: dict[str, str]) -> float | None:
+def retry_delay(headers: dict[str, str]) -> float | None:
     if "retry-after" in headers:
         value = headers["retry-after"]
         try:
@@ -177,14 +177,14 @@ def _open(
     except urllib.error.HTTPError as e:
         resp = e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise _transient(f"{method} {_redact(url)}: {type(e).__name__}") from None
+        raise transient(f"{method} {_redact(url)}: {type(e).__name__}") from None
     hdrs = {k.lower(): v for k, v in resp.headers.items()}
     if stream and 200 <= resp.status < 300:
         return resp.status, hdrs, resp
     try:
         body = resp.read()
     except (TimeoutError, OSError) as e:
-        raise _transient(f"{method} {_redact(url)}: {type(e).__name__}") from None
+        raise transient(f"{method} {_redact(url)}: {type(e).__name__}") from None
     finally:
         resp.close()
     return resp.status, hdrs, body
@@ -207,20 +207,20 @@ def _request_sync(
                 method, data = "GET", None
             continue
         if status >= 500:
-            raise _transient(f"HTTP {status} from {_redact(url)}", _retry_delay(hdrs))
+            raise transient(f"HTTP {status} from {_redact(url)}", retry_delay(hdrs))
         if status in (403, 429):
-            delay = _retry_delay(hdrs)
+            delay = retry_delay(hdrs)
             if delay is None and (
                 status == 429 or b"secondary rate limit" in body.lower()
             ):
                 delay = SECONDARY_LIMIT_DELAY
             if delay is not None:
-                raise _transient(f"rate limited by {_redact(url)}", delay)
+                raise transient(f"rate limited by {_redact(url)}", delay)
         if status == 401 and authed and "Authorization" in headers:
             forget_tokens()
             raise auth_failed(f"HTTP 401 from {_redact(url)}")
         return status, hdrs, body, url
-    raise _transient(f"too many redirects from {_redact(url)}")
+    raise transient(f"too many redirects from {_redact(url)}")
 
 
 async def request(

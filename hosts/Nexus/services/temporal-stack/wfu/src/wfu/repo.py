@@ -280,9 +280,10 @@ async def bot_only(base: str, head: str) -> bool:
 
 
 async def branch_info(key: TagKey) -> BranchInfo | None:
-    """The key's remote branch as last fetched. A branch with no history in
-    common with master has its root commit as ``base_sha`` and is not
-    ``bot_only``. Caller holds LOCK."""
+    """The key's remote branch as last fetched; None when there is none or
+    its head is already on master (a stale branch, which a new attempt
+    replaces). A branch with no history in common with master has its root
+    commit as ``base_sha`` and is not ``bot_only``. Caller holds LOCK."""
     head = await remote_head(key)
     if head is None:
         return None
@@ -291,11 +292,13 @@ async def branch_info(key: TagKey) -> BranchInfo | None:
         .decode()
         .split()
     )
-    if above and not await exists(f"{above[-1]}^1"):
+    if not above:
+        return None
+    if not await exists(f"{above[-1]}^1"):
         # A root commit: the branch shares no history with master, so it
         # has no base and is not the bot's.
         return BranchInfo(key.branch, head, above[-1], False)
-    base = (await rev_parse(f"{above[-1]}^1")) if above else head
+    base = await rev_parse(f"{above[-1]}^1")
     return BranchInfo(key.branch, head, base, await bot_only(base, head))
 
 
@@ -321,8 +324,9 @@ async def prepare_bundle(
 ) -> tuple[str, bytes]:
     """``(start_sha, bundle)`` for a Claude job.
 
-    ``start_sha`` is the remote bot head when the key's branch exists and
-    ``fresh_base`` is false, else ``base_sha``. The bundle holds master and
+    ``start_sha`` is the remote bot head when the key's branch exists, is
+    not stale (already on master) and ``fresh_base`` is false, else
+    ``base_sha``. The bundle holds master and
     the key's branch (``refs/remotes/origin/...``), so both SHAs. Raises
     PatchDoesNotApply when ``base_sha`` is not on master within
     ``BASE_MAX_BEHIND`` or the branch is not above it, LeaseRejected when the
@@ -339,7 +343,7 @@ async def prepare_bundle(
             info = await branch_info(key)
             if info and not info.bot_only:
                 raise lease_error("branch has a commit not by the bot")
-            if not fresh_base:
+            if info and not fresh_base:
                 if not await is_ancestor(base_sha, head):
                     raise patch_error("branch is not above base")
                 if not await bot_only(base_sha, head):

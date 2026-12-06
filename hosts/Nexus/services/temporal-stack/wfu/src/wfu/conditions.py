@@ -140,10 +140,16 @@ async def _discussion(c: _Check, owner: str, repo: str, n: str) -> ConditionResu
         return c.result(Verdict.NEEDS_HUMAN, "discussion_unreadable")
     data = resp.check().json()
     errs = data.get("errors") or []
-    if any(e.get("type") == "NOT_FOUND" for e in errs):
+    types = {e.get("type") for e in errs}
+    if "NOT_FOUND" in types:
         raise _not_found(c.key.ref)
-    if errs:
+    if "FORBIDDEN" in types:
         return c.result(Verdict.NEEDS_HUMAN, "discussion_unreadable")
+    if errs:
+        # RATE_LIMITED, or a backend error answered as HTTP 200: retried.
+        raise github.transient(
+            "GraphQL error reading a discussion", github.retry_delay(resp.headers)
+        )
     disc = ((data.get("data") or {}).get("repository") or {}).get("discussion")
     if disc is None:
         raise _not_found(c.key.ref)

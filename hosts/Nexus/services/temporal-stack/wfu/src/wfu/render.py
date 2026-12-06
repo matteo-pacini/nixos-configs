@@ -39,9 +39,11 @@ BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 def neutralise(text: str) -> str:
     """Claude's free text made inert for GitHub: escapes and control and
     bidi characters dropped, backticks removed, ``@`` → ``(at)``, ``://`` →
-    ``[:]//``, ``www.`` → ``www[.]``, capped at MAX_QUOTED characters."""
+    ``[:]//``, ``www.`` → ``www[.]``, HTML comment delimiters broken up,
+    capped at MAX_QUOTED characters."""
     text = BIDI.sub("", _CONTROL.sub("", unicodedata.normalize("NFKC", text)))
     text = text.replace("`", "'").replace("@", "(at)").replace("://", "[:]//")
+    text = text.replace("<!--", "<!- -").replace("-->", "- ->")
     return re.sub(r"(?i)www\.", "www[.]", text)[:MAX_QUOTED]
 
 
@@ -110,15 +112,23 @@ def pr_body(
 
 
 def _payload(obj: Any) -> str:
-    # > keeps "-->" out of the HTML comment.
-    return json.dumps(obj, cls=AdvancedJSONEncoder, sort_keys=True).replace(
-        ">", "\\u003e"
-    )
+    # Escaping < and > keeps "<!--" and "-->" out of the HTML comment.
+    text = json.dumps(obj, cls=AdvancedJSONEncoder, sort_keys=True)
+    return text.replace("<", "\\u003c").replace(">", "\\u003e")
 
 
 def _find(tag: str, h16: str, body: str) -> Any:
-    m = re.search(rf"<!-- wfu:{tag} {h16} (.*?) -->", body)
-    return json.loads(m[1]) if m else None
+    """The JSON of the machine block, which the bot always writes as the
+    comment's last line; anything above it (quoted text included) is never
+    read. None when that line is not such a block or does not parse."""
+    last = body.rstrip().rsplit("\n", 1)[-1]
+    m = re.fullmatch(rf"<!-- wfu:{tag} {h16} (.*) -->", last)
+    if not m:
+        return None
+    try:
+        return json.loads(m[1])
+    except ValueError:
+        return None
 
 
 def log_header(key: TagKey) -> str:
@@ -147,7 +157,12 @@ def log_comment(key: TagKey, log: AttemptLog) -> str:
 
 def parse_log(key: TagKey, body: str) -> AttemptLog | None:
     data = _find("log", key.h16, body)
-    return value_to_type(AttemptLog, data) if data is not None else None
+    if data is None:
+        return None
+    try:
+        return value_to_type(AttemptLog, data)
+    except (TypeError, ValueError, KeyError):
+        return None
 
 
 def log_marker(key: TagKey) -> str:
@@ -187,21 +202,31 @@ def parse_record(
 ) -> tuple[RecordComment | None, list[dict[str, Any]]] | None:
     """None when ``body`` is not the key's record comment."""
     data = _find("record", key.h16, body)
-    if data is None:
+    if not isinstance(data, dict):
         return None
-    record = (
-        value_to_type(RecordComment, data["record"]) if data.get("record") else None
-    )
+    try:
+        record = (
+            value_to_type(RecordComment, data["record"]) if data.get("record") else None
+        )
+    except (TypeError, ValueError, KeyError):
+        return None
     return record, data.get("notices", [])
 
 
 def parse_any_record(body: str) -> RecordComment | None:
-    m = re.search(r"<!-- wfu:record ([0-9a-f]{16}) (.*?) -->", body)
+    m = re.fullmatch(
+        r"<!-- wfu:record ([0-9a-f]{16}) .* -->", body.rstrip().rsplit("\n", 1)[-1]
+    )
     if not m:
         return None
-    data = json.loads(m[2]).get("record")
-    record = value_to_type(RecordComment, data) if data else None
-    return record if record and record.key.h16 == m[1] else None
+    data = _find("record", m[1], body)
+    if not isinstance(data, dict) or not data.get("record"):
+        return None
+    try:
+        record = value_to_type(RecordComment, data["record"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    return record if record.key.h16 == m[1] else None
 
 
 _NOTICES = {

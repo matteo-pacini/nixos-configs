@@ -161,7 +161,11 @@ async def _compare(req: PushRequest, c: str, remote: str | None) -> object:
             raise repo.patch_error("new branch must start at base")
         return ""
     info = await repo.branch_info(req.key)
-    assert info
+    if info is None:
+        # A stale branch already on master: replaced like an absent one.
+        if req.start_sha != req.base_sha:
+            raise repo.patch_error("a replaced branch must start at base")
+        return remote
     if not info.bot_only:
         raise repo.lease_error("branch has a commit not by the bot")
     if req.start_sha == remote and await repo.is_ancestor(req.base_sha, remote):

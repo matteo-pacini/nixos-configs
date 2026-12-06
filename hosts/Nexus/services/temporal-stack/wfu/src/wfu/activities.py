@@ -204,24 +204,24 @@ async def _open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInf
     pr = await records.latest_pr(key)
     if pr and records.pr_info(pr).status == PrStatus.OPEN:
         # A marker update: push_branch judged this head already, and the
-        # PR's body, draft state and reviewers stay as they are.
+        # PR's body and draft state stay as they are. The reviewer is
+        # requested only if the PR has no marker yet (an earlier call
+        # failed between creating the PR and writing the marker).
         async with records.key_lock(key):
-            await _write_marker(key, pr["number"], log, request_review=False)
+            await _write_marker(key, pr["number"], log, request_review=True)
         return records.pr_info(pr)
-    adopting = pr is None
+    if pr is not None:
+        raise _pr_closed(records.pr_info(pr))
     async with repo.locked():
         master = await repo.fetch()
         branch = await repo.branch_info(key)
         if branch is None:
-            if pr:
-                raise _pr_closed(records.pr_info(pr))
             raise repo.patch_error("the key has no branch")
         if not branch.bot_only:
             raise repo.lease_error("branch has a commit not by the bot")
-        if adopting:
-            # Commit e-mails are not authenticated: a branch that only looks
-            # bot-made must pass the gate before it becomes a PR.
-            await gate.check(key, branch.base_sha, branch.head_sha)
+        # Commit e-mails are not authenticated: a branch that only looks
+        # bot-made must pass the gate before it becomes a PR.
+        await gate.check(key, branch.base_sha, branch.head_sha)
         lock = await repo.lock_revs(master)
         sites = await repo.sites(key, branch.base_sha)
         message = (await repo.git("log", "-1", "--format=%B", branch.head_sha)).decode()

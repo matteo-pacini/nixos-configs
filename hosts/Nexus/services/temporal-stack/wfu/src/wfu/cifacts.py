@@ -124,43 +124,50 @@ def _name(s: Any) -> str:
     return s if isinstance(s, str) and _PRINTABLE.fullmatch(s) else "?"
 
 
-async def _tracked(head: str, path: str) -> bool:
-    return not await repo.git_status("cat-file", "-e", f"{head}:{path}")
+async def tracked_files(head: str) -> set[str]:
+    """Every path tracked at ``head``, from one git call."""
+    out = await repo.git("ls-tree", "-r", "-z", "--name-only", head)
+    return set(out.decode(errors="surrogateescape").split("\0"))
 
 
-async def _location(log: str, head: str) -> str | None:
+def _location(log: str, files: set[str]) -> str | None:
     for m in _LOCATION.finditer(log):
         path = m[1]
         # Store paths and runner checkouts prefix the repo path.
         for candidate in (path, re.sub(r"^.*?-source/", "", path)):
-            if ".." not in candidate.split("/") and await _tracked(head, candidate):
+            if candidate in files:
                 return f"{candidate}:{m[2]}:{m[3]}"
     return None
 
 
+# `nix build -L` prefixes builder output with "<drv>> ", and Nix's "last
+# log lines" excerpt with spaces and "> "; nixfmt names files "./path".
+_PREFIX = r"^(?:[\w.-]+> |\s+> )?(?:\./)?"
 _LINT = (
     (
-        re.compile(r"^([\w./+-]+):(\d+): malformed tag", re.M),
+        re.compile(_PREFIX + r"(?P<path>[\w./+-]+):(?P<line>\d+): malformed tag", re.M),
         "repo-lint",
         tags.MALFORMED,
     ),
     (
-        re.compile(r"^([\w./+-]+):(\d+): tag in a patch file", re.M),
+        re.compile(
+            _PREFIX + r"(?P<path>[\w./+-]+):(?P<line>\d+): tag in a patch file", re.M
+        ),
         "repo-lint",
         tags.IN_PATCH,
     ),
     (
-        re.compile(r"^([\w./+-]+\.nix): not formatted", re.M),
+        re.compile(_PREFIX + r"(?P<path>[\w./+-]+\.nix): not formatted", re.M),
         "nixfmt",
         push.NOT_FORMATTED,
     ),
     (
-        re.compile(r"^()()[0-9a-f]{12}: subject is not", re.M),
+        re.compile(_PREFIX + r"[0-9a-f]{12}: subject is not", re.M),
         "commits.sh",
         push.BAD_SUBJECT,
     ),
     (
-        re.compile(r"^()()(?:[0-9a-f]{12}|PR body): closing keyword", re.M),
+        re.compile(_PREFIX + r"(?:[0-9a-f]{12}|PR body): closing keyword", re.M),
         "commits.sh",
         push.FOREIGN_CLOSE,
     ),
@@ -194,17 +201,16 @@ def sanitize(facts: CiFacts) -> CiFacts:
     return CiFacts(failures, lint, bool(facts.degraded))
 
 
-async def lint_facts(log: str, head: str) -> list[LintFact]:
+def lint_facts(log: str, files: set[str]) -> list[LintFact]:
     """Findings of repo-lint, nixfmt and commits.sh in a cleaned log, as
-    fixed messages with locations checked against the repo at ``head``."""
+    fixed messages; a finding naming a path not in ``files`` is dropped."""
     out = []
     for pattern, tool, message in _LINT:
         for m in pattern.finditer(log):
-            loc = None
-            if m[1] and await _tracked(head, m[1]):
-                loc = f"{m[1]}:{m[2]}" if m[2] else m[1]
-            elif m[1]:
+            path, line = m.groupdict().get("path"), m.groupdict().get("line")
+            if path is not None and path not in files:
                 continue
+            loc = None if path is None else f"{path}:{line}" if line else path
             out.append(LintFact(tool, message, loc))
     return out
 
@@ -288,6 +294,7 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
         if not await repo.exists(head):
             return CiFacts(degraded=True)
         idents = await _diff_idents(head)
+        files = await tracked_files(head)
         failures: list[CiFailure] = []
         lint: list[LintFact] = []
         degraded = False
@@ -297,7 +304,7 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
                 degraded, log = True, ""
             exits = _EXIT.findall(log)
             names = sorted({m for m in _QUOTED.findall(log) if m in idents})[:MAX_NAMES]
-            location = await _location(log, head)
+            location = _location(log, files)
             for step in failed_steps(job) or [{"name": ""}]:
                 failures.append(
                     CiFailure(
@@ -310,5 +317,5 @@ async def fetch_facts(key: TagKey, run_id: int, run_attempt: int | None) -> CiFa
                     )
                 )
             if JOB_CLASSES.get(_job_id(job.get("name", ""))) == CiErrorClass.LINT:
-                lint += await lint_facts(log, head)
+                lint += lint_facts(log, files)
     return CiFacts(failures, lint, degraded)
