@@ -317,8 +317,8 @@ def classify(
     """Map how a session ended onto ``SessionEnd`` (design §3.4).
 
     ``result`` is the final result (a ``ResultError``'s data when the CLI
-    exited non-zero after it); ``assistant_error`` the last raw
-    ``AssistantMessage.error``; ``rejected_reset`` the ``resets_at`` of the
+    exited non-zero after it); ``assistant_error`` the raw ``error`` of the
+    last AssistantMessage that had one; ``rejected_reset`` the ``resets_at`` of the
     last ``rejected`` RateLimitEvent. Only the error itself makes a
     usage-limit end (the CLI can go on past a rejection on overage);
     ``rejected_reset`` is then its reset time.

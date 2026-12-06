@@ -174,6 +174,8 @@ def claude_env(home: str) -> dict[str, str]:
     configured but unreadable."""
     env = git_env(home)
     del env["PATH"]
+    # Inside the job home, so the CLI's config and transcripts go with the job.
+    env["CLAUDE_CONFIG_DIR"] = os.path.join(home, ".claude")
     creds = os.environ.get("CREDENTIALS_DIRECTORY")
     if creds:
         with open(os.path.join(creds, "claude-oauth")) as f:
