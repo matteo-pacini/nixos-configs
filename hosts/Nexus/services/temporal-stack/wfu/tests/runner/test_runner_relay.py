@@ -22,7 +22,7 @@ from runner_harness import (
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
-from wfu import errors, protocol, timing
+from wfu import api, errors, protocol, timing
 from wfu.claude_relay import claude_edit
 from wfu.models import (
     CiErrorClass,
@@ -158,11 +158,45 @@ async def test_A13_runner_failed_at_the_run_cap_is_non_retryable(
     assert err.details[0] == errors.SessionDetails(2)
 
 
-async def test_A13_oversized_diff_is_policy_violation(fake: FakeRunner, core: FakeCore):
-    fake.scripts = [PROGRESS0 + result(diff=DIFF + "-y\n" * (protocol.MAX_DIFF // 3))]
-    err = await Env().error(req())
+@pytest.mark.parametrize(
+    "final",
+    [
+        result(diff=DIFF + "-y\n" * (protocol.MAX_DIFF // 3)),
+        failure(errors.POLICY_VIOLATION, 1, detail="diff over 1 MiB"),
+    ],
+    ids=["relay-check", "runner-failure"],
+)
+async def test_A13_oversized_diff_is_policy_violation_with_sessions(
+    fake: FakeRunner, core: FakeCore, final: bytes
+):
+    fake.scripts = [PROGRESS0 + PROGRESS1 + final]
+    env = Env(RelayHeartbeat(2, 1, 0))
+    err = await env.error(req())
     assert err.type == errors.POLICY_VIOLATION
-    assert err.details[0] == errors.PolicyDetails(rules=["diff_too_large"], paths=[])
+    assert err.details[0] == errors.PolicyDetails(
+        rules=["diff_too_large"], paths=[], sessions_started=3
+    )
+    assert env.beats[-1] == RelayHeartbeat(3, 2, 0)
+
+
+@pytest.mark.parametrize("call", ["prepare_bundle", "fetch_facts"])
+async def test_G05_github_auth_failure_passes_through_non_retryable(
+    fake: FakeRunner,
+    core: FakeCore,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+):
+    async def fail(*args):
+        raise ApplicationError("token", type=errors.GITHUB_AUTH_FAILED)
+
+    module = "wfu.cifacts" if call == "fetch_facts" else "wfu.repo"
+    monkeypatch.setattr(sys.modules[module], call, fail)
+    fake.scripts = [PROGRESS0 + result()]
+    err = await Env().error(req(ci_run=7))
+    assert err.type == errors.GITHUB_AUTH_FAILED
+    assert fake.requests == []
+    policy = api.activity_options(api.CLAUDE_EDIT)["retry_policy"]
+    assert errors.GITHUB_AUTH_FAILED in policy.non_retryable_error_types
 
 
 @pytest.mark.parametrize(

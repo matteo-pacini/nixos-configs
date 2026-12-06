@@ -224,7 +224,9 @@ def _outcome(res: Result, start_sha: str, total: int) -> ClaudeOutcome:
         raise _error(
             errors.POLICY_VIOLATION,
             "diff over 1 MiB",
-            errors.PolicyDetails(rules=["diff_too_large"], paths=[]),
+            errors.PolicyDetails(
+                rules=["diff_too_large"], paths=[], sessions_started=total
+            ),
         )
     if res.status is ClaudeStatus.CANNOT_REMOVE:
         if res.diff or res.message:
@@ -375,7 +377,9 @@ async def _relay(
     if final.error_type == errors.CLAUDE_USAGE_LIMIT:
         details: Any = errors.UsageLimitDetails(total, final.reset_at)
     elif final.error_type == errors.POLICY_VIOLATION:
-        details = errors.PolicyDetails(rules=["diff_too_large"], paths=[])
+        details = errors.PolicyDetails(
+            rules=["diff_too_large"], paths=[], sessions_started=total
+        )
     else:
         details = errors.SessionDetails(total)
     raise _error(final.error_type, final.detail or final.error_type, details)

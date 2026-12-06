@@ -3,6 +3,7 @@ counters reach the next attempt depends on the server keeping a failed
 attempt's last, throttled heartbeat, which ActivityEnvironment cannot show."""
 
 import os
+import sys
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -124,3 +125,16 @@ async def test_A07_ts2_run_cap_and_sessions_across_server_retries(
         [{"sessions_started": timing.CLAUDE_EDIT_MAX_RUNS}],
     ]
     assert len(fake.scripts) == 4 - timing.CLAUDE_EDIT_MAX_RUNS
+
+
+async def test_G05_ts2_github_auth_failure_reaches_the_workflow_unretried(
+    client, tmp_path, monkeypatch, core
+):
+    async def prepare_bundle(key, base_sha, fresh_base):
+        core.calls.append(("prepare_bundle",))
+        raise ApplicationError("token", type=errors.GITHUB_AUTH_FAILED)
+
+    monkeypatch.setattr(sys.modules["wfu.repo"], "prepare_bundle", prepare_bundle)
+    out, fake = await edit(client, tmp_path, monkeypatch, [])
+    assert out[0] == errors.GITHUB_AUTH_FAILED
+    assert core.calls == [("prepare_bundle",)]
