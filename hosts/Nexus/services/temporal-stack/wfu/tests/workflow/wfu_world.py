@@ -412,6 +412,19 @@ def ci(state: CiState) -> Callable[[World, str], CiStatus]:
     return lambda w, head: CiStatus(state, run_id=run_of(head))
 
 
+def red_first(behind_by: int | None = None):
+    """CI red on the first pushed head, green on every later one."""
+    first: list[str] = []
+
+    def status(w, head):
+        first[:] = first or [head]
+        if head == first[0]:
+            return CiStatus(CiState.RED, run_id=run_of(head), behind_by=behind_by)
+        return CiStatus(CiState.GREEN, run_id=run_of(head))
+
+    return status
+
+
 _serial = Counter[str]()
 
 

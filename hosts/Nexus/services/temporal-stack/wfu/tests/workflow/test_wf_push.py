@@ -19,7 +19,7 @@ from wfu.models import (
     WfuState,
 )
 from wfu_harness import Run
-from wfu_world import Fail, World, ci, new_key, red, removed, run_of, sha
+from wfu_world import Fail, World, ci, new_key, red, red_first, removed, sha
 
 pytestmark = [pytest.mark.ts2, pytest.mark.asyncio(loop_scope="module")]
 
@@ -28,19 +28,6 @@ FACTS = CiFacts(lint=[LintFact("nixfmt", "not formatted", "hosts/a.nix:1:1")])
 
 def lint() -> Fail:
     return Fail(errors.LOCAL_LINT_FAILED, LintDetails(FACTS))
-
-
-def red_first(behind_by: int | None = None):
-    """CI red on the first pushed head, green on every later one."""
-    first: list[str] = []
-
-    def status(w, head):
-        first[:] = first or [head]
-        if head == first[0]:
-            return CiStatus(CiState.RED, run_id=run_of(head), behind_by=behind_by)
-        return CiStatus(CiState.GREEN, run_id=run_of(head))
-
-    return status
 
 
 def default_push(w, req):
