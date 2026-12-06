@@ -133,6 +133,8 @@ class World:
         CiState.GREEN, run_id=1
     )
     cancelled: Counter[str] = field(default_factory=Counter)
+    entered: Counter[str] = field(default_factory=Counter)
+    """Calls of held activities, counted before they block."""
     calls: Counter[str] = field(default_factory=Counter)
     ref_updates: list[str] = field(default_factory=list)
     prs_opened: list[int] = field(default_factory=list)
@@ -190,6 +192,7 @@ class World:
         event = self.hold.get(name)
         if event is None:
             return
+        self.entered[name] += 1
         try:
             while not event.is_set():
                 activity.heartbeat(RelayHeartbeat(1, 1, 0))
