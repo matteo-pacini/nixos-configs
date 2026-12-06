@@ -279,7 +279,10 @@ def activity_options(name: str, condition: Condition | None = None) -> dict[str,
         PR_STATE: {
             "start_to_close_timeout": t.PR_STATE_TIMEOUT,
             "retry_policy": _retry(
-                t.PR_STATE_RETRY_FIRST, t.PR_STATE_RETRY_MAX, t.READ_MAX_ATTEMPTS, github
+                t.PR_STATE_RETRY_FIRST,
+                t.PR_STATE_RETRY_MAX,
+                t.READ_MAX_ATTEMPTS,
+                github,
             ),
         },
         COMMENT: notice,
