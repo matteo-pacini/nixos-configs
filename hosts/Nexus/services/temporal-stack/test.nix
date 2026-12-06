@@ -1,11 +1,17 @@
 # VM test of the temporal stack (default.nix beside it), on Nexus' packages:
 #   nix build -L .#checks.x86_64-linux.nexus-temporal-tests
 # The host node imports the real module. Test-only: the external interface is
-# eth1, dummy files stand in for the agenix secrets, the agent container
-# resolves api.anthropic.com (and evil.example) to the internet node, and
-# Caddy and the backup copy (caddy.nix, backup.nix) are not here. The VMs have
-# no internet, so Claude Code runs only offline (--version); a real API call
-# is not tested.
+# eth1, dummy files stand in for the agenix secrets, and Caddy and the backup
+# copy (caddy.nix, backup.nix) are not here. The VMs have no internet, so
+# Claude Code runs only offline (--version); a real API call is not tested.
+#
+# WaitForUpstream runs end to end against fakegh.py on the internet node,
+# which the agent container reaches as api.github.com, github.com and the
+# other upstream hosts (and as api.anthropic.com and evil.example for the
+# proxy checks) over TLS from a test CA. Also test-only: the GitHub App's IDs
+# and a throwaway key, a stub claude CLI (the runner's tests' stub_claude.py
+# playing one scripted removal), and the worker's timing shortened to
+# seconds.
 #
 # Network: one LAN segment carrying a private node (lan, 192.168.1.2) and an
 # "internet" node on a public-looking address (internet, 203.0.113.10). The
@@ -13,7 +19,130 @@
 # both the LAN and the internet.
 { pkgs }:
 let
+  inherit (pkgs) lib;
   curl = "${pkgs.curl}/bin/curl -sS -m 5 -o /dev/null -w '%{http_code}'";
+  wfu = import ./wfu { inherit pkgs; };
+
+  upstreamHosts = [
+    "api.github.com"
+    "github.com"
+    "hydra.nixos.org"
+    "gitlab.gnome.org"
+    "channels.nixos.org"
+    "releases.nixos.org"
+    "api.anthropic.com"
+    "evil.example"
+  ];
+  # Python's default context checks X.509 strictly, hence the explicit
+  # extensions.
+  pki =
+    pkgs.runCommand "nexus-temporal-test-pki"
+      {
+        nativeBuildInputs = [ pkgs.openssl ];
+        config = ''
+          [req]
+          distinguished_name = dn
+          prompt = no
+          [dn]
+          CN = nexus-temporal-test
+          [ca]
+          basicConstraints = critical,CA:TRUE
+          keyUsage = critical,keyCertSign,cRLSign
+          subjectKeyIdentifier = hash
+          [leaf]
+          basicConstraints = critical,CA:FALSE
+          keyUsage = critical,digitalSignature,keyEncipherment
+          extendedKeyUsage = serverAuth
+          subjectKeyIdentifier = hash
+          authorityKeyIdentifier = keyid
+          subjectAltName = ${lib.concatMapStringsSep "," (h: "DNS:${h}") upstreamHosts}
+        '';
+        passAsFile = [ "config" ];
+      }
+      ''
+        mkdir $out
+        cd $out
+        openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$configPath" \
+          -extensions ca -keyout ca.key -out ca.crt
+        openssl req -new -newkey rsa:2048 -nodes -config "$configPath" \
+          -keyout server.key -out server.csr
+        openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+          -days 3650 -extfile "$configPath" -extensions leaf -out server.crt
+        openssl genrsa -out app.key 2048
+        openssl rsa -in app.key -pubout -out app.pub
+      '';
+
+  fakegh = {
+    env = pkgs.python3.withPackages (ps: [
+      ps.aiohttp
+      ps.pyjwt
+      ps.cryptography
+    ]);
+    # wfu's fakes, importable as tests.fakes.
+    src = lib.fileset.toSource {
+      root = ./wfu;
+      fileset = lib.fileset.unions [
+        ./wfu/tests/__init__.py
+        ./wfu/tests/fakes
+      ];
+    };
+  };
+
+  # One session: edit the tag away, commit, report "removed".
+  stubClaude = pkgs.writeShellScript "claude" ''
+    export STUB_SCENARIO=${
+      lib.escapeShellArg (
+        builtins.toJSON [
+          {
+            assistant = [
+              {
+                type = "tool_use";
+                id = "t1";
+                name = "Edit";
+                input = { };
+              }
+            ];
+          }
+          {
+            write = {
+              path = "overlays/a.nix";
+              content = "{ pkgs, ... }:\n{\n  bar = 1;\n}\n";
+            };
+          }
+          {
+            mcp = {
+              tool = "git_commit";
+              args.message = "fix(overlays): drop the foo pin";
+            };
+          }
+          {
+            result.structured_output = {
+              status = "removed";
+              summary = "Removed the pin.";
+              risk_notes = "None.";
+            };
+          }
+        ]
+      )
+    }
+    export STUB_LOG=/var/lib/claude-runner/stub.log
+    exec ${pkgs.python3}/bin/python3 ${./wfu/tests/runner/stub_claude.py} "$@"
+  '';
+
+  fastWorker = pkgs.writeText "wfu-worker-fast.py" ''
+    from datetime import timedelta
+
+    from wfu import timing, worker
+
+    s = timedelta(seconds=1)
+    timing.POLL_INTERVAL = 15 * s
+    timing.POLL_JITTER = s
+    timing.EVIDENCE_REFRESH_MIN = 2 * s
+    timing.CI_POLL_FIRST = 5 * s
+    timing.CI_POLL_FAST = 5 * s
+    timing.AWAIT_REVIEW_POLL = 5 * s
+    worker.main()
+  '';
   web = port: {
     networking.firewall.allowedTCPPorts = [ port ];
     systemd.services.web = {
@@ -55,15 +184,25 @@ pkgs.testers.runNixOSTest {
     { lib, ... }:
     {
       imports = [ (web 80) ];
-      # Plain HTTP on 443: the agent's proxy tunnels it without looking.
       networking.firewall.allowedTCPPorts = [ 443 ];
-      systemd.services.web443 = {
+      systemd.services.fakegh = {
         wantedBy = [ "multi-user.target" ];
+        path = [ pkgs.git ];
+        environment = {
+          PYTHONPATH = "${fakegh.src}";
+          HOME = "/var/lib/fakegh";
+          FAKEGH_STATE = "/var/lib/fakegh";
+          FAKEGH_CERT = "${pki}/server.crt";
+          FAKEGH_KEY = "${pki}/server.key";
+          FAKEGH_APP_PUBLIC_KEY = "${pki}/app.pub";
+          FAKEGH_COMMITS_SH = "${../../../../.github/scripts/lint/commits.sh}";
+        };
         serviceConfig = {
-          ExecStart = "${pkgs.python3}/bin/python3 -m http.server 443";
-          WorkingDirectory = "/tmp";
+          ExecStart = "${fakegh.env}/bin/python3 ${./fakegh.py}";
+          StateDirectory = "fakegh";
         };
       };
+      environment.systemPackages = [ pkgs.curl ];
       networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
         {
           address = "203.0.113.10";
@@ -87,10 +226,22 @@ pkgs.testers.runNixOSTest {
           config.age.secrets."nexus/github-app-key".path = "/etc/test-github-app-key";
         }
       ];
-      containers.agent.config.networking.hosts."203.0.113.10" = [
-        "api.anthropic.com"
-        "evil.example"
-      ];
+      containers.agent.config = {
+        networking.hosts."203.0.113.10" = upstreamHosts;
+        security.pki.certificateFiles = [ "${pki}/ca.crt" ];
+        # The App fakegh plays (tests/fakes/hub.py: APP, BOT).
+        systemd.services.wfu-worker = {
+          environment = {
+            GITHUB_APP_CLIENT_ID = lib.mkForce "Iv1.test";
+            WFU_APP_SLUG = lib.mkForce "wfu-test";
+            WFU_BOT_USER_ID = lib.mkForce "4242";
+          };
+          serviceConfig.ExecStart = lib.mkForce "${
+            pkgs.python3.withPackages (_: [ wfu.package ])
+          }/bin/python3 ${fastWorker}";
+        };
+        systemd.services."claude-runner@".environment.WFU_CLAUDE_BIN = lib.mkForce "${stubClaude}";
+      };
       virtualisation.memorySize = 4096;
       virtualisation.cores = 4;
       virtualisation.diskSize = 4096;
@@ -116,7 +267,7 @@ pkgs.testers.runNixOSTest {
       networking.nat.externalInterface = lib.mkForce "eth1";
 
       environment.etc."test-claude-oauth".text = "test-dummy-token";
-      environment.etc."test-github-app-key".text = "test-dummy-app-key";
+      environment.etc."test-github-app-key".source = "${pki}/app.key";
       environment.systemPackages = [ pkgs.curl ];
     };
 
@@ -144,6 +295,8 @@ pkgs.testers.runNixOSTest {
         for c in ("temporal", "agent"):
             host.execute(f"nixos-container run {c} -- journalctl -b --no-pager -o short-monotonic -n 300 >&2")
             host.execute(f"nixos-container run {c} -- systemctl status --no-pager --state=failed -n 50 >&2")
+        host.execute("nixos-container run agent -- journalctl -b --no-pager -o short-monotonic -n 300 -u wfu-worker -u 'claude-runner@*' >&2")
+        internet.execute("journalctl -b --no-pager -o short-monotonic -n 200 -u fakegh >&2")
 
     def wait_temporal():
         host.wait_until_succeeds(tc("systemctl is-active temporal-schema.service"), timeout=300)
@@ -209,14 +362,15 @@ pkgs.testers.runNixOSTest {
         # uid claude: through the proxy to the allowlisted host (api) and to
         # another (evil), and straight to the internet node (direct).
         via = CURL + f" -x {PROXY}"
-        (host.succeed if api else host.fail)(ac(via + " -p http://api.anthropic.com:443/ | grep -x 200", "claude"))
-        (host.succeed if evil else host.fail)(ac(via + " -p http://evil.example:443/ | grep -x 200", "claude"))
+        (host.succeed if api else host.fail)(ac(via + " https://api.anthropic.com/ | grep -x 200", "claude"))
+        (host.succeed if evil else host.fail)(ac(via + " https://evil.example/ | grep -x 200", "claude"))
         (host.succeed if direct else host.fail)(ac(CURL + " http://203.0.113.10/ | grep -x 200", "claude"))
 
     try:
         start_all()
         lan.wait_for_unit("web.service")
         internet.wait_for_unit("web.service")
+        internet.wait_for_unit("fakegh.service")
         host.wait_for_unit("web.service")
         host.wait_for_unit("container@temporal.service")
         host.wait_for_unit("container@agent.service")
@@ -376,7 +530,7 @@ pkgs.testers.runNixOSTest {
             runner_cred = f"/run/credentials/{unit}/claude-oauth"
             host.succeed(ac(f"grep -qx {TOKEN} {runner_cred}", "claude"))
             worker_cred = "/run/credentials/wfu-worker.service/github-app-key"
-            host.succeed(ac(f"grep -qx test-dummy-app-key {worker_cred}", "wfu"))
+            host.succeed(ac(f"grep -q 'PRIVATE KEY' {worker_cred}", "wfu"))
             for user in ("wfu", "agent-worker", "nobody"):
                 blocked(ac(f"cat {runner_cred}", user))
             for user in ("claude", "agent-worker", "nobody"):
@@ -436,6 +590,69 @@ pkgs.testers.runNixOSTest {
             host.wait_for_unit("container@agent.service")
             wait_worker()
             hello()
+
+        with subtest("WaitForUpstream end to end: WAITING to DONE, the agent restarted in WAIT_CI"):
+            import hashlib
+            tcli = f"{TCLI} --address 127.0.0.1:7233"
+            wid = "wfu-" + hashlib.sha256(b"merged github.com/up/stream/1").hexdigest()[:16]
+            bot_email = "4242+wfu-test[bot]@users.noreply.github.com"
+
+            def ctl(action, **body):
+                data = shlex.quote(json.dumps(body))
+                return json.loads(internet.succeed(
+                    "curl -sS -f -X POST -H 'Content-Type: application/json'"
+                    f" -d {data} http://127.0.0.1:8080/ctl/{action}"
+                ))
+
+            def wait_phase(phase, timeout=300):
+                query = shlex.quote(f"WorkflowId='{wid}' AND WfuState='{phase}'")
+                host.wait_until_succeeds(tc(f"{tcli} workflow list -q {query} -o json | grep -q workflowId"), timeout=timeout)
+
+            def worker_up():
+                host.wait_until_succeeds(ac("systemctl is-active wfu-worker"), timeout=120)
+                host.wait_until_succeeds(tc(f"{tcli} schedule describe --schedule-id wfu-reconcile"), timeout=120)
+
+            worker_up()
+            host.succeed(tc(f"{tcli} schedule trigger --schedule-id wfu-reconcile"))
+            wait_phase("waiting")
+            assert ctl("state")["pulls"] == []
+
+            ctl("upstream-merged")
+            wait_phase("wait_ci", timeout=600)
+            st = ctl("state")
+            assert len(st["pulls"]) == 1, st["pulls"]
+            pr = st["pulls"][0]
+            commits = st["commits"][str(pr["number"])]
+            assert commits and all(
+                c["commit"]["author"]["email"] == bot_email == c["commit"]["committer"]["email"]
+                for c in commits
+            ), commits
+
+            host.succeed("systemctl restart container@agent.service")
+            host.wait_for_unit("container@agent.service")
+            worker_up()
+            wait_phase("wait_ci")
+
+            ctl("ci-green", sha=commits[0]["sha"], branch=pr["head"]["ref"])
+            wait_phase("await_review")
+            ctl("merge", number=pr["number"])
+            wait_phase("done")
+            host.wait_until_succeeds(
+                tc(f"{tcli} workflow describe -w {wid} -o json | grep -q WORKFLOW_EXECUTION_STATUS_COMPLETED"),
+                timeout=120,
+            )
+
+            st = ctl("state")
+            assert len(st["pulls"]) == 1 and st["pulls"][0]["merged"], st["pulls"]
+            pr = st["pulls"][0]
+            assert not pr["draft"], pr
+            assert pr["requested_reviewers"] == [{"login": "matteo-pacini"}], pr
+            assert "deploy" in pr["body"], pr["body"]
+            assert st["branch_pushes"] == {pr["head"]["ref"]: 1}, st["branch_pushes"]
+            assert "up/stream#1" not in st["master_tag_file"], st["master_tag_file"]
+            assert [c for c in st["comments"] if c["issue"] == pr["number"]], st["comments"]
+            sessions = host.succeed(ac("grep -c argv /var/lib/claude-runner/stub.log")).strip()
+            assert sessions == "1", sessions
     except Exception:
         dump()
         raise
