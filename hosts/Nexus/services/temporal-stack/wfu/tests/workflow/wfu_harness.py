@@ -3,6 +3,12 @@
 TS2: the dev server with per-workflow time skipping, started with skipping
 off; tests advance one workflow's clock with ``Run.ff``. TS1: the Java test
 server, whose clock moves while a result is awaited or ``env.sleep`` runs.
+
+TS2 quirk (temporal-cli 1.10.1): when a run continues-as-new during
+``Run.ff``, the new run's first workflow task is not in-flight work, so the
+clock jumps to the fast-forward's target before it runs. A test that needs
+several continued runs, or exact times across one, advances in steps no
+longer than one loop iteration.
 DEV-R: the plain dev server on a database file, killed and restarted. Each
 harness skips its tests when its server binary's variable is unset.
 """
@@ -276,12 +282,16 @@ class Run:
                 self.key.workflow_id, run_id=run_id
             ).fetch_history()
             out.append(history)
-            last = history.events[-1]
-            run_id = (
-                last.workflow_execution_continued_as_new_event_attributes.new_execution_run_id
-                if last.event_type
-                == EventType.EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW
-                else None
+            # Not necessarily the last event: time skipping can append its
+            # own transition event after it.
+            run_id = next(
+                (
+                    e.workflow_execution_continued_as_new_event_attributes.new_execution_run_id
+                    for e in history.events
+                    if e.event_type
+                    == EventType.EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW
+                ),
+                None,
             )
         return out
 
