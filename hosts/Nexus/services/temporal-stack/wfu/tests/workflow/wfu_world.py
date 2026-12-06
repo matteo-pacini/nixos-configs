@@ -252,6 +252,13 @@ class World:
             )
         return self.pr
 
+    def scan(self) -> ScanResult:
+        """scan_master as the real one would see this World's master."""
+        tags = [ScannedTag(k, [TagSite("a.nix", 1)]) for k in self.other_keys]
+        if self.sites is not None:
+            tags.append(ScannedTag(self.key, self.sites))
+        return ScanResult(sha(self.master), LOCK, tags)
+
     def commit_for(self, req: PushRequest) -> str:
         material = f"{req.job_id}|{req.start_sha}|{req.diff}|{req.message}|{req.commit_ts.isoformat()}"
         return hashlib.sha1(material.encode()).hexdigest()
@@ -263,12 +270,7 @@ class World:
         @activity.defn(name=api.SCAN_MASTER)
         async def scan_master() -> ScanResult:
             hit, value = w._scripted(api.SCAN_MASTER)
-            if hit:
-                return value
-            tags = [ScannedTag(k, [TagSite("a.nix", 1)]) for k in w.other_keys]
-            if w.sites is not None:
-                tags.append(ScannedTag(w.key, w.sites))
-            return ScanResult(sha(w.master), LOCK, tags)
+            return value if hit else w.scan()
 
         @activity.defn(name=api.CHECK_CONDITION)
         async def check_condition(key: TagKey) -> ConditionResult:

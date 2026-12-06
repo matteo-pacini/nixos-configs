@@ -253,7 +253,11 @@ class Run:
     async def result(self, timeout: timedelta = timedelta(days=60)) -> Phase:
         """Fast-forward to the end and return the workflow's result."""
         if self.env.supports_time_skipping_v2:
-            await self.env.fast_forward(self.handle(), timeout)
+            try:
+                await self.env.fast_forward(self.handle(), timeout)
+            except RPCError as err:
+                if "already completed" not in str(err):
+                    raise
         return await asyncio.wait_for(self.handle().result(), 120)
 
     async def sa_state(self) -> str | None:
@@ -263,9 +267,10 @@ class Run:
     async def histories(self) -> list[WorkflowHistory]:
         """Every run of the chain, first to latest, walked through the
         continue-as-new events."""
-        assert self.first_run is not None
         out: list[WorkflowHistory] = []
-        run_id: str | None = self.first_run
+        # A workflow the test did not start (Reconcile did): from its
+        # current run.
+        run_id: str | None = self.first_run or (await self.handle().describe()).run_id
         while run_id:
             history = await self.client.get_workflow_handle(
                 self.key.workflow_id, run_id=run_id
