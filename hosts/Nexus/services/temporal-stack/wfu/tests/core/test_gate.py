@@ -266,7 +266,7 @@ async def test_P09_binary_via_push(world):
 
 
 @pytest.mark.act
-async def test_P09_denied_path_case_variant_via_push(world):
+async def test_P09_denied_path_via_push(world):
     diff = world.remote.diff(
         world.base,
         {
@@ -275,6 +275,24 @@ async def test_P09_denied_path_case_variant_via_push(world):
         },
     )
     assert "denied_path" in await _violation(world, world.req(diff=diff))
+
+
+@pytest.mark.act
+@pytest.mark.parametrize("path", [".GitHub/notes.txt", "Secrets/n.txt", "x/Agents.MD"])
+async def test_P09_denied_path_case_variant_via_push(world, path):
+    world.base = world.remote.commit("master", {path: "one\ntwo\n"}, "docs(test): add")
+    diff = world.remote.diff(
+        world.base, {"overlays/a.nix": A_NIX_REMOVED, path: "one\n"}
+    )
+    assert "denied_path" in await _violation(world, world.req(diff=diff))
+
+
+@pytest.mark.unit
+def test_P09_non_utf8_path_rejected():
+    bad = b"overlays/\xff.nix".decode(errors="surrogateescape")
+    assert "non_utf8_path" in rules(
+        [removal(), FileChange("M", bad, bad, "100644", "100644", 0, 1, ["x"], [])]
+    )
 
 
 @pytest.mark.act

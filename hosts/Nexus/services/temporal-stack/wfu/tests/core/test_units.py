@@ -247,16 +247,16 @@ def test_P14_rendered_bodies_pass_commits_sh(tmp_path, key, result):
 
 
 def test_S02_neutralisation():
-    text = "hi @owner see https://x.y/z www.evil.com `code`‮evil\x1b[31mred\x07"
+    text = "hi @owner see https://x.y/z www.evil.com `code`\u202eevil\x1b[31mred\x07"
     out = render.neutralise(text)
     assert "@" not in out and "://" not in out and "www." not in out
-    assert "`" not in out and "‮" not in out and "\x1b" not in out
+    assert "`" not in out and "\u202e" not in out and "\x1b" not in out
     quoted = render.quote("line one\n\nline @two")
     assert quoted.splitlines() == ["> `line one`", ">", "> `line (at)two`"]
 
 
 def test_S01_ci_log_cleaning_drops_escapes_and_timestamps():
-    raw = "﻿2026-12-01T00:00:00.0000000Z \x1b[31m##[error]Process completed with exit code 1.\x1b[0m\n"
+    raw = "\ufeff2026-12-01T00:00:00.0000000Z \x1b[31m##[error]Process completed with exit code 1.\x1b[0m\n"
     assert cifacts.clean_log(raw) == "##[error]Process completed with exit code 1.\n"
 
 

@@ -103,7 +103,8 @@ async def test_G04_tokens_scoped_to_repo_and_activity_permissions(world):
     await world.run(activities.pr_state, KEY)
     await world.run(activities.scan_master)
     perms = list(world.hub.tokens.values())
-    assert github.PULLS in perms and github.READ in perms
+    assert github.PULLS_READ in perms and github.READ in perms
+    assert all(p.get("pull_requests") != "write" for p in perms)
     assert all("administration" not in p and "workflows" not in p for p in perms)
 
 
@@ -126,9 +127,9 @@ async def test_S03_token_only_in_git_config_env(world, monkeypatch, tmp_path):
         pairs = {
             env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(n)
         }
+        [key] = [k for k in pairs if k.endswith(".extraheader")]
         assert (
-            pairs["http.https://github.com/.extraheader"]
-            == f"AUTHORIZATION: basic {header}"
+            key.startswith("http.") and pairs[key] == f"AUTHORIZATION: basic {header}"
         )
         assert pairs["core.hooksPath"] == "/dev/null"
     assert token not in os.environ.values()

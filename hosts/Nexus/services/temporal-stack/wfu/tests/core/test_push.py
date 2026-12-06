@@ -177,10 +177,13 @@ async def test_C21_stale_evidence_refreshed_at_push(world, monkeypatch):
     await world.run(activities.check_condition, KEY)
     calls = len(world.hub.requests("GET", r"/repos/up/stream/pulls/1"))
     monkeypatch.setattr(timing, "EVIDENCE_REUSE_MAX_AGE", timedelta(seconds=0))
-    monkeypatch.setattr(evidence, "HEARTBEAT_EVERY", 0.001)
+    monkeypatch.setattr(evidence, "HEARTBEAT_EVERY", 0.01)
+    world.hub.delays.append((r"/repos/up/stream/pulls/1$", 0.3))
+    world.heartbeats.clear()
     await world.run(activities.push_branch, world.req())
     assert len(world.hub.requests("GET", r"/repos/up/stream/pulls/1")) == calls + 1
     assert world.remote.head(KEY.branch)
+    assert len(world.heartbeats) >= 5  # beats while the slow refresh runs
 
 
 async def test_P17_branch_without_pr_is_adopted_and_pr_opened(world):

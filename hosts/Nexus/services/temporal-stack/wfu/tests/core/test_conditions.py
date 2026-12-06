@@ -136,10 +136,10 @@ async def test_C11_version_combinations(world, locked, master, wanted, verdict):
     assert (r.evidence.version_locked, r.evidence.version_master) == (locked, master)
 
 
-async def test_C11_version_python3Packages_resolved_through_versioned_set(world):
+async def test_C12_version_dotted_attr_unresolvable(world):
     _packages(world, {"python314Packages.temporalio": "1.36.1"})
     r = await check(world, TagKey(Condition.VERSION, "python3Packages.temporalio>=1.0"))
-    assert r.verdict == Verdict.NEEDS_HUMAN and r.evidence.version_locked == "1.36.1"
+    assert r.verdict == Verdict.NEEDS_HUMAN and r.reason == "unresolvable"
 
 
 async def test_C12_version_unresolvable_needs_human(world):
@@ -199,6 +199,18 @@ async def test_C15_discussion_closed_met(world):
         world, TagKey(Condition.CLOSED, "github.com/hyprwm/hyprland/discussions/16756")
     )
     assert r.verdict == Verdict.MET
+
+
+@pytest.mark.parametrize("reason", ["DUPLICATE", "OUTDATED"])
+async def test_C15_discussion_closed_duplicate_or_outdated_needs_human(world, reason):
+    world.hub.discussions[("hyprwm/hyprland", 2)] = {
+        "closed": True,
+        "stateReason": reason,
+    }
+    r = await check(
+        world, TagKey(Condition.CLOSED, "github.com/hyprwm/hyprland/discussions/2")
+    )
+    assert r.verdict == Verdict.NEEDS_HUMAN and r.reason == reason.lower()
 
 
 @pytest.mark.parametrize("mode", ["forbidden", "http403"])

@@ -5,6 +5,7 @@ One aiohttp app serves every upstream host under a path prefix
 server, the blob host, which records the headers it receives.
 """
 
+import asyncio
 import itertools
 import json
 import re
@@ -17,7 +18,7 @@ from typing import Any
 import jwt
 from aiohttp import web
 
-BOT = {"login": "wfu-test[bot]", "type": "Bot"}
+BOT = {"login": "wfu-test[bot]", "type": "Bot", "id": 4242}
 APP = {"slug": "wfu-test", "id": 7}
 OWNER = {"login": "owner", "type": "User"}
 
@@ -76,6 +77,9 @@ class Hub:
         self.packages_br = b""
         self.on_pull_create: Callable[[], None] | None = None
         self.port = 0
+        self.page_size = 100
+        self.delays: list[tuple[str, float]] = []
+        """(path regex, seconds) slept before answering."""
         self.blob_port = 0
 
     # --- helpers for tests ---------------------------------------------
@@ -189,6 +193,9 @@ class Hub:
                 time.time(),
             )
         )
+        for pattern, seconds in self.delays:
+            if re.search(pattern, path):
+                await asyncio.sleep(seconds)
         if f := self._fault(request.method, path):
             return web.json_response(
                 f.body if f.body is not None else {"message": "fault"},
@@ -208,6 +215,35 @@ class Hub:
             if auth.startswith("token ")
             else None
         )
+
+    _PERMS = (
+        (r"/issues/\d+(/comments)?|/issues/comments/\d+", ("issues", "pull_requests")),
+        (r"/pulls.*", ("pull_requests",)),
+        (r"/actions/.*", ("actions",)),
+        (r"/(contents|compare)/.*", ("contents",)),
+    )
+
+    def _permitted(
+        self, method: str, path: str, body: Any, perms: dict[str, str]
+    ) -> bool:
+        """GitHub's per-endpoint permissions for our repository: any one of
+        the listed permissions, ``write`` for anything but GET."""
+        level = {"read"} if method == "GET" else set()
+        level.add("write")
+        if path == "/graphql":
+            if "convertPullRequestToDraft" in body["query"]:
+                return perms.get("pull_requests") == "write"
+            return True
+        m = re.fullmatch(r"/repos/([^/]+/[^/]+)(/.*)?", path)
+        if not m or m[1].lower() != self.repo:
+            return True
+        for pattern, names in self._PERMS:
+            if re.fullmatch(pattern, m[2] or ""):
+                return any(perms.get(n) in level for n in names)
+        return True
+
+    async def _gitsrv(self, request: web.Request, path: str, body: Any) -> web.Response:
+        return web.Response(status=403, text="denied")
 
     async def _gh(
         self, request: web.Request, path: str, body: Any
@@ -230,6 +266,12 @@ class Hub:
             )
         if auth and self._token_perms(request) is None:
             return web.json_response({"message": "Bad credentials"}, status=401)
+        if auth and not self._permitted(
+            request.method, path, body, self._token_perms(request)
+        ):
+            return web.json_response(
+                {"message": "Resource not accessible by integration"}, status=403
+            )
         if path == "/graphql":
             return self._graphql(body)
         m = re.fullmatch(r"/repos/([^/]+/[^/]+)(/.*)?", path)
@@ -251,8 +293,15 @@ class Hub:
             if request.method == "POST":
                 cid = self.add_comment(n, body["body"])
                 return web.json_response(self.comments[cid], status=201)
+            items = [c for c in self.comments.values() if c["issue"] == n]
+            page = int(q.get("page", "1"))
+            size = min(self.page_size, int(q.get("per_page", "30")))
+            headers = {}
+            if page * size < len(items):
+                nxt = f"https://api.github.com{path}?per_page={q.get('per_page', '30')}&page={page + 1}"
+                headers["Link"] = f'<{nxt}>; rel="next"'
             return web.json_response(
-                [c for c in self.comments.values() if c["issue"] == n]
+                items[(page - 1) * size : page * size], headers=headers
             )
         if rm := re.fullmatch(r"/issues/comments/(\d+)", rest):
             c = self.comments[int(rm[1])]
@@ -275,8 +324,13 @@ class Hub:
                     self.on_pull_create()
                 return web.json_response(pr, status=201)
             head = q.get("head", "").partition(":")[2]
+            # The list endpoint has merged_at but no merged field.
             return web.json_response(
-                [p for p in self.our_pulls() if p["head"]["ref"] == head]
+                [
+                    {k: v for k, v in p.items() if k != "merged"}
+                    for p in self.our_pulls()
+                    if p["head"]["ref"] == head
+                ]
             )
         if rm := re.fullmatch(r"/pulls/(\d+)", rest):
             n = int(rm[1])
