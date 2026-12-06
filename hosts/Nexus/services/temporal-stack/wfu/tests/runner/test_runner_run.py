@@ -516,3 +516,13 @@ async def test_A13_binary_change_is_sent_as_a_binary_patch(
     run = await runner.run(scenario, request(source), source.bundle)
     assert isinstance(run.final, Result), run.final
     assert "GIT binary patch" in run.final.diff
+
+
+async def test_I09_job_leaves_only_the_lock(runner: Runner, source: Source):
+    runner.extra_env["CLAUDE_CONFIG_DIR"] = str(runner.state / ".claude")
+    run = await runner.run(REMOVE, request(source), source.bundle)
+    assert isinstance(run.final, Result), run.final
+    (invocation,) = [e for e in run.log if "argv" in e]
+    home = runner.state / "jobs" / JOB_ID / "home"
+    assert invocation["env"]["CLAUDE_CONFIG_DIR"] == str(home / ".claude")
+    assert sorted(p.name for p in runner.state.iterdir()) == ["lock"]

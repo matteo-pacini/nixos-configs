@@ -2,7 +2,8 @@
 control protocol and plays a scripted scenario.
 
 Environment: ``STUB_SCENARIO`` (a JSON list of steps), ``STUB_LOG`` (JSON
-lines appended: the invocation, then every hook and MCP response).
+lines appended: the invocation, then every hook and MCP response). Like the
+real CLI, it writes a transcript under ``CLAUDE_CONFIG_DIR``.
 
 Steps, run after the first user message:
   {"emit": {...}}             print a message; ``session_id`` filled in
@@ -85,9 +86,17 @@ def main() -> None:
             "argv": sys.argv[1:],
             "pid": os.getpid(),
             "cwd": os.getcwd(),
-            "env": {k: os.environ.get(k) for k in ("HOME", "CLAUDE_CODE_OAUTH_TOKEN")},
+            "env": {
+                k: os.environ.get(k)
+                for k in ("HOME", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR")
+            },
         }
     )
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    if config:
+        os.makedirs(os.path.join(config, "projects"), exist_ok=True)
+        with open(os.path.join(config, "projects", "session.jsonl"), "w") as f:
+            f.write("{}\n")
     steps = json.loads(os.environ["STUB_SCENARIO"])
     stdin = Stdin()
     hook_id = None

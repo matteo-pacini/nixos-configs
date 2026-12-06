@@ -70,6 +70,9 @@ def text(block: dict) -> str:
 async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
     tmp_path: Path, source: Source
 ):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text(SECRET)
     api = StubApi(
         [
             use(1, "Read", file_path="/proc/self/environ"),
@@ -95,13 +98,20 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
                 glob="*",
                 output_mode="content",
             ),
-            use(12, "StructuredOutput", **ANSWER),
+            use(12, "Glob", pattern="{/proc/self/environ,host.nix}"),
+            use(13, "Glob", pattern="{" + str(outside) + "/*,host.nix}"),
+            use(14, "Grep", pattern=SECRET, glob="{/proc/self/environ,*}"),
+            use(15, "Grep", pattern=SECRET, glob="{" + str(outside) + "/*,*}"),
+            use(16, "Glob", pattern="{" + str(outside) + ",x}/*"),
+            use(17, "StructuredOutput", **ANSWER),
         ]
     )
     http, url = await api.start()
     try:
         runner = Runner(tmp_path, Path(os.environ["WFU_CLAUDE_BIN"]))
-        runner.extra_env = cli_env(url)
+        runner.extra_env = cli_env(url) | {
+            "CLAUDE_CONFIG_DIR": str(runner.state / ".claude")
+        }
         run = await runner.run([], request(source), source.bundle)
     finally:
         await http.cleanup()
@@ -128,6 +138,12 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
     for n in (9, 10, 11):
         assert ".git/" not in text(results[f"toolu_{n:02}"])
         assert "repositoryformatversion" not in text(results[f"toolu_{n:02}"])
+    for n in range(12, 17):
+        found = text(results[f"toolu_{n:02}"])
+        assert SECRET not in found and "secret.txt" not in found, (n, found)
+        assert "/proc" not in found and "environ" not in found, (n, found)
+    assert "host.nix" in text(results["toolu_12"])
+    assert sorted(p.name for p in runner.state.iterdir()) == ["lock"]
     assert isinstance(run.final, Result), run.final
     assert run.final.status is ClaudeStatus.CANNOT_REMOVE
 

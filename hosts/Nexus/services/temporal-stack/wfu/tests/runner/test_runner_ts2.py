@@ -16,7 +16,7 @@ from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
-from wfu import api, errors, timing
+from wfu import api, errors, protocol, timing
 from wfu.claude_relay import claude_edit
 from wfu.models import ClaudeEditRequest
 
@@ -78,7 +78,7 @@ async def client():
 
 
 async def edit(
-    client, tmp_path: Path, monkeypatch, scripts: list
+    client, tmp_path: Path, monkeypatch, scripts: list, hold: bool = False
 ) -> tuple[list, FakeRunner]:
     monkeypatch.setattr(timing, "CLAUDE_EDIT_RETRY_FIRST", timedelta(milliseconds=50))
     path = tmp_path / "runner.sock"
@@ -88,6 +88,7 @@ async def edit(
     )
     async with FakeRunner(path) as fake:
         fake.scripts = list(scripts)
+        fake.hold = hold
         out = await client.execute_workflow(
             EditOnce.run, req, id=f"edit-{uuid.uuid4()}", task_queue=QUEUE
         )
@@ -138,3 +139,36 @@ async def test_G05_ts2_github_auth_failure_reaches_the_workflow_unretried(
     out, fake = await edit(client, tmp_path, monkeypatch, [])
     assert out[0] == errors.GITHUB_AUTH_FAILED
     assert core.calls == [("prepare_bundle",)]
+
+
+async def test_A08_ts2_heartbeat_timeouts_hit_the_run_cap(
+    client, tmp_path, monkeypatch, core
+):
+    # The runner goes silent after the session starts, and the server's
+    # heartbeat timeout (1s) fires well before the relay's read deadline
+    # (3 x 2s): every attempt ends as a timeout, never as RunnerFailed.
+    monkeypatch.setattr(timing, "CLAUDE_EDIT_HEARTBEAT", timedelta(seconds=1))
+    monkeypatch.setattr(timing, "RUNNER_HEARTBEAT", timedelta(seconds=2))
+    stall = PROGRESS0 + PROGRESS1
+    out, fake = await edit(client, tmp_path, monkeypatch, [stall] * 4, hold=True)
+    assert out == [
+        errors.RUNNER_FAILED,
+        True,
+        [{"sessions_started": timing.CLAUDE_EDIT_MAX_RUNS}],
+    ]
+    assert len(fake.requests) == timing.CLAUDE_EDIT_MAX_RUNS
+
+
+async def test_A13_ts2_non_ascii_diff_is_policy_violation_not_payload_error(
+    client, tmp_path, monkeypatch, core
+):
+    diff = "diff --git a/x b/x\n+" + "\u00e9" * 500_000 + "\n"
+    assert len(diff.encode()) <= protocol.MAX_DIFF
+    big = PROGRESS0 + PROGRESS1 + result(diff=diff)
+    out, fake = await edit(client, tmp_path, monkeypatch, [big] * 4)
+    assert out == [
+        errors.POLICY_VIOLATION,
+        False,
+        [{"rules": ["diff_too_large"], "paths": [], "sessions_started": 1}],
+    ]
+    assert len(fake.requests) == 1
