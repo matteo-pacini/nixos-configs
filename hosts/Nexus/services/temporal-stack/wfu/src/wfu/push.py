@@ -33,7 +33,11 @@ FOREIGN_CLOSE = "closing keyword before a foreign ref"
 COMMITS_FAILED = "failed"
 PARSE_ERROR = "parse error"
 NOT_FORMATTED = "not formatted"
+MESSAGE_CLOSES = "closing keyword before a ref in the commit message"
+MESSAGE_MENTION = "mention in the commit message"
 LINT_MESSAGES = tags.LINT_MESSAGES + (
+    MESSAGE_CLOSES,
+    MESSAGE_MENTION,
     BAD_SUBJECT,
     FOREIGN_CLOSE,
     COMMITS_FAILED,
@@ -44,6 +48,15 @@ LINT_MESSAGES = tags.LINT_MESSAGES + (
 fixed templates, so a fact whose message is not one of these is not ours."""
 LINT_TOOLS = ("repo-lint", "commits.sh", "nixfmt", "tag-grammar")
 """Every ``LintFact.tool`` core produces."""
+# Stricter than commits.sh, which allows closing our own issues: the bot
+# closes nothing, and mentions nobody.
+_CLOSES = re.compile(
+    r"(?<![A-Za-z0-9_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?\s+"
+    r"(#\d+|[\w.-]+/[\w.-]+#\d+|https?://github\.com/[\w.-]+/[\w.-]+/(issues|pull)/\d+)",
+    re.I,
+)
+_MENTION = re.compile(r"@\w")
+
 # GitHub starts no workflow for a head commit carrying one of these, so the
 # bot PR would wait for a CI run that never comes.
 _SKIP_CI = re.compile(
@@ -79,6 +92,18 @@ def _validate(req: PushRequest) -> None:
         or not m.split("\n", 1)[0].strip()
     ):
         raise _policy("message", "commit message rejected")
+    facts = []
+    if _CLOSES.search(m):
+        facts.append(LintFact("commits.sh", MESSAGE_CLOSES))
+    if _MENTION.search(m):
+        facts.append(LintFact("commits.sh", MESSAGE_MENTION))
+    if facts:
+        raise ApplicationError(
+            "commit message lints failed",
+            LintDetails(CiFacts(lint=facts)),
+            type=errors.LOCAL_LINT_FAILED,
+            non_retryable=True,
+        )
 
 
 async def build_commit(req: PushRequest) -> str:
@@ -253,8 +278,9 @@ async def _body_and_lints(
 async def push(req: PushRequest) -> PushResult:
     """Design §5.1, steps 1-9 in order. Raises PrClosed, KeyGone,
     PatchDoesNotApply, LeaseRejected, ConditionNotMet, PolicyViolation,
-    LocalLintFailed (recorded in the result instead when ``final``),
-    GitHubTransient and GitHubAuthFailed.
+    LocalLintFailed (recorded in the result instead when ``final``, except
+    a closing keyword or a mention in the commit message, which is never
+    pushed), GitHubTransient and GitHubAuthFailed.
 
     A ``final`` push found already done (a lost completion) reports its lint
     facts again.

@@ -42,6 +42,14 @@ PULLS_READ = {"contents": "read", "pull_requests": "read", "metadata": "read"}
 CI = {"actions": "read", "pull_requests": "read", "metadata": "read"}
 ISSUES = {"issues": "write", "metadata": "read"}
 ISSUES_READ = {"issues": "read", "metadata": "read"}
+ALL = {
+    "contents": "write",
+    "pull_requests": "write",
+    "issues": "write",
+    "actions": "read",
+    "metadata": "read",
+}
+"""Every permission the bot uses (design §6.1)."""
 SECONDARY_LIMIT_DELAY = 60
 """Seconds to wait on a secondary rate limit that names no delay ("wait
 at least one minute")."""

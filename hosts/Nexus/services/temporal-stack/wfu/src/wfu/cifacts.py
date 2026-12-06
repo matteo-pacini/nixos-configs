@@ -65,10 +65,14 @@ INFRA_ACTIONS = ("wimpysworld/nothing-but-nix",)
 GENERATED_STEPS = ("Set up job", "Complete job")
 FAILED = ("failure", "timed_out")
 TRANSIENT_RE = re.compile(
-    r"error sending request for url|Gateway Time-?out|50[234] |Connection (reset|refused|timed out)|"
-    r"Could not resolve host|No space left on device|lost communication with the server|"
-    r"received a shutdown signal|HTTP error 5\d\d"
+    r"error sending request for url|Gateway Time-?out|Bad Gateway|Service Unavailable|"
+    r"\b(HTTP( error)?|status( code)?|returned error|response code):? 50[234]\b|"
+    r"Connection (reset|refused|timed out)|Could not resolve host|No space left on device|"
+    r"lost communication with the server|received a shutdown signal"
 )
+"""Infrastructure failures, searched in ``failure_tail`` only: a bare
+"504" also counts derivations."""
+TAIL_LINES = 40
 _PRINTABLE = re.compile(r"[A-Za-z0-9 ._,()'/+-]{1,120}")
 _FACT_LOCATION = re.compile(r"[A-Za-z0-9_./+-]{1,200}(:\d{1,6}){0,2}|PR body")
 _TIMESTAMP = re.compile(r"^\ufeff?\S+Z ", re.M)
@@ -205,13 +209,22 @@ async def lint_facts(log: str, head: str) -> list[LintFact]:
     return out
 
 
+def failure_tail(log: str) -> str:
+    """The TAIL_LINES lines before the last ``Process completed`` error:
+    the end of the failed step's output, without the post-job cleanup."""
+    lines = log.splitlines()
+    ends = [i for i, line in enumerate(lines) if _EXIT.search(line)]
+    end = ends[-1] if ends else len(lines)
+    return "\n".join(lines[max(0, end - TAIL_LINES) : end])
+
+
 def classify(job: dict[str, Any], step: str, log: str) -> CiErrorClass:
     if job.get("conclusion") == "timed_out":
         return CiErrorClass.TIMEOUT
     if (
         _job_id(job.get("name", "")) in INFRA_JOBS
         or is_infra_step(step)
-        or TRANSIENT_RE.search(log)
+        or TRANSIENT_RE.search(failure_tail(log))
     ):
         return CiErrorClass.INFRA
     return JOB_CLASSES.get(_job_id(job.get("name", "")), CiErrorClass.UNKNOWN)

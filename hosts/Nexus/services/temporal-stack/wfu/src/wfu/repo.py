@@ -12,9 +12,11 @@ taken with ``locked()``.
 
 import asyncio
 import base64
+import contextlib
 import json
 import os
 import re
+import signal
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -30,6 +32,10 @@ from wfu.models import BranchInfo, LockRevs, TagKey, TagSite, Verdict
 
 LOCK = asyncio.Lock()
 MASTER = "refs/remotes/origin/master"
+LOW_SPEED_LIMIT = 1000
+LOW_SPEED_TIME = 60
+"""A transfer slower than LOW_SPEED_LIMIT bytes/s for LOW_SPEED_TIME seconds
+is abandoned: a stalled remote must not outlive the activity's timeouts."""
 _AUTH_REFUSED = re.compile(
     rb"Authentication failed|could not read Username|returned error: 40[13]"
 )
@@ -72,6 +78,8 @@ def _env(token: str | None, extra: dict[str, str] | None) -> dict[str, str]:
         ("core.hooksPath", "/dev/null"),
         ("core.fsmonitor", "false"),
         ("core.symlinks", "false"),
+        ("http.lowSpeedLimit", str(LOW_SPEED_LIMIT)),
+        ("http.lowSpeedTime", str(LOW_SPEED_TIME)),
     ]
     if token:
         cred = base64.b64encode(f"x-access-token:{token}".encode()).decode()
@@ -99,6 +107,37 @@ def _env(token: str | None, extra: dict[str, str] | None) -> dict[str, str]:
     return env | (extra or {})
 
 
+async def _spawn(
+    argv: tuple[str, ...],
+    cwd: Path,
+    env: dict[str, str],
+    input: bytes | None,
+    stderr: int,
+) -> tuple[int, bytes, bytes]:
+    """Run ``argv`` in its own process group; (exit code, stdout, stderr).
+    The group is killed if the caller is cancelled or fails before the
+    process exits, so no git or helper outlives its activity."""
+    proc = await asyncio.create_subprocess_exec(
+        *argv,
+        cwd=cwd,
+        env=env,
+        stdin=asyncio.subprocess.PIPE
+        if input is not None
+        else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=stderr,
+        start_new_session=True,
+    )
+    try:
+        out, err = await proc.communicate(input)
+    finally:
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            await proc.wait()
+    return proc.returncode or 0, out, err or b""
+
+
 async def git(
     *args: str,
     input: bytes | None = None,
@@ -109,20 +148,11 @@ async def git(
 ) -> bytes:
     """Run git in the clone; stdout. Raises GitError on a non-zero exit when
     ``check``."""
-    proc = await asyncio.create_subprocess_exec(
-        "git",
-        *args,
-        cwd=cwd or path(),
-        env=_env(token, env),
-        stdin=asyncio.subprocess.PIPE
-        if input is not None
-        else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    code, out, err = await _spawn(
+        ("git", *args), cwd or path(), _env(token, env), input, asyncio.subprocess.PIPE
     )
-    out, err = await proc.communicate(input)
-    if check and proc.returncode:
-        raise GitError(args, proc.returncode, err)
+    if check and code:
+        raise GitError(args, code, err)
     return out
 
 
@@ -131,18 +161,10 @@ async def run(
 ) -> tuple[int, bytes]:
     """Run a non-git tool with the clone's git environment; (exit code,
     stdout + stderr)."""
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        cwd=cwd,
-        env=_env(None, env),
-        stdin=asyncio.subprocess.PIPE
-        if input is not None
-        else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
+    code, out, _ = await _spawn(
+        argv, cwd, _env(None, env), input, asyncio.subprocess.STDOUT
     )
-    out, _ = await proc.communicate(input)
-    return proc.returncode or 0, out
+    return code, out
 
 
 async def network(*args: str, permissions: dict[str, str]) -> bytes:
@@ -225,18 +247,11 @@ async def grep_tags(rev: str) -> list[tags.GrepHit]:
     """Every tag-like line at ``rev``. Raises GitError when git grep fails
     (exit > 1; exit 1 only means no match)."""
     args = ("grep", "-nIE", tags.GREP_PATTERN, rev, "--", *tags.GREP_EXCLUDES)
-    proc = await asyncio.create_subprocess_exec(
-        "git",
-        *args,
-        cwd=path(),
-        env=_env(None, None),
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    code, out, err = await _spawn(
+        ("git", *args), path(), _env(None, None), None, asyncio.subprocess.PIPE
     )
-    out, err = await proc.communicate()
-    if proc.returncode and proc.returncode > 1:
-        raise GitError(args, proc.returncode, err)
+    if code > 1:
+        raise GitError(args, code, err)
     return tags.parse_grep(out.decode(errors="replace"), rev)
 
 

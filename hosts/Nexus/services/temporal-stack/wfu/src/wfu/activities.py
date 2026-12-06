@@ -171,7 +171,8 @@ async def find_record_for_key(key: TagKey) -> Record:
 @activity.defn(name=api.PROBE_GITHUB)
 async def probe_github() -> None:
     github.forget_tokens()
-    await github.token({"metadata": "read"})
+    # The full set: a missing permission must keep the key auth-parked.
+    await github.token(github.ALL)
 
 
 @activity.defn(name=api.PUSH_BRANCH)
@@ -438,6 +439,7 @@ async def comment(req: CommentRequest) -> None:
         return
     if req.kind not in RECORD_NOTICES:
         return
+    await _require_known(req.key)
     await records.put_record(
         req.key,
         notice={
@@ -455,8 +457,25 @@ async def convert_to_draft(key: TagKey) -> None:
         await _draft(pr["node_id"])
 
 
+async def _require_known(key: TagKey) -> None:
+    """Raise KeyGone (non-retryable) for a key that master, the bot's PRs and
+    the bot's records have never heard of: Temporal is unauthenticated, so
+    a request alone does not make a key real."""
+    async with repo.locked():
+        if await repo.sites(key, await repo.fetch()):
+            return
+    if await records.latest_pr(key) or await records.record_comment(key):
+        return
+    raise ApplicationError(
+        "the key is unknown to master and GitHub",
+        type=errors.KEY_GONE,
+        non_retryable=True,
+    )
+
+
 @activity.defn(name=api.WRITE_RECORD)
 async def write_record(record: RecordComment) -> None:
+    await _require_known(record.key)
     await records.put_record(record.key, record=record)
 
 
