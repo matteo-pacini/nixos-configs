@@ -201,6 +201,7 @@ let
     ps.pytest
     ps.pytest-asyncio
     ps.aiohttp
+    ps.pyyaml
   ]);
 
   tests =

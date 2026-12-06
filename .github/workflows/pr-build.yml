@@ -12,8 +12,12 @@ concurrency:
 permissions:
   contents: read
 
+# WaitForUpstream's PRs carry content written by Claude, so they run
+# fail-closed: every job that evaluates or builds their Nix sandboxes it,
+# and pr-build gets no Attic push token. WFU_BOT_LOGIN is a repository
+# variable, the App's <slug>[bot]; its branches alone already mark a run.
 env:
-  ATTIC_CACHE_URL: ${{ secrets.ATTIC_CACHE_URL }}
+  BOT_RUN: ${{ startsWith(github.head_ref, 'wait-for/') || (vars.WFU_BOT_LOGIN != '' && (github.event.pull_request.user.login == vars.WFU_BOT_LOGIN || github.actor == vars.WFU_BOT_LOGIN)) }}
 
 jobs:
   eval:
@@ -46,8 +50,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # As in pr-build: the build sandbox needs unprivileged user namespaces.
+      - name: Allow unprivileged user namespaces
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Evaluation can build (import from derivation). Darwin evaluates
+      # unsandboxed as before, except for a bot run.
       - name: Install Nix
         uses: nixbuild/nix-quick-install-action@v36
+        with:
+          nix_conf: |
+            sandbox = ${{ (runner.os == 'Linux' || env.BOT_RUN == 'true') && 'true' || 'false' }}
+            sandbox-fallback = false
 
       - name: Evaluate configuration
         run: |
@@ -63,8 +78,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      # As in pr-build: the build sandbox needs unprivileged user namespaces.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Install Nix
         uses: nixbuild/nix-quick-install-action@v36
+        with:
+          nix_conf: |
+            sandbox = true
+            sandbox-fallback = false
 
       - name: Run repo lints
         run: nix build -L .#checks.x86_64-linux.repo-lint
@@ -146,8 +169,16 @@ jobs:
         with:
           fetch-depth: 2
 
+      # As in pr-build: the build sandbox needs unprivileged user namespaces.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Install Nix
         uses: nixbuild/nix-quick-install-action@v36
+        with:
+          nix_conf: |
+            sandbox = true
+            sandbox-fallback = false
 
       - name: Compare the checks' derivations with the base
         id: diff
@@ -230,12 +261,9 @@ jobs:
   pr-build:
     needs: [eval]
     runs-on: ${{ matrix.os }}
-    # WaitForUpstream's PRs carry content written by Claude, so they run
-    # fail-closed: no Attic push token in the job, and the Darwin rows build
-    # in the full sandbox. WFU_BOT_LOGIN is a repository variable, the App's
-    # <slug>[bot]; its branches alone already mark a run.
+    # A bot run's Darwin rows build in the full sandbox too.
     env:
-      BOT_RUN: ${{ startsWith(github.head_ref, 'wait-for/') || (vars.WFU_BOT_LOGIN != '' && (github.event.pull_request.user.login == vars.WFU_BOT_LOGIN || github.actor == vars.WFU_BOT_LOGIN)) }}
+      ATTIC_CACHE_URL: ${{ secrets.ATTIC_CACHE_URL }}
     strategy:
       fail-fast: false
       matrix:
@@ -350,7 +378,7 @@ jobs:
           echo "$ip $host" | sudo tee -a /etc/hosts
 
       # A bot run gets the pull-only token and fails without it; the push
-      # token never reaches its job.
+      # token never enters a bot run's step environment.
       - name: Select Attic token
         env:
           PUSH_TOKEN: ${{ env.BOT_RUN != 'true' && secrets.ATTIC_TOKEN || '' }}
