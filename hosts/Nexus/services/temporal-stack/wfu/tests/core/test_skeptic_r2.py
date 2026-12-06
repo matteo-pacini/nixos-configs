@@ -13,7 +13,7 @@ from temporalio.exceptions import ApplicationError
 
 from tests.core.conftest import A_NIX_REMOVED, KEY, LOCK_MASTER, LOCK_NIXPKGS, W
 from tests.core.test_gate import _violation, removal, rules
-from wfu import activities, conditions, errors, github, repo, timing
+from wfu import activities, conditions, errors, github, records, repo, timing
 from wfu.models import AttemptLog, Condition, TagKey, Verdict
 
 VKEY = TagKey(Condition.VERSION, "herdr-core>=0.1.21")
@@ -206,7 +206,8 @@ async def test_K11_tracking_table_lists_needs_human_omits_ended(world):
         (Phase.DONE, Phase.GONE, Phase.REJECTED, Phase.HUMAN_TOOK_OVER),
         strict=True,
     ):
-        await world.run(activities.write_record, RecordComment(k, phase, 1, 1))
+        # Keys master never had: written directly, past write_record's check.
+        await records.put_record(k, record=RecordComment(k, phase, 1, 1))
     await world.run(activities.render_tracking_issue)
     table = world.hub.issues[("owner/repo", 590)]["body"]
     assert f"`{other.key}`" in table

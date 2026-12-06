@@ -37,12 +37,19 @@ class Remote:
         cwd: Path | None = None,
         who: tuple[str, str] = OWNER,
         input: str | None = None,
+        committer: tuple[str, str] | None = None,
     ) -> str:
         self.ts += 60
+        env = _env(who, self.ts)
+        if committer:
+            env |= {
+                "GIT_COMMITTER_NAME": committer[0],
+                "GIT_COMMITTER_EMAIL": committer[1],
+            }
         return subprocess.run(
             ["git", *args],
             cwd=cwd or self.work,
-            env=_env(who, self.ts),
+            env=env,
             check=True,
             capture_output=True,
             text=True,
@@ -57,6 +64,7 @@ class Remote:
         who: tuple[str, str] = OWNER,
         base: str | None = None,
         mode: str | None = None,
+        committer: tuple[str, str] | None = None,
     ) -> str:
         """Commit ``files`` (None deletes) on ``branch`` (created at ``base``
         or master) and push it; the new SHA."""
@@ -79,7 +87,9 @@ class Remote:
             self.git("add", path)
             if mode:
                 self.git("update-index", f"--chmod={mode}", path)
-        self.git("commit", "-q", "--allow-empty", "-m", message, who=who)
+        self.git(
+            "commit", "-q", "--allow-empty", "-m", message, who=who, committer=committer
+        )
         self.git("push", "-q", "-f", "origin", f"HEAD:refs/heads/{branch}")
         return self.git("rev-parse", "HEAD")
 

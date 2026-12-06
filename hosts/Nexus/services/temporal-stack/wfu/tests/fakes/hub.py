@@ -55,6 +55,14 @@ class Hub:
         self.blob_seen: list[Seen] = []
         self.ids = itertools.count(1000)
         self.installation_ok = True
+        self.app_permissions = {
+            "contents": "write",
+            "pull_requests": "write",
+            "issues": "write",
+            "actions": "read",
+            "metadata": "read",
+        }
+        """What the App was granted; a token asking for more is refused."""
         self.tokens: dict[str, dict[str, str]] = {}
         # GitHub state: keyed by "owner/repo"
         self.issues: dict[tuple[str, int], dict[str, Any]] = {}
@@ -258,6 +266,13 @@ class Hub:
                 if not self.installation_ok:
                     return web.json_response({}, status=404)
                 return web.json_response({"id": 1})
+            rank = {"read": 1, "write": 2}
+            for perm, level in body["permissions"].items():
+                if rank[level] > rank.get(self.app_permissions.get(perm, ""), 0):
+                    return web.json_response(
+                        {"message": "The permissions requested are not granted"},
+                        status=422,
+                    )
             tok = f"ghs_fake{next(self.ids)}"
             self.tokens[tok] = body["permissions"]
             assert body["repositories"] == [self.repo.split("/")[1]]
