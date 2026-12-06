@@ -129,11 +129,15 @@ jobs:
       - name: Run BrightFalls desktop tests
         run: nix build -L .#checks.x86_64-linux.brightfalls-tests
 
+  # A check runs when its derivation differs from the base's, which covers
+  # every input (overlays, flake.lock, the files it reads) without a path
+  # list. A base without the check, or one that fails to evaluate, counts
+  # as different.
   nexus-temporal-changes:
     runs-on: ubuntu-24.04
     outputs:
-      changed: ${{ steps.diff.outputs.changed }}
-      wfu: ${{ steps.diff.outputs.wfu }}
+      changed: ${{ steps.diff.outputs.nexus-temporal-tests }}
+      wfu: ${{ steps.diff.outputs.wfu-tests }}
     steps:
       # The pull_request checkout is the PR merged into its base, so the
       # merge commit's first parent is the base.
@@ -142,26 +146,29 @@ jobs:
         with:
           fetch-depth: 2
 
-      # wfu also reads the files its parity tests compare against.
-      - name: Diff against the base
+      - name: Install Nix
+        uses: nixbuild/nix-quick-install-action@v36
+
+      - name: Compare the checks' derivations with the base
         id: diff
         run: |
-          if git diff --quiet HEAD^1 HEAD -- hosts/Nexus/services/temporal-stack flake.lock; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-          if git diff --quiet HEAD^1 HEAD -- hosts/Nexus/services/temporal-stack flake.lock \
-            tests/repo/wait-for.sh .github/scripts/lint/commits.sh .github/workflows/pr-build.yml; then
-            echo "wfu=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "wfu=true" >> "$GITHUB_OUTPUT"
-          fi
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          for check in nexus-temporal-tests wfu-tests; do
+            attr="checks.x86_64-linux.$check.drvPath"
+            new=$(nix eval --raw ".#$attr")
+            old=$(nix eval --raw "$RUNNER_TEMP/base#$attr" || true)
+            echo "$check: base ${old:-none}, head $new"
+            if [ "$new" = "$old" ]; then
+              echo "$check=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "$check=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
 
   # hosts/Nexus/services/temporal-stack/test.nix: a NixOS VM test, so it
   # needs KVM. Needs only cache.nixos.org (claude-code, unfree, is fetched
-  # and wrapped on the runner), so no tailnet. Runs only when the PR changes
-  # the stack or flake.lock.
+  # and wrapped on the runner), so no tailnet. Runs only when its derivation
+  # changed.
   nexus-temporal-tests:
     needs: [nexus-temporal-changes]
     if: needs.nexus-temporal-changes.outputs.changed == 'true'
@@ -195,8 +202,7 @@ jobs:
         run: nix build -L .#checks.x86_64-linux.nexus-temporal-tests
 
   # hosts/Nexus/services/temporal-stack/wfu: pytest in the build sandbox, no
-  # network and no KVM. Runs only when the PR changes the stack, flake.lock
-  # or a file the parity tests read.
+  # network and no KVM. Runs only when its derivation changed.
   wfu-tests:
     needs: [nexus-temporal-changes]
     if: needs.nexus-temporal-changes.outputs.wfu == 'true'
