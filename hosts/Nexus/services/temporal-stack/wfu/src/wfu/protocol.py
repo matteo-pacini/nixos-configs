@@ -31,8 +31,11 @@ VERSION = 1
 MAX_REQUEST_LINE = 1 << 20
 MAX_BUNDLE = 64 << 20
 MAX_RESULT_LINE = 8 << 20
-MAX_DIFF = 1 << 20
-"""Bytes of the decoded diff; a larger one is a PolicyViolation."""
+MAX_DIFF = 256 << 10
+"""Limit on ``len(json.dumps(diff))`` (default ``ensure_ascii``, as Temporal's
+converter encodes it); a longer diff is a PolicyViolation. Sized so that a
+carried ``pending_push`` and ``last_pushable`` fit one continue-as-new input,
+and a diff one activity result, under Temporal's 2 MiB payload limit."""
 BUNDLE_LENGTH_BYTES = 8
 
 

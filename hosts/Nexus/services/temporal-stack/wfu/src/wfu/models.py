@@ -184,7 +184,9 @@ class BranchInfo:
 
 
 class ParkReason(StrEnum):
-    """Why a workflow parked; written to the record and the PR marker."""
+    """Why a workflow parked; written to the record and the PR marker.
+    ADOPTED_DRAFT: PREPARE found an open draft bot PR whose record and marker
+    give no park reason."""
 
     CONDITION_NEEDS_HUMAN = "condition_needs_human"
     REF_NOT_FOUND = "ref_not_found"
@@ -204,6 +206,7 @@ class ParkReason(StrEnum):
     TRACKING_ISSUE_UNAVAILABLE = "tracking_issue_unavailable"
     GITHUB_AUTH = "github_auth"
     CLAUDE_AUTH = "claude_auth"
+    ADOPTED_DRAFT = "adopted_draft"
 
 
 class Phase(StrEnum):
@@ -255,6 +258,9 @@ class AttemptLog:
 class RecordNote(StrEnum):
     DRAFT_FAILED = "draft_failed"
     CANCELLED = "cancelled"
+    FINAL_PUSHED = "final_pushed"
+    """FINAL pushed its patch to the branch, but opening the PR failed with
+    ConditionNotMet."""
 
 
 @dataclass(frozen=True)
@@ -484,7 +490,9 @@ class WfuState:
     ``auth_return_phase`` is set only in the AUTH_PARKED phases.
     ``record_written`` is true once the current park's write_record
     succeeded; only then may a missing record be taken as deleted by the
-    owner.
+    owner. ``draft_pending`` is true while the current park's
+    convert_to_draft has not succeeded: the parked loop retries it, and a PR
+    that is still ready is not the owner's ready flip.
     ``gone_seen_on`` is the master SHA of the last scan the key was absent
     from (None once present again). ``fresh_base`` asks the next EDIT to start
     from ``base_sha`` rather than the remote bot head. ``lint_facts`` feed the
@@ -517,3 +525,4 @@ class WfuState:
     gone_notice_sent: bool = False
     read_backoff_step: int = 0
     record_written: bool = False
+    draft_pending: bool = False
