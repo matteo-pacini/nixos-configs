@@ -14,7 +14,6 @@ from tests.fakes.hub import Hub
 from wfu import github, records, repo, tags
 from wfu.models import Condition, PushRequest, TagKey
 
-ROOT = Path(__file__).resolve().parents[7]
 W = tags.WAIT_MARKER
 REPO = "owner/repo"
 LOCK_NIXPKGS = "1" * 40
@@ -48,7 +47,8 @@ MESSAGE = "fix(overlays): drop the foo pin\n\nThe upstream fix is merged.\n"
 
 
 def parity_path(env: str, rel: str) -> Path:
-    return Path(os.environ.get(env) or ROOT / rel)
+    # The repo root only in a checkout; the Nix check sets every env.
+    return Path(os.environ.get(env) or Path(__file__).resolve().parents[7] / rel)
 
 
 def lock_json(nixpkgs: str = LOCK_NIXPKGS, master: str = LOCK_MASTER) -> str:
