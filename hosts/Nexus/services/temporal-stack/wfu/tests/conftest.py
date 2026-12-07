@@ -22,6 +22,9 @@ def hold_switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("WFU_HOLD_BEFORE_EDIT", "0")
 
 
+# tryfirst: xdist reads the xdist_group marks in its own
+# pytest_collection_modifyitems, which would otherwise run before this one.
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
@@ -34,15 +37,22 @@ def pytest_collection_modifyitems(
     Any other file is one unit, since its tests may share a module-scoped
     server or fixture in order.
 
-    The ``slow`` rows come first among the one-test units, which xdist hands
-    out in collection order once the bigger units are out, so the longest
-    rows do not start last and end the run alone."""
+    The check runs with --no-loadscope-reorder, so xdist hands out units in
+    the order sorted here: the ``slow`` rows, then the file units, then the
+    other one-test units. The longest rows start first and do not end the run
+    alone, and the short one-test units fill in at the end."""
     if not hasattr(config, "workerinput"):
         return
-    items.sort(key=lambda item: item.get_closest_marker("slow") is None)
+    units: dict[pytest.Item, str] = {}
     for item in items:
         if "ts2_env" in item.fixturenames or item.get_closest_marker("devr"):
-            group = item.nodeid
+            units[item] = item.nodeid
         else:
-            group = item.nodeid.split("::")[0]
-        item.add_marker(pytest.mark.xdist_group(group))
+            units[item] = item.nodeid.split("::")[0]
+        item.add_marker(pytest.mark.xdist_group(units[item]))
+    items.sort(
+        key=lambda item: (
+            not item.get_closest_marker("slow"),
+            units[item] == item.nodeid,
+        )
+    )

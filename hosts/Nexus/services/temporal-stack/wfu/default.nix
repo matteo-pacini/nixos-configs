@@ -237,10 +237,11 @@ let
         cp -r --no-preserve=mode "$src" wfu
         cd wfu
         export HOME=$TMPDIR
-        # One worker per build core: the suite waits on servers and timers
-        # more than it computes, and tests/conftest.py sizes the work units.
+        # One worker per build core, so --cores bounds the load (each worker
+        # runs its own Temporal servers). tests/conftest.py makes the work
+        # units and their order, which loadscope's reorder would undo.
         pytest -p no:cacheprovider -ra -n "$NIX_BUILD_CORES" --dist loadgroup \
-          --junitxml="$TMPDIR/junit.xml"
+          --no-loadscope-reorder --junitxml="$TMPDIR/junit.xml"
         # A skip is a harness that did not run (an unset variable, a failed
         # import), so it fails the check like a failure; -ra above says why.
         python3 -c 'import sys, xml.etree.ElementTree as E; n = sum(int(s.get("skipped", 0)) for s in E.parse(sys.argv[1]).iter("testsuite")); sys.exit(f"wfu-tests: {n} skipped" if n else 0)' "$TMPDIR/junit.xml"
