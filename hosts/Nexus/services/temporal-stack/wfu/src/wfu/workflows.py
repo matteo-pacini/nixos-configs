@@ -173,7 +173,14 @@ def _sessions_started(err: ActivityError) -> int:
     cause = err.cause
     if isinstance(cause, ApplicationError):
         if cause.type in _NO_SESSION:
-            return 0
+            # The relay appends the job's sessions so far to core's error as
+            # its last detail (core's own details, if any, come first).
+            if not cause.details:
+                return 0
+            try:
+                return value_to_type(SessionDetails, cause.details[-1]).sessions_started
+            except (TypeError, ValueError, KeyError):
+                return 0
         cls = _SESSION_DETAILS.get(cause.type or "")
         if cls is not None:
             details = _details(err, cls)
@@ -439,7 +446,7 @@ class WaitForUpstream:
     ) -> AttemptLog:
         """The PR marker's log, with ``entry`` to add to the marker's entries
         (core keeps the earlier ones); ``attempts`` (completed) defaults to
-        the current attempt."""
+        the current attempt. Callers check ``base_sha``."""
         s = self._s
         assert s.base_sha is not None
         return AttemptLog(
@@ -717,6 +724,9 @@ class WaitForUpstream:
         auth → AUTH_PARKED, anything else parks. None when the phase
         changed."""
         s = self._s
+        if s.base_sha is None:
+            s.phase = Phase.PREPARE
+            return None
         entry = (
             AttemptEntry(s.attempt, job_id, "pushed", s.last_pushed_sha, notes)
             if job_id is not None
@@ -938,7 +948,10 @@ class WaitForUpstream:
         if presence == _Presence.ABSENT_ONCE:
             self._uncounted_to_waiting()
             return
-        assert s.base_sha is not None
+        if s.base_sha is None:
+            # A carried state without a base: re-derive (N04).
+            s.phase = Phase.PREPARE
+            return
         job_id = str(workflow.uuid4())
         commit_ts = workflow.now()
         request = ClaudeEditRequest(
@@ -1048,6 +1061,17 @@ class WaitForUpstream:
         if kind == errors.KEY_GONE:
             if request.final:
                 s.phase = Phase.WAITING
+                return
+            # KeyGone means a site at base_sha left master. If the key is
+            # still there (a multi-site tag partly removed), the same attempt
+            # restarts on master's tip; else WAITING (the 2-scan rule).
+            scan: ScanResult | None = await self._read(api.SCAN_MASTER)
+            if scan is None:
+                return
+            if scan.sites_of(s.key) is not None:
+                s.base_sha = scan.master_sha
+                s.fresh_base = True
+                s.phase = Phase.EDIT
             else:
                 self._uncounted_to_waiting()
         elif kind == errors.CONDITION_NOT_MET:
@@ -1093,13 +1117,15 @@ class WaitForUpstream:
             if await self._pr_gate():
                 await self._park(ParkReason.ATTEMPTS_EXHAUSTED)
             return
+        if s.base_sha is None:
+            s.phase = Phase.PREPARE
+            return
         pushable = s.last_pushable
         if (
             s.pending_push is None
             and pushable is not None
             and pushable.start_sha == (s.last_pushed_sha or s.base_sha)
         ):
-            assert s.base_sha is not None
             s.pending_push = PushRequest(
                 key=s.key,
                 attempt=s.attempt,
@@ -1145,7 +1171,9 @@ class WaitForUpstream:
         s.ci_poll_step += 1
         if not await self._pr_gate() or not await self._recheck():
             return
-        assert s.last_pushed_sha is not None
+        if s.last_pushed_sha is None:
+            s.phase = Phase.PREPARE
+            return
         ci = await self._read(api.CI_STATUS, s.key, s.last_pushed_sha)
         if ci is None:
             return
@@ -1254,12 +1282,24 @@ class WaitForUpstream:
                             return
                     else:
                         s.draft_pending = False
+                        # The record no longer says the draft failed.
+                        s.record_written = False
+                        s.pending_record = self._record(
+                            Phase.NEEDS_HUMAN, uncounted=False
+                        )
             if s.pending_notice is not None and not pr_open:
                 # A PR-bound notice for a PR that is no longer open.
                 s.pending_notice = None
         if not await self._flush_notice():
             self._auth_github()
             return
+        # Before the scan: a gone key with an open PR returns from it at
+        # every poll.
+        if s.phase == Phase.NEEDS_HUMAN and not s.record_written:
+            if s.pending_record is None:
+                s.pending_record = self._record(Phase.NEEDS_HUMAN, uncounted=False)
+            if not await self._retry_record():
+                return
         scan: ScanResult | None = await self._read(api.SCAN_MASTER)
         if scan is None:
             return
@@ -1271,13 +1311,12 @@ class WaitForUpstream:
             ):
                 s.gone_notice_sent = True
             return
-        if s.phase != Phase.NEEDS_HUMAN:
-            return
-        if not s.record_written:
-            if s.pending_record is None:
-                s.pending_record = self._record(Phase.NEEDS_HUMAN, uncounted=False)
-            await self._retry_record()
-        elif s.pr is None and s.park_reason != ParkReason.TRACKING_ISSUE_UNAVAILABLE:
+        if (
+            s.phase == Phase.NEEDS_HUMAN
+            and s.record_written
+            and s.pr is None
+            and s.park_reason != ParkReason.TRACKING_ISSUE_UNAVAILABLE
+        ):
             found: Record | None = await self._read(api.FIND_RECORD_FOR_KEY, s.key)
             if found is not None and found.record is None and found.pr is None:
                 # The owner deleted the record: retry from scratch (M-29).

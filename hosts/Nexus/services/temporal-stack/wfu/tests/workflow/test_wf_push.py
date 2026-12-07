@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from wfu import api, errors
-from wfu.errors import LintDetails, PolicyDetails
+from wfu.errors import LintDetails, PolicyDetails, SessionDetails
 from wfu.models import (
     BranchInfo,
     CiFacts,
@@ -396,8 +396,9 @@ async def test_P08_patch_does_not_apply_with_details(ts2_env, details):
         await r.start()
         state = await r.check(Phase.NEEDS_HUMAN)
         assert state.park_reason == ParkReason.PATCH_DOES_NOT_APPLY
-        # PatchDoesNotApply carries no session count by contract.
-        assert state.sessions_used == 0
+        # A SessionDetails the relay appended (the job's sessions so far)
+        # counts; an undecodable detail counts none.
+        assert state.sessions_used == (1 if isinstance(details, SessionDetails) else 0)
 
 
 async def test_P11_oversized_lint_fails_push_nothing(ts2_env):

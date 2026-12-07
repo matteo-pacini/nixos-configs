@@ -81,7 +81,8 @@ async def test_F01_retries_exhausted_write_record(ts2_env):
         assert w.record.park_reason == ParkReason.CONDITION_NEEDS_HUMAN
         await r.ff(timedelta(hours=7))
         await r.check(Phase.NEEDS_HUMAN)
-        assert w.claude_jobs == [] and w.calls[api.FIND_RECORD_FOR_KEY] == 1
+        # One owner-deletion check per poll once the record exists.
+        assert w.claude_jobs == [] and w.calls[api.FIND_RECORD_FOR_KEY] == 2
 
 
 async def test_F01_retries_exhausted_convert_to_draft(ts2_env):

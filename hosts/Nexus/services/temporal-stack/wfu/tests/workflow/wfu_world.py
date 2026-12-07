@@ -73,7 +73,13 @@ class Fail:
     next_retry_delay: timedelta | None = None
 
     def error(self) -> ApplicationError:
-        details = () if self.details is None else (self.details,)
+        """``details`` is one detail, or a tuple of them."""
+        if self.details is None:
+            details: tuple[Any, ...] = ()
+        elif isinstance(self.details, tuple):
+            details = self.details
+        else:
+            details = (self.details,)
         return ApplicationError(
             self.type,
             *details,
