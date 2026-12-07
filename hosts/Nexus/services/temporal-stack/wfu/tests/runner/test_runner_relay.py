@@ -100,9 +100,12 @@ async def test_A12_busy_refusals_retry_without_sessions(
 
 
 async def test_A12_busy_cap_is_non_retryable(
-    fake: FakeRunner, core: FakeCore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    fake: FakeRunner,
+    core: FakeCore,
+    runner_socket: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("WFU_RUNNER_SOCKET", str(tmp_path / "missing.sock"))
+    monkeypatch.setenv("WFU_RUNNER_SOCKET", str(runner_socket.parent / "missing.sock"))
     env = Env(RelayHeartbeat(0, 0, timing.CLAUDE_EDIT_MAX_BUSY - 1))
     err = await env.error(req())
     assert err.type == errors.RUNNER_BUSY and err.non_retryable

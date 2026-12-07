@@ -12,11 +12,20 @@ they were recorded with; each file is one run of a continue-as-new chain,
 ## When the workflow changes
 
 A change that still replays these files needs nothing here. A change that
-breaks replay is not made compatible with `workflow.patched()`: on deploy,
-terminate the running WaitForUpstream workflows and let Reconcile start them
-again; each restart re-derives its state from GitHub (the key's PR, its marker
-log and its bot branch) and the key's record on tracking issue #590. Then
-record a new set from the new code and replace this directory.
+breaks replay is not made compatible with `workflow.patched()`. Instead, in
+this order:
+
+1. Deploy the new worker. Runs left going across the deploy fail their
+   workflow tasks on nondeterminism and wait; terminating them first would
+   let the old worker's Reconcile restart keys on the old code.
+2. Terminate the running WaitForUpstream workflows.
+3. Trigger Reconcile, which otherwise runs only every 12 h
+   (`timing.RECONCILE_INTERVAL`; the worker's startup does not run it):
+   `temporal schedule trigger --schedule-id wfu-reconcile`.
+
+Each restart re-derives its state from GitHub (the key's PR, its marker log
+and its bot branch) and the key's record on tracking issue #590. Then record
+a new set from the new code and replace this directory.
 
 A restart re-derives in PREPARE, after WAITING finds the condition met. What
 only the terminated run held is lost:
@@ -26,12 +35,33 @@ only the terminated run held is lost:
   one) start again from zero, and so do their caps.
 - A final patch pushed before its draft PR opened is adopted as a ready PR at
   attempt 1, not parked ATTEMPTS_EXHAUSTED.
-- A Claude session in flight is cancelled and never counted; an edited patch
-  not yet pushed is lost, and the next attempt runs Claude again.
 - A park or hold whose record was not yet written (a failed write the run
   was retrying) is lost with its counts.
 - A key whose tag is no longer on master is not started again: a
   KEY_GONE_PR_OPEN park's PR is left open, unwatched.
+- A park or hold whose condition is not met at restart is not restored. If
+  the condition is pending (for example after CONDITION_FLAPPED), the key
+  sits in WAITING, which reads neither the record nor the PR: a merge or
+  close of the PR goes unnoticed and the record stays stale until the
+  condition is met again. If the condition needs a human, the key parks anew
+  as CONDITION_NEEDS_HUMAN and rewrites the record with attempts and
+  sessions at 0, replacing its reason (such as ATTEMPTS_EXHAUSTED).
+- A Claude session in flight is cancelled and never counted; an edited patch
+  not yet pushed is lost, and the next attempt runs Claude again. The lint
+  facts gathered for the next attempt are lost too.
+- A push still in flight before the first PR may land after the restart
+  found no bot branch; the restart's own push then fails to apply and the
+  key parks needlessly.
+- WAIT_CI's CI run is lost. Adoption counts the first red it reads, where
+  WAIT_CI would look at the same run twice, so a red that the second look
+  would have shown superseded can cost an attempt.
+- A hold entered from FINAL without a PR loses its last pushable patch:
+  FINAL then parks ATTEMPTS_EXHAUSTED without the draft PR that would carry
+  it.
+
+Before step 1, the `state` query shows the keys at risk: EDIT, PUSH or FINAL
+with no `pr`, NEEDS_HUMAN with `record_written` false, KEY_GONE_PR_OPEN
+parks, and NEEDS_HUMAN or HELD keys whose condition is not currently met.
 
 ## Recording a new set
 
