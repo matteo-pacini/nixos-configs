@@ -488,7 +488,9 @@ class Hub:
         blob.router.add_get("/blob/{job}", self.blob)
         self._runners = []
         for a in (app, blob):
-            runner = web.AppRunner(a)
+            # A handler still in a test's delay (G03: 30 s) is cancelled at
+            # stop instead of awaited for up to the default 60 s.
+            runner = web.AppRunner(a, shutdown_timeout=1)
             await runner.setup()
             site = web.TCPSite(runner, "127.0.0.1", 0)
             await site.start()

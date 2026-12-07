@@ -175,8 +175,10 @@ async def test_K09_reconcile_scan_fails(ts2_env):
         assert w.started == [w.key] and w.renders == 2
 
 
-@pytest.mark.slow
-async def test_K09_reconcile_render_fails_after_starts(ts2_env):
+async def test_K09_reconcile_render_fails_after_starts(ts2_env, monkeypatch):
+    # Retry backoff runs in real time on TS2: from 10 s, the four waits take
+    # 150 s. The row is about what happens once they are spent.
+    monkeypatch.setattr(timing, "PR_STATE_RETRY_FIRST", timedelta(seconds=1))
     w = waiting_world()
     w.script[api.RENDER_TRACKING_ISSUE] = [Fail(errors.GITHUB_TRANSIENT)] * 5
     async with Run(ts2_env, w) as r:
