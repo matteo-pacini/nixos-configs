@@ -2,14 +2,16 @@
 (design §3.1, §2.1; I, K, U13, Z-06 rows)."""
 
 import asyncio
+import contextlib
 import subprocess
+from datetime import timedelta
 
 import pytest
 from temporalio.exceptions import ApplicationError
 
 from tests.core.conftest import A_NIX_REMOVED, KEY, OTHER, REPO, W
 from tests.fakes.hub import OWNER
-from wfu import activities, errors, render, repo
+from wfu import activities, errors, records, render, repo, timing
 from wfu.models import (
     AttemptLog,
     CommentKind,
@@ -61,27 +63,57 @@ async def test_I05_write_record_alone_refreshes_the_table(world):
     assert f"`{KEY.key}` | `held`" in table
 
 
-async def test_I05_concurrent_write_records_both_in_the_table(world):
-    await asyncio.gather(
-        world.run(activities.write_record, rec()),
-        world.run(activities.write_record, rec(OTHER)),
-    )
+async def test_I05_concurrent_write_records_both_in_the_table(world, monkeypatch):
+    # A's render pauses after reading the comments until B's write_record
+    # returns, or 1 s: unserialised, B renders both rows and A's later PATCH
+    # drops B's.
+    rendering: set[asyncio.Task] = set()
+    paused = asyncio.Event()
+    other_done = asyncio.Event()
+    render_body, bot_comments = records._render, records.bot_comments
+
+    async def marked_render() -> None:
+        rendering.add(asyncio.current_task())
+        await render_body()
+
+    async def gated_bot_comments(*args):
+        comments = await bot_comments(*args)
+        if asyncio.current_task() in rendering and not paused.is_set():
+            paused.set()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(other_done.wait(), 1)
+        return comments
+
+    monkeypatch.setattr(records, "_render", marked_render)
+    monkeypatch.setattr(records, "bot_comments", gated_bot_comments)
+
+    async def other() -> None:
+        await paused.wait()
+        await world.run(activities.write_record, rec(OTHER))
+        other_done.set()
+
+    await asyncio.gather(world.run(activities.write_record, rec()), other())
     table = world.hub.issues[(REPO, 590)]["body"]
     assert f"`{KEY.key}`" in table and f"`{OTHER.key}`" in table
 
 
-@pytest.mark.parametrize("failure", ["patch_502", "unexpected"])
+@pytest.mark.parametrize("failure", ["patch_502", "unexpected", "slow"])
 async def test_I05_failed_table_refresh_keeps_the_record_write(
     world, monkeypatch, caplog, failure
 ):
     if failure == "patch_502":
         world.hub.fail("PATCH", r"/issues/590$", 502)
-    else:
+    elif failure == "unexpected":
 
         async def boom() -> None:
             raise RuntimeError("render broke")
 
         monkeypatch.setattr(activities.records, "render_tracking_issue", boom)
+    else:
+        monkeypatch.setattr(timing, "RECORD_RENDER_TIMEOUT", timedelta(seconds=0.1))
+        monkeypatch.setattr(
+            activities.records, "render_tracking_issue", asyncio.Event().wait
+        )
     await world.run(activities.write_record, rec())
     assert len(world.hub.comments_on(590)) == 1
     assert f"`{KEY.key}`" not in (world.hub.issues[(REPO, 590)]["body"] or "")

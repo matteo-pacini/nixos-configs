@@ -116,6 +116,10 @@ PR_STATE_RETRY_MAX = timedelta(minutes=30)
 
 NOTICE_TIMEOUT = timedelta(minutes=2)
 """comment, convert_to_draft, write_record, render_tracking_issue."""
+RECORD_RENDER_TIMEOUT = timedelta(seconds=45)
+"""Bound on write_record's table refresh, which shares NOTICE_TIMEOUT with the
+record write before it: a slow render, or a queue behind the render lock,
+costs the activity at most this."""
 
 READ_MAX_ATTEMPTS = 5
 """Attempts of find_record_for_key, ci_status, pr_state and the notice

@@ -2,6 +2,7 @@
 names and signatures fixed in ``wfu.api``. ``ACTIVITIES`` lists them for the
 worker."""
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -481,7 +482,8 @@ async def write_record(record: RecordComment) -> None:
     await _require_known(record.key)
     await records.put_record(record.key, record=record)
     try:
-        await records.render_tracking_issue()
+        async with asyncio.timeout(timing.RECORD_RENDER_TIMEOUT.total_seconds()):
+            await records.render_tracking_issue()
     except Exception:
         # Reconcile renders again; a retry here would rewrite the record.
         activity.logger.exception("refreshing the tracking issue table failed")

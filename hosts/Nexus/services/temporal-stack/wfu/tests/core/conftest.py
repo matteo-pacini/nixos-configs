@@ -150,6 +150,7 @@ async def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(github, "_tokens", {})
     monkeypatch.setattr(repo, "LOCK", asyncio.Lock())
     monkeypatch.setattr(records, "_key_locks", type(records._key_locks)(asyncio.Lock))
+    monkeypatch.setattr(records, "_render_lock", asyncio.Lock())
     commits_sh = parity_path(
         "WFU_COMMITS_SH", ".github/scripts/lint/commits.sh"
     ).read_text()
