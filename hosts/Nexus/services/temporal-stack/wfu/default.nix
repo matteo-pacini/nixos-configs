@@ -237,10 +237,18 @@ let
         cp -r --no-preserve=mode "$src" wfu
         cd wfu
         export HOME=$TMPDIR
-        # One worker per build core, so --cores bounds the load (each worker
-        # runs its own Temporal servers). tests/conftest.py makes the work
-        # units and their order, which loadscope's reorder would undo.
-        pytest -p no:cacheprovider -ra -n "$NIX_BUILD_CORES" --dist loadgroup \
+        # One worker (each runs its own Temporal servers) per CPU the build
+        # may use, at most 36, Nexus' budget. nproc counts the CPU affinity
+        # (4 on GitHub's runners) and, where /sys is mounted, a cgroup v2
+        # cpu.max quota rounded up; the Nix sandbox has no /sys, so a quota
+        # counts only in an unsandboxed run. NIX_BUILD_CORES is ignored:
+        # --cores does not bound this check, and the default (8 on Nexus)
+        # would cap it there.
+        workers=$(nproc)
+        workers=$((workers < 36 ? workers : 36))
+        # tests/conftest.py makes the work units and their order, which
+        # loadscope's reorder would undo.
+        pytest -p no:cacheprovider -ra -n "$workers" --dist loadgroup \
           --no-loadscope-reorder --junitxml="$TMPDIR/junit.xml"
         # A skip is a harness that did not run (an unset variable, a failed
         # import), so it fails the check like a failure; -ra above says why.
