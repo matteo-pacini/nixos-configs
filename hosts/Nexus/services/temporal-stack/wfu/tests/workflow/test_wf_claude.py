@@ -222,14 +222,17 @@ async def test_A15_claude_edit_past_timeouts(ts2_env, monkeypatch):
         assert (await r.facts()).activities[api.CLAUDE_EDIT] == 2
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize(
     ("after", "timer"),
     [
-        (-timedelta(hours=2), timedelta(minutes=5)),
-        (timedelta(days=12), timedelta(days=8)),
+        pytest.param(
+            -timedelta(hours=2),
+            timedelta(minutes=5),
+            id="in_the_past",
+            marks=pytest.mark.slow,
+        ),
+        pytest.param(timedelta(days=12), timedelta(days=8), id="beyond_8d"),
     ],
-    ids=["in_the_past", "beyond_8d"],
 )
 async def test_A16_reset_at_clamped(ts2_env, after, timer):
     w = World(new_key())
