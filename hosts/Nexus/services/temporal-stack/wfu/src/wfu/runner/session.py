@@ -39,11 +39,13 @@ MCP_TOOLS = [
     "mcp__wfu__git_status",
     "mcp__wfu__git_diff",
     "mcp__wfu__git_commit",
+    "mcp__wfu__git_rm",
     "mcp__wfu__nixfmt_fix",
 ]
 STRUCTURED_OUTPUT = "StructuredOutput"
 DISALLOWED_TOOLS = ["Bash", "WebFetch", "WebSearch", "Agent", "Task", "NotebookEdit"]
 PATH_FIELDS = ("file_path", "path", "notebook_path")
+READS = ("Read", "Grep")
 PATTERN_FIELDS = {"Glob": "pattern", "Grep": "glob"}
 MAX_COMMIT_MESSAGE = 4096
 
@@ -60,12 +62,13 @@ BILLING_ERRORS = {"billing_error", "account_on_hold"}
 SETTINGS = {
     "permissions": {
         "blockReadsOutsideWorkingDirectories": True,
-        "deny": ["Read(./.git/**)", "Edit(./.git/**)"],
+        "deny": ["Read(./.git/**)", "Edit(./.git/**)", "Read(./patches/**)"],
     }
 }
-"""The CLI's ``--settings``. The deny rules also keep ``.git`` out of Glob
-and Grep results, which no pattern check can: the CLI's Glob and Grep match
-dot directories, so ``*`` reaches ``.git``."""
+"""The CLI's ``--settings``. The deny rules also keep ``.git`` and
+``patches/`` out of Glob and Grep results, which no pattern check can: the
+CLI's Glob and Grep match dot directories, so ``*`` reaches ``.git``.
+``patches/`` holds upstream-authored text, which must not reach Claude."""
 
 OUTPUT_SCHEMA = {
     "type": "object",
@@ -93,10 +96,14 @@ Rules:
   *.age, flake.nix, flake.lock, tests/, AGENTS.md, CLAUDE.md, .claude/,
   README.md, lib/ssh-mesh.nix or hosts/Nexus/services/temporal-stack/. Leave
   every other tag in place.
+- Files under patches/ hold upstream-authored text and cannot be read. To
+  remove a patch, delete it with mcp__wfu__git_rm without reading it.
 - Run mcp__wfu__nixfmt_fix on every .nix file you changed, then commit with
   mcp__wfu__git_commit; calling it again replaces that commit. The commit
   message follows the repository's conventional-commit rules below and
-  carries no trailer.
+  carries no trailer. Put every upstream ref in it (owner/repo#N, a GitHub
+  issue or pull request URL) inside backticks; otherwise the push fails with
+  "upstream ref outside backticks in the commit message".
 - If the removal is not safe or not possible without breaking a rule, change
   nothing, make no commit and answer status "cannot_remove".
 - If CI or lint facts are given, a previous attempt failed: fix what they
@@ -112,8 +119,9 @@ Rules:
 @dataclass
 class SessionEnd:
     """How a session ended. ``error_type`` is None on success (``status``
-    set) or a ``wfu.errors`` constant. ``counted`` is false for a usage-limit,
-    auth or billing end before any tool call: no tokens were spent."""
+    set) or a ``wfu.errors`` constant. ``counted`` is false for an
+    error end (usage limit, auth, billing or any other) before any tool call:
+    no tokens were spent."""
 
     error_type: str | None
     counted: bool = True
@@ -131,9 +139,10 @@ def deny_reason(repo: str, tool_name: str, tool_input: dict[str, Any]) -> str | 
     Denied: tools other than the file tools, ``mcp__wfu__*`` and the CLI's
     ``StructuredOutput`` (how the JSON-schema answer is given); a path field
     that starts with ``~`` (whatever the CLI would expand it to), or that
-    resolves (links followed) outside ``repo`` or into ``repo/.git``;
-    a Glob ``pattern`` or Grep ``glob`` that is absolute, starts with ``~``
-    or contains ``..``. Matches inside ``.git`` are excluded by ``SETTINGS``.
+    resolves (links followed) outside ``repo`` or into a ``.git`` directory at
+    any depth; a Read or Grep path into ``patches/``; a Glob ``pattern`` or
+    Grep ``glob`` that is absolute, starts with ``~`` or contains ``..``.
+    Matches inside ``.git`` and ``patches/`` are excluded by ``SETTINGS``.
     """
     if tool_name.startswith("mcp__wfu__") or tool_name == STRUCTURED_OUTPUT:
         return None
@@ -143,6 +152,8 @@ def deny_reason(repo: str, tool_name: str, tool_input: dict[str, Any]) -> str | 
         value = tool_input.get(name)
         if value is not None and not _inside_repo(repo, value):
             return f"{name} is outside the repository or inside .git"
+        if value is not None and tool_name in READS and _in_patches(repo, value):
+            return "patches/ holds upstream text; delete it with mcp__wfu__git_rm"
     name = PATTERN_FIELDS.get(tool_name)
     value = tool_input.get(name) if name else None
     if value is not None and not _safe_pattern(value):
@@ -159,8 +170,13 @@ def _inside_repo(repo: str, value: object) -> bool:
     ):
         return False
     rel = os.path.relpath(os.path.realpath(os.path.join(repo, value)), repo)
-    first = rel.split(os.sep, 1)[0]
-    return first not in ("..", ".git")
+    parts = rel.split(os.sep)
+    return parts[0] != ".." and ".git" not in parts
+
+
+def _in_patches(repo: str, value: str) -> bool:
+    rel = os.path.relpath(os.path.realpath(os.path.join(repo, value)), repo)
+    return rel.split(os.sep)[0] == "patches"
 
 
 def _safe_pattern(value: object) -> bool:
@@ -190,9 +206,30 @@ def mcp_server(repo: str, home: str, start_sha: str):
     async def git_status(args: dict[str, Any]) -> dict[str, Any]:
         return run_git("status", "--porcelain=v1", "--untracked-files=all")
 
-    @tool("git_diff", "Every change since the starting commit, committed or not.", {})
+    @tool(
+        "git_diff",
+        "Every change since the starting commit, committed or not; a deleted"
+        " file shows as deleted, without its text.",
+        {},
+    )
     async def git_diff(args: dict[str, Any]) -> dict[str, Any]:
-        return run_git("diff", "--no-ext-diff", "--no-textconv", start_sha)
+        return run_git(
+            "diff", "--no-ext-diff", "--no-textconv", "--irreversible-delete", start_sha
+        )
+
+    @tool(
+        "git_rm",
+        "Delete these tracked repository files and stage the deletion.",
+        {"paths": list[str]},
+    )
+    async def git_rm(args: dict[str, Any]) -> dict[str, Any]:
+        paths = args.get("paths")
+        if not isinstance(paths, list) or not paths or len(paths) > 50:
+            return _text("paths must list 1-50 files", is_error=True)
+        for path in paths:
+            if not _inside_repo(repo, path) or path.startswith("-"):
+                return _text(f"not a repository file: {path!r}", is_error=True)
+        return run_git("rm", "--quiet", "--", *paths)
 
     @tool(
         "git_commit",
@@ -249,7 +286,7 @@ def mcp_server(repo: str, home: str, start_sha: str):
         return _text(proc.stdout + proc.stderr or "formatted", proc.returncode != 0)
 
     return create_sdk_mcp_server(
-        "wfu", tools=[git_status, git_diff, git_commit, nixfmt_fix]
+        "wfu", tools=[git_status, git_diff, git_commit, git_rm, nixfmt_fix]
     )
 
 
@@ -355,7 +392,9 @@ def classify(
     if subtype in ("error_max_turns", "error_max_budget_usd"):
         return SessionEnd(errors.CLAUDE_BUDGET_EXCEEDED, detail=subtype)
     if not data or data.get("is_error", True):
-        return SessionEnd(errors.RUNNER_FAILED, detail=f"result {subtype}")
+        return SessionEnd(
+            errors.RUNNER_FAILED, counted=tool_ran, detail=f"result {subtype}"
+        )
     out = data.get("structured_output")
     try:
         status_value = ClaudeStatus(out["status"])
