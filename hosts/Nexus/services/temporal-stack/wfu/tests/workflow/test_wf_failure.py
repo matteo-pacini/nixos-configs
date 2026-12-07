@@ -249,7 +249,10 @@ async def test_Z06_legitimate_large_tag_drop(ts2_env):
             Fail(errors.SUSPICIOUS_SCAN),
             accepted_on_second_sha,
         ]
-        await r.ff(timedelta(hours=13))
+        # The poll comes up to POLL_INTERVAL + POLL_JITTER (13h) after the
+        # start, and the scan's retry after SuspiciousScan comes later still;
+        # the next poll is at least 11h after that.
+        await r.ff(timedelta(hours=14))
         state = await r.check(Phase.WAITING)
         assert state.gone_seen_on == sha(w.master)
         w.advance_master()
