@@ -301,3 +301,35 @@ async def test_A14_real_cli_deletes_a_patch_without_reading_it(
     assert isinstance(run.final, Result), run.final
     assert "deleted file mode" in run.final.diff
     assert "-  workaround = true;" in run.final.diff
+
+
+async def test_A14_real_cli_git_rm_refuses_globs_links_and_protected_paths(
+    tmp_path: Path, source: Source
+):
+    src = extend(
+        source,
+        {"lib/l.nix": "l\n", "flake.nix": "f\n"},
+        links={"link.nix": "host.nix"},
+    )
+    refused = ["*.nix", ":(glob)**/*.nix", "link.nix", "lib", "flake.nix"]
+    api = StubApi(
+        [
+            *[use(n, "mcp__wfu__git_rm", paths=[p]) for n, p in enumerate(refused, 1)],
+            use(10, "mcp__wfu__git_status"),
+            use(11, "StructuredOutput", **ANSWER),
+        ]
+    )
+    http, url = await api.start()
+    try:
+        runner = Runner(tmp_path, Path(os.environ["WFU_CLAUDE_BIN"]))
+        runner.extra_env = cli_env(url)
+        run = await runner.run(
+            [], request(src, start_sha=src.sha, base_sha=src.sha), src.bundle
+        )
+    finally:
+        await http.cleanup()
+    results = tool_results(api)
+    for n in range(1, len(refused) + 1):
+        assert results[f"toolu_{n:02}"].get("is_error") is True, refused[n - 1]
+    assert text(results["toolu_10"]) == "(no output)"
+    assert isinstance(run.final, Result), run.final

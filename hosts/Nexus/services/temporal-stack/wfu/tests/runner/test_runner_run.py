@@ -12,6 +12,7 @@ import struct
 import time
 from dataclasses import asdict
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from runner_harness import JOB_ID, REMOVED, Runner, Source, extend, git, request
@@ -693,3 +694,68 @@ async def test_A14_git_rm_deletes_a_patch_without_showing_its_text(
 def test_A14_task_rules_quote_core_commit_message_lint():
     push = pytest.importorskip("wfu.push")
     assert f'"{push.MESSAGE_UPSTREAM_REF}"' in TASK_RULES
+
+
+@pytest.fixture
+def rm_repo(tmp_path):
+    """A repository with the shapes git_rm must refuse, and its start SHA."""
+    repo = tmp_path / "rm-repo"
+    repo.mkdir()
+    git(repo, "init", "--quiet")
+    for path, text in {
+        "a.nix": "a\n",
+        "lib/l.nix": "l\n",
+        "patches/a.patch": "p\n",
+        "flake.nix": "f\n",
+        ".github/w.yml": "w\n",
+        "exec.sh": "e\n",
+    }.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+    (repo / "exec.sh").chmod(0o755)
+    os.symlink("a.nix", repo / "link.nix")
+    git(repo, "add", ".")
+    git(repo, "commit", "--quiet", "-m", "init")
+    return os.path.realpath(repo), git(repo, "rev-parse", "HEAD").strip()
+
+
+async def git_rm(repo: str, sha: str, home: str, paths: list[str]):
+    from mcp import Client
+
+    from wfu.runner.session import mcp_server
+
+    async with Client(mcp_server(repo, home, sha)["instance"]) as client:
+        return await client.call_tool("git_rm", {"paths": paths})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "path",
+    [
+        "*.nix",
+        ":(glob)**/*.patch",
+        ":(top)a.nix",
+        ":/a.nix",
+        "link.nix",
+        "lib",
+        "flake.nix",
+        ".github/w.yml",
+        "missing.nix",
+    ],
+)
+async def test_A14_git_rm_refuses_globs_magic_links_dirs_and_denied(
+    rm_repo, tmp_path, path
+):
+    repo, sha = rm_repo
+    result = await git_rm(repo, sha, str(tmp_path), [path, "patches/a.patch"])
+    assert result.is_error
+    assert git(Path(repo), "status", "--porcelain") == ""
+
+
+@pytest.mark.unit
+async def test_A14_git_rm_removes_exact_regular_files(rm_repo, tmp_path):
+    repo, sha = rm_repo
+    result = await git_rm(repo, sha, str(tmp_path), ["patches/a.patch", "./exec.sh"])
+    assert not result.is_error
+    status = git(Path(repo), "status", "--porcelain").splitlines()
+    assert sorted(status) == ["D  exec.sh", "D  patches/a.patch"]
