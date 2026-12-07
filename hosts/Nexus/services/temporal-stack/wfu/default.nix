@@ -225,13 +225,12 @@ let
         WFU_TEST_SERVER = "${testServer}/bin/temporal-test-server";
         WFU_CLAUDE_BIN = "${pkgs.claude-code}/bin/claude";
         WFU_VERSION_VECTORS = "${versionVectors}";
-        # Repository files the tests read: the parity rows (S05, P14), the CI
-        # sandbox check and V04's append-only lint. Single store paths, so
-        # the rest of the repo does not rebuild this check.
+        # Repository files the tests read: the parity rows (S05, P14) and the
+        # CI sandbox check. Single store paths, so the rest of the repo does
+        # not rebuild this check.
         WFU_WAIT_FOR_SH = "${../../../../../tests/repo/wait-for.sh}";
         WFU_COMMITS_SH = "${../../../../../.github/scripts/lint/commits.sh}";
         WFU_PR_BUILD_YML = "${../../../../../.github/workflows/pr-build.yml}";
-        WFU_HISTORIES_SH = "${../../../../../.github/scripts/lint/histories.sh}";
       }
       ''
         cp -r --no-preserve=mode "$src" wfu
