@@ -162,12 +162,15 @@ tracking-issue table leaves their records out."""
 
 async def render_tracking_issue() -> None:
     """Rewrite the tracking issue body as the table derived from the records
-    not in an ENDED phase, if it changed."""
+    not in an ENDED phase, PREPARE, WAITING, PUSH or FINAL, if it changed."""
     await check_tracking_issue()
     records = [
         r
         for c in await bot_comments(tracking_issue(), github.ISSUES_READ)
-        if (r := render.parse_any_record(c["body"])) and r.phase not in ENDED
+        if (r := render.parse_any_record(c["body"]))
+        and r.phase not in ENDED
+        # Written only on leaving HELD, they say the key is no longer held.
+        and r.phase not in (Phase.PREPARE, Phase.WAITING, Phase.PUSH, Phase.FINAL)
     ]
     body = render.tracking_table(records)
     path = f"/repos/{github.repo()}/issues/{tracking_issue()}"

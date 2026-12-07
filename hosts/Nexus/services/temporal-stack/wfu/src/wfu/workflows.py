@@ -158,6 +158,7 @@ _NO_SESSION = frozenset(
         errors.REF_NOT_FOUND,
         errors.CONDITION_NOT_MET,
         errors.GITHUB_AUTH_FAILED,
+        errors.HELD_BEFORE_EDIT,
     }
 )
 """claude_edit failures the relay raises only before it connects to the
@@ -274,6 +275,8 @@ class WaitForUpstream:
             # A park's record stays: only the owner deleting it un-parks the
             # key (M-29), and a restart parks again from it.
             parked = Phase.NEEDS_HUMAN in (s.phase, s.auth_return_phase)
+            if s.phase == Phase.HELD:
+                s.park_reason = None
             record = self._record(
                 Phase.CANCELLED, RecordNote.CANCELLED, uncounted=self._uncounted()
             )
@@ -361,9 +364,12 @@ class WaitForUpstream:
 
     def _uncounted(self) -> bool:
         s = self._s
-        return s.phase in _UNCOUNTED or (
-            s.phase == Phase.AUTH_PARKED_GITHUB and s.auth_return_phase in _UNCOUNTED
-        )
+        phase = s.phase
+        if phase == Phase.AUTH_PARKED_GITHUB:
+            phase = s.auth_return_phase
+        if phase == Phase.HELD:
+            phase = s.held_from
+        return phase in _UNCOUNTED
 
     def _uncounted_to_waiting(self) -> None:
         """Back to WAITING from an attempt that ended uncounted (the key absent
@@ -428,7 +434,7 @@ class WaitForUpstream:
             return True
         s.pending_record = None
         s.record_written = True
-        if record.phase == Phase.NEEDS_HUMAN:
+        if record.phase in (Phase.NEEDS_HUMAN, Phase.HELD):
             s.park_reason = record.park_reason
         return True
 
@@ -504,38 +510,49 @@ class WaitForUpstream:
 
     async def _hold(self) -> bool:
         """Read the hold switch where a phase would go on to edit, push or
-        open a PR. True when the caller must return: the key is now HELD with
-        its record pending, or the read failed and backed off."""
+        open a new PR. True when the caller must return: the key is now HELD
+        with its record pending, or the read failed (as ``_read``)."""
         held = await self._read(api.HOLD_BEFORE_EDIT)
         if held is False:
             return False
         if held:
-            s = self._s
-            s.park_reason = ParkReason.HELD_BEFORE_EDIT
-            s.pending_record = self._record(Phase.HELD, uncounted=self._uncounted())
-            # Release re-derives at PREPARE, which drops a pending push: the
-            # attempt in progress is not counted and runs again.
-            s.attempt = s.pending_record.attempts_counted
-            s.phase = Phase.HELD
-            s.condition_checked_at = workflow.now()
+            self._enter_hold()
         return True
+
+    def _enter_hold(self) -> None:
+        """HELD from the current phase, with its record pending. The carried
+        state is kept: release returns to PUSH or FINAL with their pending
+        push or last pushable patch, and from any other phase goes to
+        PREPARE, which drops them."""
+        s = self._s
+        s.held_from = s.phase
+        s.phase = Phase.HELD
+        s.park_reason = ParkReason.HELD_BEFORE_EDIT
+        s.pending_record = self._record(Phase.HELD, uncounted=self._uncounted())
+        s.condition_checked_at = workflow.now()
 
     async def _leave_hold(self, phase: Phase) -> None:
         """Leave HELD for ``phase``, rewriting a written HELD record with
         ``phase`` first so the table no longer shows the hold. A failed
         rewrite stays HELD for the next poll, unless the tracking issue is
-        unavailable (no table is shown then)."""
+        unavailable (no table is shown then). Leaving for PREPARE or WAITING
+        ends an attempt in progress uncounted."""
         s = self._s
+        uncounted = self._uncounted()
         s.park_reason = None
         if s.pending_record is None:
             try:
-                await self._run(api.WRITE_RECORD, self._record(phase, uncounted=False))
+                await self._run(
+                    api.WRITE_RECORD, self._record(phase, uncounted=uncounted)
+                )
             except ActivityError as err:
                 if _error_type(err) != errors.TRACKING_ISSUE_UNAVAILABLE:
                     workflow.logger.warning("rewriting the held record failed")
                     s.park_reason = ParkReason.HELD_BEFORE_EDIT
                     return
         s.pending_record = None
+        if uncounted and phase in (Phase.PREPARE, Phase.WAITING):
+            s.attempt = max(s.attempt - 1, 0)
         s.phase = phase
 
     # Transitions shared by phases
@@ -780,6 +797,10 @@ class WaitForUpstream:
                 # pending_push stays for the return to PUSH or FINAL.
                 self._auth_github()
                 return None
+            if kind == errors.HELD_BEFORE_EDIT:
+                # As above, for the release.
+                self._enter_hold()
+                return None
             s.pending_push = None
             if kind == errors.CONDITION_NOT_MET and draft:
                 # FINAL's patch is on the branch: park rather than wait, so a
@@ -859,12 +880,20 @@ class WaitForUpstream:
             s.attempt = record.attempts_counted
             s.sessions_used = max(s.sessions_used, record.sessions_used)
             s.record_written = True
+        pr = found.pr
+        human = found.branch is not None and not found.branch.bot_only
+        if pr is not None and (pr.status != PrStatus.OPEN or human):
+            # DONE, REJECTED or HUMAN_TOOK_OVER, with no write: never held.
+            await self._adopt_pr(found, pr, record)
+            return
+        if pr is not None:
+            # Before the hold, so that HELD's checks know the PR.
+            s.pr = pr.number
         # After the re-derive, so a HELD record carries GitHub's counts; a
         # park's record is never replaced by one.
         parked = record is not None and record.phase == Phase.NEEDS_HUMAN
         if not parked and await self._hold():
             return
-        pr = found.pr
         if pr is not None:
             await self._adopt_pr(found, pr, record)
             return
@@ -1029,6 +1058,8 @@ class WaitForUpstream:
                 await self._auth_claude()
             elif kind == errors.GITHUB_AUTH_FAILED:
                 self._auth_github()
+            elif kind == errors.HELD_BEFORE_EDIT:
+                self._enter_hold()
             elif kind == errors.POLICY_VIOLATION:
                 await self._park(ParkReason.POLICY_VIOLATION)
             elif kind == errors.PATCH_DOES_NOT_APPLY:
@@ -1103,6 +1134,9 @@ class WaitForUpstream:
         kind = _error_type(err)
         if kind == errors.GITHUB_AUTH_FAILED:
             self._auth_github()
+            return
+        if kind == errors.HELD_BEFORE_EDIT:
+            self._enter_hold()
             return
         s.pending_push = None
         if kind == errors.KEY_GONE:
@@ -1374,7 +1408,8 @@ class WaitForUpstream:
                 s.phase = Phase.PREPARE
 
     async def _held(self) -> None:
-        """Re-read the hold switch every HOLD_POLL; release goes to PREPARE.
+        """Re-read the hold switch every HOLD_POLL; release goes back to PUSH
+        or FINAL, from any other phase to PREPARE.
         Meanwhile WAITING's checks run at its cadence: the gone rule, and a
         condition no longer met (WAITING, or with a PR the park of a flapped
         re-check)."""
@@ -1386,7 +1421,11 @@ class WaitForUpstream:
         if held is None:
             return
         if not held:
-            await self._leave_hold(Phase.PREPARE)
+            await self._leave_hold(
+                s.held_from
+                if s.held_from in (Phase.PUSH, Phase.FINAL)
+                else Phase.PREPARE
+            )
             return
         now = workflow.now()
         checked = s.condition_checked_at

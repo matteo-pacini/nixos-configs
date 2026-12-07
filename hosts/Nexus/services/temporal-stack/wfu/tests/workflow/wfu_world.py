@@ -151,7 +151,10 @@ class World:
     non_bot_commit: bool = False
     github_ok: bool = True
     hold_switch: bool = False
-    """hold_before_edit's answer."""
+    """hold_before_edit's answer; claude_edit, push_branch and
+    open_or_update_pr refuse while it is set, as the real ones do."""
+    refused: Counter[str] = field(default_factory=Counter)
+    """Calls refused by ``hold_switch``; not in ``calls``."""
     next_pr: int = 100
     script: dict[str, list[Any]] = field(default_factory=lambda: defaultdict(list))
     broken: dict[str, Fail] = field(default_factory=dict)
@@ -227,6 +230,13 @@ class World:
         except asyncio.CancelledError:
             self.cancelled[name] += 1
             raise
+
+    def _refuse_if_held(self, name: str, *details: Any) -> None:
+        if self.hold_switch:
+            self.refused[name] += 1
+            raise Fail(
+                errors.HELD_BEFORE_EDIT, details or None, non_retryable=True
+            ).error()
 
     def _scripted(self, name: str, *args: Any) -> tuple[bool, Any]:
         self.calls[name] += 1
@@ -361,6 +371,7 @@ class World:
 
         @activity.defn(name=api.CLAUDE_EDIT)
         async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
+            w._refuse_if_held(api.CLAUDE_EDIT, SessionDetails(prior_sessions()))
             w.claude_jobs.append(req)
             await w._held(api.CLAUDE_EDIT)
             hit, value = w._scripted(api.CLAUDE_EDIT, req)
@@ -370,6 +381,7 @@ class World:
 
         @activity.defn(name=api.PUSH_BRANCH)
         async def push_branch(req: PushRequest) -> PushResult:
+            w._refuse_if_held(api.PUSH_BRANCH)
             w.pushes.append(req)
             await w._held(api.PUSH_BRANCH)
             hit, value = w._scripted(api.PUSH_BRANCH, req)
@@ -381,6 +393,7 @@ class World:
         async def open_or_update_pr(
             key: TagKey, draft: bool, log: AttemptLog
         ) -> PrInfo:
+            w._refuse_if_held(api.OPEN_OR_UPDATE_PR)
             hit, value = w._scripted(api.OPEN_OR_UPDATE_PR, key, draft, log)
             return value if hit else w.open_pr(draft, log)
 

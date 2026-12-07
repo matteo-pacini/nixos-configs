@@ -158,8 +158,8 @@ async def render_tracking_issue() -> None:
 
 @activity.defn(name=HOLD_BEFORE_EDIT)
 async def hold_before_edit() -> bool:
-    """Whether the hold switch is on: keys that would edit, push or open a
-    PR are HELD instead."""
+    """Whether the hold switch is on (``wfu.hold``): keys are HELD before a
+    Claude edit, a push, or a PR create or update."""
     raise NotImplementedError
 
 
@@ -205,6 +205,7 @@ def activity_options(name: str, condition: Condition | None = None) -> dict[str,
                 errors.CONDITION_NOT_MET,
                 errors.PR_CLOSED,
                 errors.KEY_GONE,
+                errors.HELD_BEFORE_EDIT,
             ),
         ),
     }
@@ -271,6 +272,7 @@ def activity_options(name: str, condition: Condition | None = None) -> dict[str,
                     errors.CLAUDE_BUDGET_EXCEEDED,
                     errors.POLICY_VIOLATION,
                     errors.INVALID_REQUEST,
+                    errors.HELD_BEFORE_EDIT,
                 ),
             ),
         },

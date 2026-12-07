@@ -55,6 +55,10 @@ TRACKING_ISSUE_UNAVAILABLE = "TrackingIssueUnavailable"
 """Raised by write_record and render_tracking_issue when the tracking issue
 is closed, locked or deleted; the workflow parks with
 ``ParkReason.TRACKING_ISSUE_UNAVAILABLE``."""
+HELD_BEFORE_EDIT = "HeldBeforeEdit"
+"""Raised non-retryable by claude_edit (with ``SessionDetails`` last, as its
+other errors before the runner), push_branch and open_or_update_pr before any
+effect while the hold switch is on (``wfu.hold``)."""
 INVALID_REQUEST = "InvalidRequest"
 """Details: ``SessionDetails``, the job's session total so far (earlier
 attempts' ``RelayHeartbeat.sessions_started``, not necessarily 0).

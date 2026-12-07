@@ -25,7 +25,7 @@ from temporalio import activity
 from temporalio.converter import value_to_type
 from temporalio.exceptions import ApplicationError
 
-from wfu import api, errors, protocol, timing
+from wfu import api, errors, hold, protocol, timing
 from wfu.models import (
     CiFacts,
     ClaudeEditRequest,
@@ -280,7 +280,8 @@ async def claude_edit(req: ClaudeEditRequest) -> ClaudeOutcome:
     for ``ClaudeUsageLimit``, ``PolicyDetails`` for ``PolicyViolation``),
     ``ClaudeNoChange`` for a removal without a usable diff or message, and
     ``RunnerFailed`` for a crash or a protocol break. Before any runner
-    connection it raises non-retryable: ``RunnerFailed`` once earlier attempts
+    connection it raises non-retryable: ``HeldBeforeEdit`` while the hold
+    switch is on; ``RunnerFailed`` once earlier attempts
     reached ``timing.CLAUDE_EDIT_MAX_RUNS``; ``InvalidRequest`` for a request
     out of range or a key with no site at ``base_sha``; ``prepare_bundle``'s
     ``PatchDoesNotApply`` and ``LeaseRejected``. Errors of the core calls
@@ -311,6 +312,7 @@ async def _relay(
 ) -> ClaudeOutcome:
     from wfu import repo
 
+    hold.refuse_if_held(errors.SessionDetails(prev.sessions_started))
     if prev.runs >= timing.CLAUDE_EDIT_MAX_RUNS:
         raise _error(
             errors.RUNNER_FAILED,

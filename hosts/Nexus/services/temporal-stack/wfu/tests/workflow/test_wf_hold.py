@@ -1,28 +1,41 @@
-"""The hold switch (H rows, beyond design §8.2): with WFU_HOLD_BEFORE_EDIT on,
-a key that would edit, push or open a PR is HELD instead."""
+"""The hold switch (H rows, beyond design §8.2): while WFU_HOLD_BEFORE_EDIT is
+not "0", a key that would edit, push or open a PR is HELD instead, and the
+World's claude_edit, push_branch and open_or_update_pr refuse as the real
+ones do."""
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from temporalio import activity
 
-from wfu import api, timing
+from wfu import api, errors, timing
+from wfu.errors import LintDetails, SessionDetails
 from wfu.models import (
+    BranchInfo,
+    CiFacts,
     CiState,
     CiStatus,
+    CommentKind,
+    LastPushable,
+    LintFact,
     ParkReason,
     Phase,
     RecordComment,
+    RelayHeartbeat,
     Verdict,
+    WfuState,
 )
 from wfu_harness import Run
-from wfu_world import World, new_key, removed
+from wfu_world import Fail, World, new_key, removed, run_of, sha
 
 pytestmark = [pytest.mark.ts2, pytest.mark.asyncio(loop_scope="module")]
 
 M = timedelta(minutes=1)
 H = timedelta(hours=1)
 POLL = timedelta(hours=13)
-"""Longer than POLL_INTERVAL plus its jitter: one WAITING check while held."""
+"""Longer than POLL_INTERVAL: one of WAITING's checks while held, which run
+at HOLD_POLL granularity."""
 
 EFFECTS = (
     api.CLAUDE_EDIT,
@@ -30,6 +43,12 @@ EFFECTS = (
     api.OPEN_OR_UPDATE_PR,
     api.CONVERT_TO_DRAFT,
 )
+
+
+def untouched(w: World) -> bool:
+    """No effect activity was called, not even one the World refused: the
+    workflow's own guard held the key."""
+    return not any(w.calls[name] or w.refused[name] for name in EFFECTS)
 
 
 def held_records(w: World) -> list[RecordComment]:
@@ -47,7 +66,7 @@ async def test_H01_met_and_held(ts2_env):
         [record] = held_records(w)
         assert record.park_reason == ParkReason.HELD_BEFORE_EDIT
         assert record.attempts_counted == 0 and w.record == record
-        assert all(w.calls[name] == 0 for name in EFFECTS)
+        assert untouched(w)
         assert not w.claude_jobs and not w.pushes and not w.prs_opened
         assert w.calls[api.HOLD_BEFORE_EDIT] >= 5
 
@@ -82,12 +101,15 @@ async def test_H03_held_entering_edit_from_wait_ci(ts2_env):
         w.hold_switch = True
         w.advance_master(3)
         await r.until(Phase.HELD, step=M)
+        await r.ff(timedelta(hours=3))
         state = await r.check(Phase.HELD)
         assert len(w.claude_jobs) == 1 and len(w.ref_updates) == 1
-        assert w.calls[api.CONVERT_TO_DRAFT] == 0
+        assert len(w.pushes) == 1 and w.calls[api.CONVERT_TO_DRAFT] == 0
+        # EDIT's guard held the key; claude_edit's own refusal was not needed.
+        assert not w.refused[api.CLAUDE_EDIT]
         # EDIT(2) had not run: attempt 1 completed.
         [record] = held_records(w)
-        assert state.attempt == record.attempts_counted == 1
+        assert state.attempt == 2 and record.attempts_counted == 1
         w.hold_switch = False
         await r.until(Phase.AWAIT_REVIEW, step=M, limit=120)
         state = await r.check(Phase.AWAIT_REVIEW)
@@ -109,17 +131,17 @@ async def test_H03_held_entering_push(ts2_env):
         await r.start()
         await r.until(Phase.HELD, step=M)
         state = await r.check(Phase.HELD)
-        assert len(w.claude_jobs) == 1
-        assert not w.pushes and w.calls[api.OPEN_OR_UPDATE_PR] == 0
+        assert len(w.claude_jobs) == 1 and not w.pushes
+        assert not w.refused[api.PUSH_BRANCH] and not w.calls[api.OPEN_OR_UPDATE_PR]
         [record] = held_records(w)
-        assert state.attempt == record.attempts_counted == 0
-        assert record.sessions_used == 1
+        assert state.attempt == 1 and record.attempts_counted == 0
+        assert record.sessions_used == 1 and state.pending_push is not None
         w.hold_switch = False
         await r.until(Phase.AWAIT_REVIEW, step=M, limit=120)
         state = await r.check(Phase.AWAIT_REVIEW)
-        # The dropped push's attempt runs again; its session stays counted.
-        assert [j.attempt for j in w.claude_jobs] == [1, 1]
-        assert state.attempt == 1 and state.sessions_used == 2
+        # Release returned to PUSH with the held patch: no second session.
+        assert [j.attempt for j in w.claude_jobs] == [1]
+        assert state.attempt == 1 and state.sessions_used == 1
         assert len(w.pushes) == 1 and w.prs_opened == [100]
 
 
@@ -135,7 +157,7 @@ async def test_H04_held_key_gone(ts2_env):
         await r.ff(POLL)
         await r.check(Phase.GONE, done=True)
         assert w.record is not None and w.record.phase == Phase.GONE
-        assert all(w.calls[name] == 0 for name in EFFECTS)
+        assert untouched(w)
 
 
 async def test_H04_held_condition_regresses(ts2_env):
@@ -148,7 +170,7 @@ async def test_H04_held_condition_regresses(ts2_env):
         await r.check(Phase.WAITING)
         assert [r.phase for r in w.records] == [Phase.HELD, Phase.WAITING]
         assert w.record is not None and w.record.park_reason is None
-        assert all(w.calls[name] == 0 for name in EFFECTS)
+        assert untouched(w)
 
 
 async def test_H06_can_while_held(ts2_env, monkeypatch):
@@ -170,3 +192,199 @@ async def test_H06_can_while_held(ts2_env, monkeypatch):
         state = await r.check(Phase.AWAIT_REVIEW)
         assert state.attempt == 1 and state.sessions_used == 1
         assert len(held_records(w)) == 1
+
+
+async def test_H07_held_at_prepare_keeps_its_open_pr(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        w.hold_switch = True
+        # The carried PR is not the key's: AWAIT_REVIEW re-derives at PREPARE.
+        assert w.pr is not None
+        w.pr = replace(w.pr, number=101)
+        await r.until(Phase.HELD, step=timedelta(minutes=30))
+        state = await r.check(Phase.HELD)
+        assert state.pr == 101
+        w.remove_tag()
+        await r.ff(POLL)
+        w.advance_master()
+        await r.ff(POLL)
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.KEY_GONE_PR_OPEN
+        assert [c.kind for c in w.comments.values()] == [CommentKind.KEY_GONE]
+
+
+async def test_H08_failed_switch_read_never_proceeds(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    w.broken[api.HOLD_BEFORE_EDIT] = Fail("EnvUnreadable")
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        for _ in range(6):
+            await r.ff(H)
+        await r.check(Phase.PREPARE)
+        assert w.calls[api.HOLD_BEFORE_EDIT] > 5
+        assert untouched(w)
+        assert not w.records
+        del w.broken[api.HOLD_BEFORE_EDIT]
+        await r.until(Phase.HELD, step=timedelta(minutes=30))
+        await r.check(Phase.HELD)
+        assert untouched(w)
+
+
+async def test_H09_held_entering_final(ts2_env):
+    def red_then_hold(world, head):
+        if len(world.ref_updates) == timing.MAX_ATTEMPTS:
+            world.hold_switch = True
+        return CiStatus(CiState.RED, run_id=run_of(head))
+
+    w = World(new_key(), ci=red_then_hold)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=timedelta(minutes=10))
+        state = await r.check(Phase.HELD)
+        assert state.attempt == timing.MAX_ATTEMPTS
+        assert w.calls[api.CONVERT_TO_DRAFT] == 0 and not w.comments
+        [record] = held_records(w)
+        assert record.attempts_counted == timing.MAX_ATTEMPTS
+        w.hold_switch = False
+        await r.until(Phase.NEEDS_HUMAN, step=M, limit=120)
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
+        assert len(w.claude_jobs) == timing.MAX_ATTEMPTS and w.drafts == 1
+
+
+async def test_H10_parked_record_is_not_held(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    w.record = RecordComment(
+        w.key, Phase.NEEDS_HUMAN, 1, 2, ParkReason.ATTEMPTS_EXHAUSTED
+    )
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.NEEDS_HUMAN, step=M)
+        state = await r.check(Phase.NEEDS_HUMAN)
+        assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
+        assert w.calls[api.HOLD_BEFORE_EDIT] == 0 and not w.records
+
+
+FACTS = CiFacts(lint=[LintFact("nixfmt", "not formatted", "hosts/a.nix:1:1")])
+
+
+def lint() -> Fail:
+    return Fail(errors.LOCAL_LINT_FAILED, LintDetails(FACTS))
+
+
+async def test_H08_failed_switch_read_in_held_does_not_release(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M)
+        w.hold_switch = False
+        w.broken[api.HOLD_BEFORE_EDIT] = Fail("EnvUnreadable")
+        for _ in range(6):
+            await r.ff(H)
+        await r.check(Phase.HELD)
+        assert untouched(w)
+        assert [r.phase for r in w.records] == [Phase.HELD]
+
+
+async def test_H12_switch_on_while_claude_edit_retries(ts2_env):
+    w = World(new_key())
+
+    def fail_and_switch_on(world, req):
+        world.hold_switch = True
+        # As the relay: the retry's refusal reports this session.
+        activity.heartbeat(RelayHeartbeat(1, 1, 0))
+        raise Fail(errors.RUNNER_FAILED, SessionDetails(1)).error()
+
+    w.script[api.CLAUDE_EDIT] = [fail_and_switch_on]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M, limit=120)
+        state = await r.check(Phase.HELD)
+        assert len(w.claude_jobs) == 1 and w.refused[api.CLAUDE_EDIT] == 1
+        assert state.held_from == Phase.EDIT and state.sessions_used == 1
+        assert not w.pushes and not w.prs_opened
+
+
+async def test_H13_switch_on_while_push_branch_retries(ts2_env):
+    w = World(new_key())
+
+    def fail_and_switch_on(world, req):
+        world.hold_switch = True
+        raise Fail(errors.GITHUB_TRANSIENT).error()
+
+    w.script[api.PUSH_BRANCH] = [fail_and_switch_on]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M, limit=120)
+        state = await r.check(Phase.HELD)
+        assert (w.ref_updates, w.prs_opened) == ([], [])
+        assert w.refused[api.PUSH_BRANCH] == 1 and state.held_from == Phase.PUSH
+        w.hold_switch = False
+        await r.until(Phase.AWAIT_REVIEW, step=M, limit=120)
+        assert len(w.claude_jobs) == 1 and len(w.ref_updates) == 1
+        assert w.prs_opened == [100]
+
+
+async def test_H14_existing_pr_marker_not_updated_while_held(ts2_env):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.WAIT_CI, step=M)
+        w.hold_switch = True
+        log = w.log
+        # WAIT_CI's green marker update is refused and dropped, best-effort.
+        await r.until(Phase.AWAIT_REVIEW, step=M, limit=120)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert w.refused[api.OPEN_OR_UPDATE_PR] == 1 and w.log == log
+
+
+async def test_H15_final_held_keeps_last_pushable(ts2_env):
+    w = World(new_key())
+
+    def lint_and_switch_on(world, req):
+        world.hold_switch = True
+        raise lint().error()
+
+    w.script[api.PUSH_BRANCH] = [lint(), lint(), lint_and_switch_on]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M, limit=120)
+        state = await r.check(Phase.HELD)
+        assert len(w.claude_jobs) == 3 and not w.ref_updates
+        assert state.held_from == Phase.FINAL and state.last_pushable is not None
+        w.hold_switch = False
+        state = await r.until(Phase.NEEDS_HUMAN, step=M, limit=180)
+        phases = [r.phase for r in w.records]
+        assert phases == [Phase.HELD, Phase.FINAL, Phase.NEEDS_HUMAN], phases
+        assert state.park_reason == ParkReason.ATTEMPTS_EXHAUSTED
+        assert w.pr is not None and w.pr.draft and len(w.ref_updates) == 1
+        assert len(w.claude_jobs) == 3
+
+
+async def test_H16_bot_branch_not_adopted_while_held(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    w.branch = BranchInfo(w.key.branch, sha(0xB07), sha(1), True)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M)
+        await r.ff(timedelta(hours=3))
+        await r.check(Phase.HELD)
+        assert untouched(w) and w.prs_opened == []
+
+
+async def test_H17_carried_final_pushes_nothing_while_held(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    carried = WfuState(
+        w.key,
+        phase=Phase.FINAL,
+        attempt=3,
+        base_sha=sha(1),
+        last_pushable=LastPushable("job", sha(1), "-x\n", "msg"),
+    )
+    async with Run(ts2_env, w) as r:
+        await r.start(carried)
+        await r.until(Phase.HELD, step=M)
+        await r.check(Phase.HELD)
+        assert untouched(w)

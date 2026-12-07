@@ -85,6 +85,7 @@ CHECK_CONDITION_SCHEDULE_TO_CLOSE = timedelta(days=2)
 
 ENSURE_WORKFLOWS_TIMEOUT = timedelta(minutes=2)
 
+# Also hold_before_edit's timeout and retry: both are short reads.
 FIND_RECORD_TIMEOUT = timedelta(minutes=1)
 FIND_RECORD_RETRY_FIRST = timedelta(seconds=10)
 FIND_RECORD_RETRY_MAX = timedelta(minutes=10)

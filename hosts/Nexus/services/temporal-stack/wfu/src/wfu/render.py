@@ -21,6 +21,7 @@ from wfu.models import (
     CommentKind,
     ConditionResult,
     ParkReason,
+    Phase,
     RecordComment,
     TagKey,
     TagSite,
@@ -178,11 +179,16 @@ def record_comment(
 ) -> str:
     """The key's record comment on the tracking issue: the record and the
     notices addressed to it (``{"id", "kind", "park_reason"}``)."""
+    held = record is not None and record.phase == Phase.HELD
     lines = [f"Record for {_code(key.key)}"]
     if record:
         lines[0] += (
             f": {_code(record.phase)}, attempts {record.attempts_counted}, sessions {record.sessions_used}"
-            + (f", parked: {_code(record.park_reason)}" if record.park_reason else "")
+            + (
+                f", parked: {_code(record.park_reason)}"
+                if record.park_reason and not held
+                else ""
+            )
             + (f", note: {_code(record.note)}" if record.note else "")
         )
     lines[0] += "."
@@ -190,7 +196,13 @@ def record_comment(
         f"- {notice_text(CommentKind(n['kind']), n.get('park_reason'))}"
         for n in notices
     ]
-    lines += ["", "Delete this comment to make the bot retry the key.", ""]
+    lines += [
+        "",
+        "Held: no Claude edit, push or PR write until the hold switch is off."
+        if held
+        else "Delete this comment to make the bot retry the key.",
+        "",
+    ]
     lines.append(
         f"<!-- wfu:record {key.h16} {_payload({'record': record, 'notices': notices})} -->"
     )

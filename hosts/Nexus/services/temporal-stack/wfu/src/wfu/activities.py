@@ -24,6 +24,7 @@ from wfu import (
     evidence,
     gate,
     github,
+    hold,
     push,
     records,
     render,
@@ -177,6 +178,7 @@ async def probe_github() -> None:
 
 @activity.defn(name=api.PUSH_BRANCH)
 async def push_branch(req: PushRequest) -> PushResult:
+    hold.refuse_if_held()
     return await evidence.heartbeating(push.push(req))
 
 
@@ -197,6 +199,7 @@ async def _draft(node_id: str) -> None:
 
 @activity.defn(name=api.OPEN_OR_UPDATE_PR)
 async def open_or_update_pr(key: TagKey, draft: bool, log: AttemptLog) -> PrInfo:
+    hold.refuse_if_held()
     return await evidence.heartbeating(_open_or_update_pr(key, draft, log))
 
 
@@ -486,7 +489,7 @@ async def render_tracking_issue() -> None:
 
 @activity.defn(name=api.HOLD_BEFORE_EDIT)
 async def hold_before_edit() -> bool:
-    return os.environ.get("WFU_HOLD_BEFORE_EDIT") == "1"
+    return hold.held()
 
 
 ACTIVITIES = [

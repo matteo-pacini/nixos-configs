@@ -499,6 +499,7 @@ class WfuState:
     adoption or AUTH_PARKED. ``pending_push`` is the push to resume after
     AUTH_PARKED(github), with its original job_id and commit_ts.
     ``auth_return_phase`` is set only in the AUTH_PARKED phases.
+    ``held_from`` is the phase HELD was entered from; read only in HELD.
     ``record_written`` is true once the current park's write_record
     succeeded; only then may a missing record be taken as deleted by the
     owner. ``draft_pending`` is true while the current park's
@@ -506,9 +507,9 @@ class WfuState:
     that is still ready is not the owner's ready flip. ``pending_notice`` is
     a park's or AUTH_PARKED(claude)'s comment that GitHub auth failure kept
     from being posted; the parked loop posts it once auth works.
-    ``pending_record`` is the park's record exactly as built when it parked,
-    kept until write_record succeeds; the parked loop retries that record
-    unchanged.
+    ``pending_record`` is the park's (or HELD's) record exactly as built when
+    it parked (or was held), kept until write_record succeeds; the parked
+    loop (or HELD's) retries that record unchanged.
     ``gone_seen_on`` is the master SHA of the last scan the key was absent
     from (None once present again). ``fresh_base`` asks the next EDIT to start
     from ``base_sha`` rather than the remote bot head. ``lint_facts`` feed the
@@ -536,6 +537,7 @@ class WfuState:
     await_review_started_at: datetime | None = None
     condition_checked_at: datetime | None = None
     auth_return_phase: Phase | None = None
+    held_from: Phase | None = None
     pending_reset_at: datetime | None = None
     gone_seen_on: str | None = None
     gone_notice_sent: bool = False

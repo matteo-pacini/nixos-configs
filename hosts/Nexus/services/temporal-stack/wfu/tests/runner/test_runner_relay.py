@@ -424,6 +424,17 @@ async def test_A08_run_cap_refuses_before_connecting(fake: FakeRunner, core: Fak
     assert core.calls == [] and fake.requests == []
 
 
+async def test_H18_held_refuses_before_connecting(
+    fake: FakeRunner, core: FakeCore, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("WFU_HOLD_BEFORE_EDIT", "1")
+    fake.scripts = [PROGRESS0 + PROGRESS1 + result()]
+    err = await Env(RelayHeartbeat(1, 1, 0)).error(req())
+    assert err.type == errors.HELD_BEFORE_EDIT and err.non_retryable
+    assert err.details[-1] == errors.SessionDetails(1)
+    assert core.calls == [] and fake.requests == []
+
+
 async def test_A13_non_ascii_diff_over_the_encoded_cap_is_policy_violation(
     fake: FakeRunner, core: FakeCore
 ):
