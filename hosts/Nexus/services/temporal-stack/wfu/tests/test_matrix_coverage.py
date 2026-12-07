@@ -54,11 +54,13 @@ def covered_ids(root: Path) -> set[str]:
 
 
 def test_every_matrix_row_has_a_test():
-    missing = [i for i in MATRIX if i not in covered_ids(Path(__file__).parent)]
+    covered = covered_ids(Path(__file__).parent)
+    missing = [i for i in MATRIX if i not in covered]
     print("matrix rows without a test:", " ".join(missing) or "none")
     assert not missing, f"matrix rows without a test: {' '.join(missing)}"
 
 
 def test_every_hold_row_has_a_test():
-    missing = [i for i in HOLD if i not in covered_ids(Path(__file__).parent)]
+    covered = covered_ids(Path(__file__).parent)
+    missing = [i for i in HOLD if i not in covered]
     assert not missing, f"hold rows without a test: {' '.join(missing)}"
