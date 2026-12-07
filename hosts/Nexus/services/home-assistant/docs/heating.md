@@ -75,7 +75,7 @@ Built 2026-11-14, all in HA. The Venting section on the climate dashboard tells 
 | Piece | Where | What it is |
 |-------|-------|------------|
 | `sensor.venting_ground_floor`, `_first_floor`, `_bathroom`, `_garage` | UI template helpers | All the logic. The state is `key|card primary|card secondary`. |
-| Venting cards | Climate dashboard, first tab, "Heat & air" section under the radiator scenes | Mushroom template cards that split the sensor state. They hold no logic. |
+| Venting cards | Climate dashboard, first tab, "Heat & air" section under the heating plan | Mushroom template cards that split the sensor state. They hold no logic. |
 | `input_number.venting_min_temp_ground_floor`, `_first_floor` | UI helpers, default 16 °C, on the Dehumidifier settings tab | The coldest the floor's coldest room may settle at after a purge. |
 
 **Display only.** The cards show the best state for each zone right now, and nothing notifies. `automation.venting_advice_notification` was deleted on 2026-11-16: its open and close messages assumed that someone had acted on the previous one, and nothing senses the windows or doors.

@@ -13,6 +13,7 @@ These are the owner's stated preferences.
 - **Propose a redesign before building it.** Show the layout options as an artifact with previews and wait for a choice before touching the live dashboard.
 - **Room views use one card order:** temperature, power, batteries, door, lights, then the remaining controls.
 - **Automations appear as cards.** Each dashboard shows the automations that belong to it under an "Automations" sub-heading on its first tab, not on a settings tab. The card is a mushroom template card with a robot icon, green when the automation is on and grey when off. Tap toggles it; hold opens its details.
+  - On the Climate dashboard they are in pop-ups instead; see "Climate, first tab" below.
 - **Colour carries state the same way everywhere:** green for fine, orange for a warning, red for action needed, cyan for water or cold, yellow for a light that is on.
 - **A dashboard tab prefers an icon to a name** where a fitting icon exists.
 - **Notifying automations** go to both phones, stay silent from 22:00 to 07:00 with a catch-up check at 07:00, and clear their notification when the condition ends. The owner prefers them as UI automations, made through the browser, over YAML in this repo.
@@ -61,6 +62,24 @@ The house card (`custom:nocturne-floorplan`, see [../cards/README.md](../cards/R
 - Checked live after the deploy (2026-11-16): the layer on a wide card, the same card height on all three floors, the bins against the calendar, and the partly cloudy drawing. See the README for what is still not verified.
 - The tank size in the car's config scales the fuel bar. The owner confirmed the value on 2026-11-16.
 - The letterbox is drawn as holding mail while the mail sensor's contact is on. That reading of the sensor was not checked (2026-11-16).
+
+## Climate, first tab
+
+Groups of cards that are read or changed rarely sit in Bubble Card pop-ups, each opened by a mushroom template card where the group used to be. The pop-ups are at the end of their section.
+
+| Button | Pop-up | Holds |
+|--------|--------|-------|
+| Boiler history | `#boiler-history` | The boiler's 24-hour history and hours-per-day charts. |
+| Batteries | `#batteries` | The battery cards for the radiator valves, the room sensors, and the outdoor and garage sensors. |
+| Tune the plan | `#heating-plan-tune` | The heating plan's controls; see [heating-plan.md](heating-plan.md). |
+| Heating automations | `#heating-automations` | The heating automation cards. |
+| Select scene | `#dehumidifier-scenes` | The four dehumidifier scenes. |
+| Dehumidifier automations | `#dehumidifier-automations` | The dehumidifier automation cards. |
+
+Some buttons summarise what their pop-up holds, and repeat its entity ids to do it. Change both together.
+- **Automation buttons** say how many of their automations are on, green when all are and grey otherwise. An id with no entity is left out of the count.
+- **Batteries** shows the lowest of the 17 batteries the three cards cover, red below 10 % and orange below 20 %. The three cards and the button read a missing or unavailable sensor as 101 %, so a battery device that has dropped off shows as fine.
+- **Select scene** names the scene applied last, read from the scenes' states (a scene's state is the time it was last applied). A target changed by hand since then does not show on it.
 
 ## Charts
 
