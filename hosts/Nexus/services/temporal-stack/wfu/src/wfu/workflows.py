@@ -275,7 +275,7 @@ class WaitForUpstream:
             # A park's record stays: only the owner deleting it un-parks the
             # key (M-29), and a restart parks again from it.
             parked = Phase.NEEDS_HUMAN in (s.phase, s.auth_return_phase)
-            if s.phase == Phase.HELD:
+            if Phase.HELD in (s.phase, s.auth_return_phase):
                 s.park_reason = None
             record = self._record(
                 Phase.CANCELLED, RecordNote.CANCELLED, uncounted=self._uncounted()
@@ -534,23 +534,29 @@ class WaitForUpstream:
     async def _leave_hold(self, phase: Phase) -> None:
         """Leave HELD for ``phase``, rewriting a written HELD record with
         ``phase`` first so the table no longer shows the hold. A failed
-        rewrite stays HELD for the next poll, unless the tracking issue is
-        unavailable (no table is shown then). Leaving for PREPARE or WAITING
-        ends an attempt in progress uncounted."""
+        rewrite stays HELD for the next poll (GitHub auth: AUTH_PARKED(github)
+        returning to HELD), unless the tracking issue is unavailable: the key
+        then leaves with the rewrite in ``pending_record``. Leaving for
+        PREPARE or WAITING ends an attempt in progress uncounted."""
         s = self._s
         uncounted = self._uncounted()
         s.park_reason = None
         if s.pending_record is None:
+            rewrite = self._record(phase, uncounted=uncounted)
             try:
-                await self._run(
-                    api.WRITE_RECORD, self._record(phase, uncounted=uncounted)
-                )
+                await self._run(api.WRITE_RECORD, rewrite)
             except ActivityError as err:
-                if _error_type(err) != errors.TRACKING_ISSUE_UNAVAILABLE:
+                kind = _error_type(err)
+                if kind != errors.TRACKING_ISSUE_UNAVAILABLE:
                     workflow.logger.warning("rewriting the held record failed")
                     s.park_reason = ParkReason.HELD_BEFORE_EDIT
+                    if kind == errors.GITHUB_AUTH_FAILED:
+                        self._auth_github()
                     return
-        s.pending_record = None
+                s.pending_record = rewrite
+        else:
+            # The HELD record was never written: nothing to undo.
+            s.pending_record = None
         if uncounted and phase in (Phase.PREPARE, Phase.WAITING):
             s.attempt = max(s.attempt - 1, 0)
         s.phase = phase
@@ -894,6 +900,12 @@ class WaitForUpstream:
         parked = record is not None and record.phase == Phase.NEEDS_HUMAN
         if not parked and await self._hold():
             return
+        if record is not None and record.phase == Phase.HELD:
+            # The hold is over (a release that could not rewrite the record,
+            # or a run that ended while held): the record must not say held.
+            s.pending_record = self._record(Phase.PREPARE, uncounted=False)
+            if not await self._retry_record():
+                return
         if pr is not None:
             await self._adopt_pr(found, pr, record)
             return
@@ -1412,7 +1424,8 @@ class WaitForUpstream:
         or FINAL, from any other phase to PREPARE.
         Meanwhile WAITING's checks run at its cadence: the gone rule, and a
         condition no longer met (WAITING, or with a PR the park of a flapped
-        re-check)."""
+        re-check). A failed or NEEDS_HUMAN check parks exactly as in WAITING;
+        that park is not a hold, and releasing the switch does not undo it."""
         s = self._s
         if not await self._retry_record():
             return
@@ -1437,7 +1450,11 @@ class WaitForUpstream:
         s.condition_checked_at = now
         presence = self._presence(scan)
         if presence == _Presence.GONE:
+            # Not a hold any more: a closing record or a park sets its own.
+            s.park_reason = None
             await self._gone()
+            if s.phase == Phase.HELD:
+                s.park_reason = ParkReason.HELD_BEFORE_EDIT
             return
         if presence == _Presence.ABSENT_ONCE:
             return

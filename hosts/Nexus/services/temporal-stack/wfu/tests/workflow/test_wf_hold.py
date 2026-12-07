@@ -8,11 +8,15 @@ from datetime import timedelta
 
 import pytest
 from temporalio import activity
+from temporalio.client import WorkflowFailureError
 
 from wfu import api, errors, timing
 from wfu.errors import LintDetails, SessionDetails
 from wfu.models import (
     BranchInfo,
+    PrInfo,
+    PrStatus,
+    RecordNote,
     CiFacts,
     CiState,
     CiStatus,
@@ -60,9 +64,12 @@ async def test_H01_met_and_held(ts2_env):
     async with Run(ts2_env, w) as r:
         await r.start()
         await r.until(Phase.HELD, step=M)
+        checks = w.calls[api.CHECK_CONDITION]
         await r.ff(timedelta(hours=5))
         state = await r.check(Phase.HELD)
         assert state.park_reason == ParkReason.HELD_BEFORE_EDIT
+        # WAITING's cadence counts from the hold's start: no check yet.
+        assert w.calls[api.CHECK_CONDITION] == checks
         [record] = held_records(w)
         assert record.park_reason == ParkReason.HELD_BEFORE_EDIT
         assert record.attempts_counted == 0 and w.record == record
@@ -157,6 +164,7 @@ async def test_H04_held_key_gone(ts2_env):
         await r.ff(POLL)
         await r.check(Phase.GONE, done=True)
         assert w.record is not None and w.record.phase == Phase.GONE
+        assert w.record.park_reason is None
         assert untouched(w)
 
 
@@ -388,3 +396,118 @@ async def test_H17_carried_final_pushes_nothing_while_held(ts2_env):
         await r.until(Phase.HELD, step=M)
         await r.check(Phase.HELD)
         assert untouched(w)
+
+
+async def test_H19_refused_pr_open_after_push(ts2_env):
+    w = World(new_key())
+
+    def push_then_hold(world, req):
+        result = world.push(req)
+        world.hold_switch = True
+        return result
+
+    w.script[api.PUSH_BRANCH] = [push_then_hold]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M)
+        state = await r.check(Phase.HELD)
+        assert state.held_from == Phase.PUSH and state.pending_push is not None
+        assert len(w.ref_updates) == 1 and w.prs_opened == []
+        assert w.refused[api.OPEN_OR_UPDATE_PR] == 1
+        w.hold_switch = False
+        await r.until(Phase.AWAIT_REVIEW, step=M, limit=120)
+        state = await r.check(Phase.AWAIT_REVIEW)
+        # The release re-pushed the same commit and opened the PR.
+        assert len(w.claude_jobs) == 1 and state.sessions_used == 1
+        assert len(w.ref_updates) == 1 and w.prs_opened == [100]
+
+
+@pytest.mark.parametrize(
+    ("status", "end"),
+    [(PrStatus.MERGED, Phase.DONE), (PrStatus.CLOSED, Phase.REJECTED)],
+)
+async def test_H20_ended_pr_settles_before_the_hold(ts2_env, status, end):
+    w = World(new_key(), hold_switch=True)
+    w.pr = PrInfo(100, status, False, sha(9))
+    w.branch = BranchInfo(w.key.branch, sha(9), sha(1), True)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(end, step=M)
+        await r.check(end, done=end == Phase.DONE)
+        assert w.calls[api.HOLD_BEFORE_EDIT] == 0 and not held_records(w)
+
+
+async def test_H21_held_reason_restored_after_unavailable_issue(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    w.script[api.WRITE_RECORD] = [
+        Fail(errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True)
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M)
+        assert (await r.state()).park_reason == ParkReason.TRACKING_ISSUE_UNAVAILABLE
+        await r.ff(timedelta(hours=2))
+        state = await r.check(Phase.HELD)
+        assert state.park_reason == ParkReason.HELD_BEFORE_EDIT
+        assert state.pending_record is None and len(held_records(w)) == 1
+
+
+async def cancelled(r: Run) -> None:
+    await r.handle().cancel()
+    with pytest.raises(WorkflowFailureError):
+        await r.handle().result()
+
+
+async def test_H22_cancel_while_held(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M)
+        await cancelled(r)
+        assert w.record is not None and w.record.phase == Phase.CANCELLED
+        assert w.record.note == RecordNote.CANCELLED and w.record.park_reason is None
+
+
+async def test_H22_cancel_while_auth_parked_from_held(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M)
+        w.github_ok = False
+        await r.ff(POLL)
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.HELD
+        w.github_ok = True
+        await cancelled(r)
+        assert w.record is not None and w.record.phase == Phase.CANCELLED
+        assert w.record.park_reason is None
+
+
+async def test_H23_release_rewrite_auth_failure_auth_parks(ts2_env):
+    w = World(new_key(), hold_switch=True)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M)
+        w.github_ok = False
+        w.hold_switch = False
+        await r.ff(H)
+        state = await r.check(Phase.AUTH_PARKED_GITHUB)
+        assert state.auth_return_phase == Phase.HELD
+        assert state.park_reason == ParkReason.HELD_BEFORE_EDIT
+        w.github_ok = True
+        await r.until(Phase.AWAIT_REVIEW, step=H)
+        await r.check(Phase.AWAIT_REVIEW)
+        assert [r.phase for r in w.records] == [Phase.HELD, Phase.PREPARE]
+
+
+async def test_H24_stale_held_record_rewritten_at_prepare(ts2_env):
+    w = World(new_key())
+    w.record = RecordComment(w.key, Phase.HELD, 0, 1, ParkReason.HELD_BEFORE_EDIT)
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        state = await r.check(Phase.AWAIT_REVIEW)
+        [rewrite] = w.records
+        assert rewrite.phase == Phase.PREPARE and rewrite.park_reason is None
+        assert (rewrite.attempts_counted, rewrite.sessions_used) == (0, 1)
+        assert state.sessions_used == 2

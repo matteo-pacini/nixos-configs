@@ -1,4 +1,5 @@
-"""Every row of the design's test matrix (§8.2) has at least one test.
+"""Every row of the design's test matrix (§8.2), and every hold-switch row (H),
+has at least one test.
 
 A test covers a row when one ``_``-separated part of its function name is the
 row ID, with the ``-`` dropped from Z IDs (``test_Z01_…``).
@@ -36,6 +37,11 @@ MATRIX = [
 ]
 
 
+HOLD = _ids("H", 24)
+"""The hold switch's rows (``test_wf_hold.py``, ``core/test_hold.py``,
+``runner/test_runner_relay.py``), beyond §8.2."""
+
+
 def covered_ids(root: Path) -> set[str]:
     ids = set()
     for path in root.rglob("test_*.py"):
@@ -51,3 +57,8 @@ def test_every_matrix_row_has_a_test():
     missing = [i for i in MATRIX if i not in covered_ids(Path(__file__).parent)]
     print("matrix rows without a test:", " ".join(missing) or "none")
     assert not missing, f"matrix rows without a test: {' '.join(missing)}"
+
+
+def test_every_hold_row_has_a_test():
+    missing = [i for i in HOLD if i not in covered_ids(Path(__file__).parent)]
+    assert not missing, f"hold rows without a test: {' '.join(missing)}"

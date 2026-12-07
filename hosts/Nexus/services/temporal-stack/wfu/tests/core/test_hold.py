@@ -42,9 +42,11 @@ async def test_H11_table_and_record_after_hold(world):
     [body] = [c["body"] for c in world.hub.comments_on(590) if "`held`" in c["body"]]
     assert "parked" not in body and "Delete this comment" not in body
     # Rewritten on release: no longer in the table, its counts still read.
-    await world.run(activities.write_record, RecordComment(KEY, Phase.WAITING, 0, 1))
-    await world.run(activities.render_tracking_issue)
-    assert f"`{KEY.key}`" not in world.hub.issues[(REPO, 590)]["body"]
+    for phase in (Phase.WAITING, Phase.PUSH, Phase.FINAL):
+        rewrite = RecordComment(KEY, phase, 0, 1)
+        await world.run(activities.write_record, rewrite)
+        await world.run(activities.render_tracking_issue)
+        assert f"`{KEY.key}`" not in world.hub.issues[(REPO, 590)]["body"], phase
     found = await world.run(activities.find_record_for_key, KEY)
     assert found.record.sessions_used == 1
 
