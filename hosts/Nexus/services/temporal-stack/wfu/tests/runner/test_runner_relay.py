@@ -40,10 +40,9 @@ pytestmark = pytest.mark.act
 
 
 @pytest.fixture
-async def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    path = tmp_path / "runner.sock"
-    monkeypatch.setenv("WFU_RUNNER_SOCKET", str(path))
-    async with FakeRunner(path) as runner:
+async def fake(runner_socket: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("WFU_RUNNER_SOCKET", str(runner_socket))
+    async with FakeRunner(runner_socket) as runner:
         yield runner
 
 

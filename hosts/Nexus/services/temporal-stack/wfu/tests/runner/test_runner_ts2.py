@@ -78,15 +78,14 @@ async def client():
 
 
 async def edit(
-    client, tmp_path: Path, monkeypatch, scripts: list, hold: bool = False
+    client, runner_socket: Path, monkeypatch, scripts: list, hold: bool = False
 ) -> tuple[list, FakeRunner]:
     monkeypatch.setattr(timing, "CLAUDE_EDIT_RETRY_FIRST", timedelta(milliseconds=50))
-    path = tmp_path / "runner.sock"
-    monkeypatch.setenv("WFU_RUNNER_SOCKET", str(path))
+    monkeypatch.setenv("WFU_RUNNER_SOCKET", str(runner_socket))
     req = ClaudeEditRequest(
         key=KEY, attempt=1, job_id=str(uuid.uuid4()), base_sha="b" * 40
     )
-    async with FakeRunner(path) as fake:
+    async with FakeRunner(runner_socket) as fake:
         fake.scripts = list(scripts)
         fake.hold = hold
         out = await client.execute_workflow(
@@ -95,10 +94,12 @@ async def edit(
     return out, fake
 
 
-async def test_A12_ts2_busy_refusals_then_success(client, tmp_path, monkeypatch, core):
+async def test_A12_ts2_busy_refusals_then_success(
+    client, runner_socket, monkeypatch, core
+):
     out, fake = await edit(
         client,
-        tmp_path,
+        runner_socket,
         monkeypatch,
         [None, None, None, PROGRESS0 + PROGRESS1 + result()],
     )
@@ -107,19 +108,19 @@ async def test_A12_ts2_busy_refusals_then_success(client, tmp_path, monkeypatch,
 
 
 async def test_A12_ts2_busy_cap_trips_across_server_retries(
-    client, tmp_path, monkeypatch, core
+    client, runner_socket, monkeypatch, core
 ):
     monkeypatch.setattr(timing, "CLAUDE_EDIT_MAX_BUSY", 3)
-    out, fake = await edit(client, tmp_path, monkeypatch, [None] * 6)
+    out, fake = await edit(client, runner_socket, monkeypatch, [None] * 6)
     assert out == [errors.RUNNER_BUSY, True, [{"sessions_started": 0}]]
     assert len(fake.scripts) == 3
 
 
 async def test_A07_ts2_run_cap_and_sessions_across_server_retries(
-    client, tmp_path, monkeypatch, core
+    client, runner_socket, monkeypatch, core
 ):
     crash = PROGRESS0 + PROGRESS1
-    out, fake = await edit(client, tmp_path, monkeypatch, [crash] * 4)
+    out, fake = await edit(client, runner_socket, monkeypatch, [crash] * 4)
     assert out == [
         errors.RUNNER_FAILED,
         True,
@@ -129,20 +130,20 @@ async def test_A07_ts2_run_cap_and_sessions_across_server_retries(
 
 
 async def test_G05_ts2_github_auth_failure_reaches_the_workflow_unretried(
-    client, tmp_path, monkeypatch, core
+    client, runner_socket, monkeypatch, core
 ):
     async def prepare_bundle(key, base_sha, fresh_base):
         core.calls.append(("prepare_bundle",))
         raise ApplicationError("token", type=errors.GITHUB_AUTH_FAILED)
 
     monkeypatch.setattr(sys.modules["wfu.repo"], "prepare_bundle", prepare_bundle)
-    out, fake = await edit(client, tmp_path, monkeypatch, [])
+    out, fake = await edit(client, runner_socket, monkeypatch, [])
     assert out[0] == errors.GITHUB_AUTH_FAILED
     assert core.calls == [("prepare_bundle",)]
 
 
 async def test_A08_ts2_heartbeat_timeouts_hit_the_run_cap(
-    client, tmp_path, monkeypatch, core
+    client, runner_socket, monkeypatch, core
 ):
     # The runner goes silent after the session starts, and the server's
     # heartbeat timeout (1s) fires well before the relay's read deadline
@@ -150,7 +151,7 @@ async def test_A08_ts2_heartbeat_timeouts_hit_the_run_cap(
     monkeypatch.setattr(timing, "CLAUDE_EDIT_HEARTBEAT", timedelta(seconds=1))
     monkeypatch.setattr(timing, "RUNNER_HEARTBEAT", timedelta(seconds=2))
     stall = PROGRESS0 + PROGRESS1
-    out, fake = await edit(client, tmp_path, monkeypatch, [stall] * 4, hold=True)
+    out, fake = await edit(client, runner_socket, monkeypatch, [stall] * 4, hold=True)
     assert out == [
         errors.RUNNER_FAILED,
         True,
@@ -160,12 +161,12 @@ async def test_A08_ts2_heartbeat_timeouts_hit_the_run_cap(
 
 
 async def test_A13_ts2_non_ascii_diff_is_policy_violation_not_payload_error(
-    client, tmp_path, monkeypatch, core
+    client, runner_socket, monkeypatch, core
 ):
     diff = "diff --git a/x b/x\n+" + "\u00e9" * (protocol.MAX_DIFF // 2 - 100) + "\n"
     assert len(diff.encode()) <= protocol.MAX_DIFF
     big = PROGRESS0 + PROGRESS1 + result(diff=diff)
-    out, fake = await edit(client, tmp_path, monkeypatch, [big] * 4)
+    out, fake = await edit(client, runner_socket, monkeypatch, [big] * 4)
     assert out == [
         errors.POLICY_VIOLATION,
         False,
