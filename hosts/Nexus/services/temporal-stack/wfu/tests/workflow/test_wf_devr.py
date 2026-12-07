@@ -5,6 +5,8 @@ seconds-long timing profile."""
 import asyncio
 import os
 import signal
+import tempfile
+import time
 from collections.abc import AsyncIterator
 from datetime import timedelta
 
@@ -74,13 +76,17 @@ class Server:
 
 
 @pytest_asyncio.fixture(loop_scope="module")
-async def server(tmp_path) -> AsyncIterator[Server]:
-    srv = Server(os.path.join(tmp_path, "temporal.db"))
-    srv.env = await start_server(srv.db)
-    try:
-        yield srv
-    finally:
-        await srv.env.shutdown()
+async def server() -> AsyncIterator[Server]:
+    # On tmpfs, not tmp_path: on a busy disk SQLite's fsyncs outlast the
+    # server's persistence deadlines and it drops its shard. A SIGKILLed
+    # server's writes are in the page cache on either.
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
+        srv = Server(os.path.join(tmp, "temporal.db"))
+        srv.env = await start_server(srv.db)
+        try:
+            yield srv
+        finally:
+            await srv.env.shutdown()
 
 
 async def reboot_in(server: Server, phase: str, monkeypatch) -> None:
@@ -128,8 +134,10 @@ async def test_R18_server_restart_after_can(server, monkeypatch):
 
 
 def kill_server(db: str) -> None:
-    """SIGKILL the dev server process serving ``db``: no graceful stop."""
-    killed = 0
+    """SIGKILL the dev server process serving ``db``: no graceful stop.
+    Returns once it has exited, so a server started next on ``db`` does not
+    find the database still locked (SQLITE_BUSY)."""
+    killed = []
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -140,8 +148,19 @@ def kill_server(db: str) -> None:
             continue
         if db.encode() in argv:
             os.kill(int(pid), signal.SIGKILL)
-            killed += 1
-    assert killed == 1, killed
+            killed.append(pid)
+    assert len(killed) == 1, killed
+    # kill() returns before the process has exited. A zombie has: its locks
+    # are released; the SDK reaps it later.
+    for _ in range(600):
+        try:
+            with open(f"/proc/{killed[0]}/stat") as f:
+                if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                    return
+        except OSError:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"dev server {killed[0]} still running 30 s after SIGKILL")
 
 
 async def test_R12_server_killed_with_claude_in_flight(server, monkeypatch):
