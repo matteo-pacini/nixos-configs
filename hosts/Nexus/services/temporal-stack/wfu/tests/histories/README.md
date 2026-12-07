@@ -18,6 +18,7 @@ F7), and the manifest pins it too.
 | directory | source | timing profile |
 |---|---|---|
 | `1f7a98a/` | TS2 (temporal-cli 1.10.1), `WFU_EXPORT_HISTORIES` set, tests `C01`, `C02` (WAITING over 30 days, each run of about 20 polls ended by the server's continue-as-new suggestion: production's shape), `A04` (eight dead-token retries), `G10` ×2, `P11` (three lint fails), `U08` ×2, `U14` ×2 (each: the cancelled chain and the restarted one), `Z03` ×2 (restart from a real park; draft PR without a record), `N01` (WAITING over several 12h polls), `N03` (AUTH_PARKED, then a NEEDS_HUMAN loop without a PR over several 6h polls), `N05` (AWAIT_REVIEW past the interval switch), `H02` (HELD by the hold switch, then released: PREPARE → EDIT → PUSH → DONE), `H06` (HELD across continue-as-new at every iteration, then released) | `wfu.timing` defaults, except as `profiles.json` lists: `U14` sets `CLAUDE_EDIT_HEARTBEAT` and `PUSH_HEARTBEAT` to 2s; `N01`, `N03`, `N05`, `H06` set `CAN_TEST_ITERATIONS` (2, 1, 2, 1); `N05` sets `AWAIT_REVIEW_POLL` 12h, `AWAIT_REVIEW_FAST_FOR` 2d, `AWAIT_REVIEW_SLOW_POLL` 1d |
+| `fc1d655/` | TS2 (temporal-cli 1.10.1), `WFU_EXPORT_HISTORIES` set, tests `H12` (the switch goes on while `claude_edit` retries: refused, HELD), `H13` (the same for `push_branch`, then released back to PUSH), `H15` (held at FINAL with the last patch, released back to FINAL: draft PR) | `wfu.timing` defaults |
 
 Before the first merge, fixtures were replaced five times (a pre-release
 exception to the rule above): `8127428/` by `56f664b/` after the review
