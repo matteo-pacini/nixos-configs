@@ -324,9 +324,10 @@ async def push(req: PushRequest) -> PushResult:
         lease = await _compare(req, c, remote)
         if lease is not _DONE:
             await repo.validate_base(req.base_sha, master)
-            if remote is None and not await _first_parent_of_master(
-                req.base_sha, master
-            ):
+            # A stale branch (already on master) is replaced like an absent
+            # one, so its replacement is a new branch too.
+            new_branch = remote is None or await repo.branch_info(key) is None
+            if new_branch and not await _first_parent_of_master(req.base_sha, master):
                 raise repo.patch_error("a new branch's base must be a master tip")
         lock = await repo.lock_revs(master)
     if lease is _DONE and not req.final:

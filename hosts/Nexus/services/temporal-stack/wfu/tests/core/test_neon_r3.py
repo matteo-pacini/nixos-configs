@@ -179,3 +179,25 @@ async def test_P17_stale_branch_already_on_master_is_replaced(world):
     res = await _push(world)
     assert world.remote.head(KEY.branch) == res.head
     assert world.remote.q("rev-parse", f"{res.head}^") == world.base
+
+
+async def test_P04_replacing_a_stale_branch_needs_a_master_tip_base(world):
+    r = world.remote
+    old = r.q("rev-parse", "master")
+    side = r.commit(
+        "side", {"docs/side.txt": "s\n"}, "docs(test): side", base=world.base
+    )
+    r.git("fetch", "-q", "origin")
+    r.git("checkout", "-q", "-B", "master", "origin/master")
+    r.git("commit", "-q", "--allow-empty", "-m", "docs(test): main line")
+    r.git("merge", "-q", "--no-ff", "-m", "chore(test): merge side", "origin/side")
+    r.git("push", "-q", "origin", "HEAD:refs/heads/master")
+    r.git("push", "-q", "origin", f"{old}:refs/heads/{KEY.branch}")
+    # side is on master only through a merge's second parent.
+    diff = r.diff(side, {"overlays/a.nix": "{ pkgs, ... }:\n{\n  bar = 1;\n}\n"})
+    with pytest.raises(ApplicationError) as info:
+        await world.run(
+            activities.push_branch, world.req(base_sha=side, start_sha=side, diff=diff)
+        )
+    assert info.value.type == errors.PATCH_DOES_NOT_APPLY
+    assert world.remote.head(KEY.branch) == old
