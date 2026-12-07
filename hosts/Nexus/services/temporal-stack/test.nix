@@ -262,6 +262,8 @@ pkgs.testers.runNixOSTest {
             GITHUB_APP_CLIENT_ID = lib.mkForce "Iv1.test";
             WFU_APP_SLUG = lib.mkForce "wfu-test";
             WFU_BOT_USER_ID = lib.mkForce "4242";
+            # The e2e starts held whatever the production default is.
+            WFU_HOLD_BEFORE_EDIT = lib.mkForce "1";
           };
           serviceConfig.ExecStart = lib.mkForce "${
             pkgs.python3.withPackages (_: [ wfu.package ])
@@ -725,15 +727,17 @@ pkgs.testers.runNixOSTest {
             assert "`held`" in held and "hold switch" in held and "Delete this comment" not in held, held
             assert sessions() == "0"
 
-            # A runtime drop-in in /run: the switch is off until the container
-            # restarts below; from then on it is on again, which WAIT_CI,
-            # AWAIT_REVIEW and DONE do not consult.
-            host.succeed(ac(
+            # Release: a runtime drop-in in /run turns the switch off. The
+            # container restart below wipes /run, so the drop-in is created
+            # again after it and the key stays released for the rest of the
+            # e2e (WAIT_CI's and AWAIT_REVIEW's marker updates go through).
+            release = ac(
                 "mkdir -p /run/systemd/system/wfu-worker.service.d"
                 " && printf '[Service]\\nEnvironment=WFU_HOLD_BEFORE_EDIT=0\\n'"
                 " > /run/systemd/system/wfu-worker.service.d/hold.conf"
                 " && systemctl daemon-reload && systemctl restart wfu-worker"
-            ))
+            )
+            host.succeed(release)
             wait_phase("wait_ci", timeout=600)
             st = ctl("state")
             assert len(st["pulls"]) == 1, st["pulls"]
@@ -747,10 +751,16 @@ pkgs.testers.runNixOSTest {
             host.succeed("systemctl restart container@agent.service")
             host.wait_for_unit("container@agent.service")
             worker_up()
+            host.succeed(release)
+            worker_up()
+            assert "WFU_HOLD_BEFORE_EDIT=0" in host.succeed(ac("systemctl show -p Environment wfu-worker"))
             wait_phase("wait_ci")
 
             ctl("ci-green", sha=commits[0]["sha"], branch=pr["head"]["ref"])
             wait_phase("await_review")
+            # Released after the restart: AWAIT_REVIEW's marker update went through.
+            [marker] = [c["body"] for c in ctl("state")["comments"] if c["issue"] == pr["number"] and "wfu:log" in c["body"]]
+            assert '"await_review_started_at": null' not in marker, marker
             ctl("merge", number=pr["number"])
             wait_phase("done")
             host.wait_until_succeeds(
