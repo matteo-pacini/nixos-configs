@@ -2,7 +2,9 @@
 killed and restarted on the same database file, with real time and a
 seconds-long timing profile."""
 
+import asyncio
 import os
+import signal
 from collections.abc import AsyncIterator
 from datetime import timedelta
 
@@ -11,8 +13,10 @@ import pytest_asyncio
 from temporalio.testing import WorkflowEnvironment
 
 from wfu import api, timing
-from wfu_crash import PHASES, run_scenario, short_activity_timeouts
+from wfu.models import Phase
+from wfu_crash import PHASES, entered, run_scenario, short_activity_timeouts
 from wfu_harness import Run, _binary
+from wfu_world import World, new_key
 
 pytestmark = [pytest.mark.devr, pytest.mark.asyncio(loop_scope="module")]
 
@@ -121,3 +125,49 @@ async def test_R17_server_restart_auth_parked(server, monkeypatch):
 
 async def test_R18_server_restart_after_can(server, monkeypatch):
     await reboot_in(server, PHASES[8], monkeypatch)
+
+
+def kill_server(db: str) -> None:
+    """SIGKILL the dev server process serving ``db``: no graceful stop."""
+    killed = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            continue
+        if db.encode() in argv:
+            os.kill(int(pid), signal.SIGKILL)
+            killed += 1
+    assert killed == 1, killed
+
+
+async def test_R12_server_killed_with_claude_in_flight(server, monkeypatch):
+    for name, value in PROFILE.items():
+        monkeypatch.setattr(timing, name, value)
+    short_activity_timeouts(monkeypatch)
+    w = World(new_key())
+    w.hold[api.CLAUDE_EDIT] = asyncio.Event()
+    assert server.env is not None
+    async with Run(server.env, w) as r:
+        await r.start(settle=False)
+        await entered(w, api.CLAUDE_EDIT)
+        kill_server(server.db)
+        # Worker 1 is abandoned, not shut down; its held activity never
+        # reports. A new server on the same file and a new worker take over.
+        abandoned = (r._workers, r._tasks)
+        server.env = await start_server(server.db)
+        r.env, r.client = server.env, server.env.client
+        await r.start_workers()
+        w.hold[api.CLAUDE_EDIT].set()
+        try:
+            await r.until(Phase.AWAIT_REVIEW, step=S, limit=120)
+            w.merge()
+            await r.check(Phase.DONE, done=True)
+            assert len({j.job_id for j in w.claude_jobs}) == 1
+            assert len(w.ref_updates) == 1 and w.prs_opened == [100]
+        finally:
+            for task in abandoned[1]:
+                task.cancel()
