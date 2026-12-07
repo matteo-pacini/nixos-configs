@@ -67,8 +67,8 @@ async def test_P14_message_closing_keyword_or_mention_rejected(world, body, fact
     assert world.remote.head(KEY.branch) is None
 
 
-async def test_A13_message_with_plain_upstream_url_accepted(world):
-    msg = "fix(x): drop\n\nUpstream https://github.com/up/stream/pull/1 is merged.\n"
+async def test_A13_message_with_upstream_url_in_backticks_accepted(world):
+    msg = "fix(x): drop\n\nUpstream `https://github.com/up/stream/pull/1` is merged.\n"
     assert (await world.run(activities.push_branch, world.req(message=msg))).head
 
 
