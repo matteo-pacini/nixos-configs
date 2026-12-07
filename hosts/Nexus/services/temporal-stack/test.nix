@@ -677,6 +677,7 @@ pkgs.testers.runNixOSTest {
             hello()
 
         with subtest("WaitForUpstream end to end: WAITING, HELD, released, DONE, the agent restarted in WAIT_CI"):
+            import datetime
             import hashlib
             tcli = f"{TCLI} --address 127.0.0.1:7233"
             wid = "wfu-" + hashlib.sha256(b"merged github.com/up/stream/1").hexdigest()[:16]
@@ -699,10 +700,10 @@ pkgs.testers.runNixOSTest {
             def sessions():
                 return host.succeed(ac("cat /var/lib/claude-runner/stub.log 2>/dev/null | grep -c argv || true")).strip()
 
-            # A held phase cell of the tracking table (record comments say
-            # "`held`, attempts").
-            fetch_state = "curl -sS -f -X POST http://127.0.0.1:8080/ctl/state"
-            held_row = shlex.quote("| `held` |")
+            def table_held():
+                # A held phase cell of the tracking table (record comments say
+                # "`held`, attempts"); ctl fails the test if fakegh does.
+                return "| `held` |" in ctl("state")["tracking_issue"]["body"]
 
             def worker_up():
                 host.wait_until_succeeds(ac("systemctl is-active wfu-worker"), timeout=120)
@@ -716,15 +717,17 @@ pkgs.testers.runNixOSTest {
             ctl("upstream-merged")
             wait_phase("held", timeout=600)
             host.succeed(tc(f"{tcli} schedule trigger --schedule-id wfu-reconcile"))
-            internet.wait_until_succeeds(f"{fetch_state} | grep -qF {held_row}", timeout=120)
+            retry(lambda _: table_held(), timeout=datetime.timedelta(seconds=120))
             st = ctl("state")
             assert st["pulls"] == [], st["pulls"]
             assert not [b for b in st["branches"] if b.startswith("wait-for/")], st["branches"]
             [held] = record_bodies()
-            assert "`held`" in held and "`held_before_edit`" in held, held
+            assert "`held`" in held and "hold switch" in held and "Delete this comment" not in held, held
             assert sessions() == "0"
 
-            # A runtime drop-in: the switch the module sets is off until reboot.
+            # A runtime drop-in in /run: the switch is off until the container
+            # restarts below; from then on it is on again, which WAIT_CI,
+            # AWAIT_REVIEW and DONE do not consult.
             host.succeed(ac(
                 "mkdir -p /run/systemd/system/wfu-worker.service.d"
                 " && printf '[Service]\\nEnvironment=WFU_HOLD_BEFORE_EDIT=0\\n'"
@@ -769,7 +772,7 @@ pkgs.testers.runNixOSTest {
             [record] = record_bodies()
             assert "`done`" in record and "held" not in record, record
             host.succeed(tc(f"{tcli} schedule trigger --schedule-id wfu-reconcile"))
-            internet.wait_until_succeeds(f"! {fetch_state} | grep -qF {held_row}", timeout=120)
+            retry(lambda _: not table_held(), timeout=datetime.timedelta(seconds=120))
             assert "<!-- wfu:table -->" in ctl("state")["tracking_issue"]["body"]
             assert sessions() == "1", sessions()
     except Exception:

@@ -56,9 +56,11 @@ let
     slug = "matteopacini-nixos-configs-bot";
     botUserId = "365894721";
   };
-  # While on, WaitForUpstream stops each key in HELD before any Claude edit,
-  # push or PR: bot PRs must wait until bot-PR CI hardening is on master and
-  # the Bot fence ruleset is enabled. Held keys proceed once it is off.
+  # While on, WaitForUpstream makes no Claude edit, no push and no PR create or
+  # update; keys stop in HELD (parks may still comment on and draft an existing
+  # PR). Bot PRs must wait until bot-PR CI hardening is on master and the Bot
+  # fence ruleset is enabled. Held keys proceed once it is off. The worker
+  # holds unless the variable is exactly "0".
   holdBeforeEdit = true;
 
   isolation = {
