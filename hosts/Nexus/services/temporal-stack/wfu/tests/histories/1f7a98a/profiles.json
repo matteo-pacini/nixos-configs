@@ -1,0 +1,12 @@
+{
+  "test_N01_long_waiting": {"CAN_TEST_ITERATIONS": 2},
+  "test_N03_can_in_auth_parked_and_parked": {"CAN_TEST_ITERATIONS": 1},
+  "test_N05_await_review_interval_switch": {
+    "CAN_TEST_ITERATIONS": 2,
+    "AWAIT_REVIEW_POLL": 43200,
+    "AWAIT_REVIEW_FAST_FOR": 172800,
+    "AWAIT_REVIEW_SLOW_POLL": 86400
+  },
+  "test_H06_can_while_held": {"CAN_TEST_ITERATIONS": 1},
+  "test_U14_ui_cancel": {"CLAUDE_EDIT_HEARTBEAT": 2, "PUSH_HEARTBEAT": 2}
+}
