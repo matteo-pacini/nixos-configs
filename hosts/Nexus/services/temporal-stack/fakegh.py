@@ -244,6 +244,9 @@ async def main() -> None:
                     for p in pulls
                     if p["state"] == "open"
                 },
+                "branches": remote.q(
+                    "for-each-ref", "--format=%(refname:short)", "refs/heads/"
+                ).split(),
                 "master_tag_file": remote.show("master", TAG_FILE),
                 "tracking_issue": hub.issues[(REPO, 590)],
             }

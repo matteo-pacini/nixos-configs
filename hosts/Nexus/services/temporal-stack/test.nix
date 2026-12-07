@@ -11,7 +11,8 @@
 # proxy checks) over TLS from a test CA. Also test-only: the GitHub App's IDs
 # and a throwaway key, a stub claude CLI (the runner's tests' stub_claude.py
 # playing one scripted removal), and the worker's timing shortened to
-# seconds.
+# seconds. The e2e runs first with the module's hold switch on, then turns it
+# off with a runtime drop-in.
 #
 # Network: one LAN segment carrying a private node (lan, 192.168.1.2) and an
 # "internet" node on a public-looking address (internet, 203.0.113.10). The
@@ -141,6 +142,7 @@ let
     timing.CI_POLL_FIRST = 5 * s
     timing.CI_POLL_FAST = 5 * s
     timing.AWAIT_REVIEW_POLL = 5 * s
+    timing.HOLD_POLL = 5 * s
     worker.main()
   '';
   web = port: {
@@ -674,7 +676,7 @@ pkgs.testers.runNixOSTest {
             wait_worker()
             hello()
 
-        with subtest("WaitForUpstream end to end: WAITING to DONE, the agent restarted in WAIT_CI"):
+        with subtest("WaitForUpstream end to end: WAITING, HELD, released, DONE, the agent restarted in WAIT_CI"):
             import hashlib
             tcli = f"{TCLI} --address 127.0.0.1:7233"
             wid = "wfu-" + hashlib.sha256(b"merged github.com/up/stream/1").hexdigest()[:16]
@@ -691,6 +693,17 @@ pkgs.testers.runNixOSTest {
                 query = shlex.quote(f"WorkflowId='{wid}' AND WfuState='{phase}'")
                 host.wait_until_succeeds(tc(f"{tcli} workflow list -q {query} -o json | grep -q workflowId"), timeout=timeout)
 
+            def record_bodies():
+                return [c["body"] for c in ctl("state")["comments"] if c["issue"] == 590 and f"wfu:record {wid[4:]} " in c["body"]]
+
+            def sessions():
+                return host.succeed(ac("cat /var/lib/claude-runner/stub.log 2>/dev/null | grep -c argv || true")).strip()
+
+            # A held phase cell of the tracking table (record comments say
+            # "`held`, attempts").
+            fetch_state = "curl -sS -f -X POST http://127.0.0.1:8080/ctl/state"
+            held_row = shlex.quote("| `held` |")
+
             def worker_up():
                 host.wait_until_succeeds(ac("systemctl is-active wfu-worker"), timeout=120)
                 host.wait_until_succeeds(tc(f"{tcli} schedule describe --schedule-id wfu-reconcile"), timeout=120)
@@ -701,6 +714,23 @@ pkgs.testers.runNixOSTest {
             assert ctl("state")["pulls"] == []
 
             ctl("upstream-merged")
+            wait_phase("held", timeout=600)
+            host.succeed(tc(f"{tcli} schedule trigger --schedule-id wfu-reconcile"))
+            internet.wait_until_succeeds(f"{fetch_state} | grep -qF {held_row}", timeout=120)
+            st = ctl("state")
+            assert st["pulls"] == [], st["pulls"]
+            assert not [b for b in st["branches"] if b.startswith("wait-for/")], st["branches"]
+            [held] = record_bodies()
+            assert "`held`" in held and "`held_before_edit`" in held, held
+            assert sessions() == "0"
+
+            # A runtime drop-in: the switch the module sets is off until reboot.
+            host.succeed(ac(
+                "mkdir -p /run/systemd/system/wfu-worker.service.d"
+                " && printf '[Service]\\nEnvironment=WFU_HOLD_BEFORE_EDIT=0\\n'"
+                " > /run/systemd/system/wfu-worker.service.d/hold.conf"
+                " && systemctl daemon-reload && systemctl restart wfu-worker"
+            ))
             wait_phase("wait_ci", timeout=600)
             st = ctl("state")
             assert len(st["pulls"]) == 1, st["pulls"]
@@ -734,12 +764,14 @@ pkgs.testers.runNixOSTest {
             assert st["branch_pushes"] == {pr["head"]["ref"]: 1}, st["branch_pushes"]
             assert "up/stream#1" not in st["master_tag_file"], st["master_tag_file"]
             assert [c for c in st["comments"] if c["issue"] == pr["number"]], st["comments"]
-            # Records are written for parked keys only; Reconcile rendered the
-            # table.
-            assert "<!-- wfu:table -->" in st["tracking_issue"]["body"], st["tracking_issue"]
-            assert not [c for c in st["comments"] if f"wfu:record {wid[4:]} " in c["body"]], st["comments"]
-            sessions = host.succeed(ac("grep -c argv /var/lib/claude-runner/stub.log")).strip()
-            assert sessions == "1", sessions
+            # The held record, never deleted, was rewritten on release and
+            # closed at DONE; the table no longer lists the key.
+            [record] = record_bodies()
+            assert "`done`" in record and "held" not in record, record
+            host.succeed(tc(f"{tcli} schedule trigger --schedule-id wfu-reconcile"))
+            internet.wait_until_succeeds(f"! {fetch_state} | grep -qF {held_row}", timeout=120)
+            assert "<!-- wfu:table -->" in ctl("state")["tracking_issue"]["body"]
+            assert sessions() == "1", sessions()
     except Exception:
         dump()
         raise

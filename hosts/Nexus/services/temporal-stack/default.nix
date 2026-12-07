@@ -56,6 +56,10 @@ let
     slug = "matteopacini-nixos-configs-bot";
     botUserId = "365894721";
   };
+  # While on, WaitForUpstream stops each key in HELD before any Claude edit,
+  # push or PR: bot PRs must wait until bot-PR CI hardening is on master and
+  # the Bot fence ruleset is enabled. Held keys proceed once it is off.
+  holdBeforeEdit = true;
 
   isolation = {
     privateUsers = "pick";
@@ -453,6 +457,7 @@ in
           WFU_BOT_USER_ID = githubApp.botUserId;
           WFU_STATE_DIR = "/var/lib/wfu";
           WFU_RUNNER_SOCKET = runnerSocket;
+          WFU_HOLD_BEFORE_EDIT = if holdBeforeEdit then "1" else "0";
         };
         serviceConfig = {
           ExecStart = "${wfu.package}/bin/wfu-worker";
