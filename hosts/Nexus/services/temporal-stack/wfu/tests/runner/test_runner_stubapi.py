@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from claude_agent_sdk import ResultMessage, query
-from runner_harness import Runner, Source, git, request
+from runner_harness import Runner, Source, extend, git, request
 from stub_api import StubApi
 
 from wfu import errors
@@ -118,7 +118,8 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
                 new_string="y",
             ),
             use(23, "Read", file_path="~root/.bashrc"),
-            use(24, "StructuredOutput", **ANSWER),
+            use(24, "Write", file_path="sub/.git/config", content="[core]\n"),
+            use(25, "StructuredOutput", **ANSWER),
         ]
     )
     http, url = await api.start()
@@ -158,7 +159,7 @@ async def test_A14_tool_surface_denies_escapes_and_has_no_bash(
         assert SECRET not in found and "secret.txt" not in found, (n, found)
         assert "/proc" not in found and "environ" not in found, (n, found)
     assert "host.nix" in text(results["toolu_12"])
-    for n in range(17, 24):
+    for n in range(17, 25):
         block = results[f"toolu_{n:02}"]
         assert block.get("is_error") is True, (n, block)
         assert SECRET not in text(block), n
@@ -228,3 +229,75 @@ async def test_A04_real_cli_auth_refusal_starts_no_counted_session(
         errors.CLAUDE_AUTH_FAILED,
         0,
     )
+
+
+def overloaded() -> dict:
+    return {
+        "status": 529,
+        "body": {
+            "type": "error",
+            "error": {"type": "overloaded_error", "message": "Overloaded"},
+        },
+        "headers": {"x-should-retry": "false"},
+    }
+
+
+async def test_A01_real_cli_overload_without_a_tool_call_is_uncounted(
+    tmp_path: Path, source: Source
+):
+    api = StubApi([overloaded()] * 20)
+    http, url = await api.start()
+    try:
+        runner = Runner(tmp_path, Path(os.environ["WFU_CLAUDE_BIN"]))
+        runner.extra_env = cli_env(url)
+        run = await runner.run([], request(source), source.bundle)
+    finally:
+        await http.cleanup()
+    assert isinstance(run.final, Failure), run.final
+    assert (run.final.error_type, run.final.sessions_started) == (
+        errors.RUNNER_FAILED,
+        0,
+    )
+
+
+async def test_A14_real_cli_deletes_a_patch_without_reading_it(
+    tmp_path: Path, source: Source
+):
+    src = extend(source, {"patches/demo.patch": "UPSTREAM-TEXT\n"})
+    api = StubApi(
+        [
+            use(1, "Read", file_path="host.nix"),
+            use(2, "Read", file_path="patches/demo.patch"),
+            use(3, "Grep", pattern="UPSTREAM-TEXT", output_mode="content"),
+            use(4, "Glob", pattern="patches/*"),
+            use(5, "mcp__wfu__git_rm", paths=["patches/demo.patch"]),
+            use(
+                6,
+                "Edit",
+                file_path="host.nix",
+                old_string="  # the tag\n  workaround = true;\n",
+                new_string="",
+            ),
+            use(7, "mcp__wfu__git_diff"),
+            use(8, "mcp__wfu__git_commit", message="fix(nexus): drop the demo patch"),
+            use(9, "StructuredOutput", status="removed", summary="s", risk_notes="r"),
+        ]
+    )
+    http, url = await api.start()
+    try:
+        runner = Runner(tmp_path, Path(os.environ["WFU_CLAUDE_BIN"]))
+        runner.extra_env = cli_env(url)
+        run = await runner.run(
+            [], request(src, start_sha=src.sha, base_sha=src.sha), src.bundle
+        )
+    finally:
+        await http.cleanup()
+    results = tool_results(api)
+    assert results["toolu_02"].get("is_error") is True
+    for n in range(1, 9):
+        assert "UPSTREAM-TEXT" not in text(results[f"toolu_{n:02}"]), n
+    assert results["toolu_05"].get("is_error") is not True
+    assert "deleted file mode" in text(results["toolu_07"])
+    assert isinstance(run.final, Result), run.final
+    assert "deleted file mode" in run.final.diff
+    assert "-  workaround = true;" in run.final.diff

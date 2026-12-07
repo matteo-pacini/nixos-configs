@@ -14,12 +14,12 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 
 import pytest
-from runner_harness import JOB_ID, REMOVED, Runner, Source, git, request
+from runner_harness import JOB_ID, REMOVED, Runner, Source, extend, git, request
 
 from wfu import claude_relay, errors, protocol
 from wfu.models import ClaudeStatus
 from wfu.protocol import Failure, Result
-from wfu.runner.session import deny_reason
+from wfu.runner.session import TASK_RULES, deny_reason
 
 pytestmark = pytest.mark.run
 
@@ -342,6 +342,7 @@ async def test_A14_cli_options(runner: Runner, source: Source):
         "mcp__wfu__git_status",
         "mcp__wfu__git_diff",
         "mcp__wfu__git_commit",
+        "mcp__wfu__git_rm",
         "mcp__wfu__nixfmt_fix",
     }
     assert flag("--permission-mode") == "dontAsk"
@@ -353,7 +354,7 @@ async def test_A14_cli_options(runner: Runner, source: Source):
     assert json.loads(flag("--settings")) == {
         "permissions": {
             "blockReadsOutsideWorkingDirectories": True,
-            "deny": ["Read(./.git/**)", "Edit(./.git/**)"],
+            "deny": ["Read(./.git/**)", "Edit(./.git/**)", "Read(./patches/**)"],
         }
     }
     assert (flag("--model"), flag("--effort")) == ("opus", "medium")
@@ -365,6 +366,8 @@ async def test_A14_cli_options(runner: Runner, source: Source):
     ]
     append = flag("--append-system-prompt")
     assert "Repo rules here." in append and "mcp__wfu__git_commit" in append
+    assert "upstream ref outside backticks in the commit message" in append
+    assert "mcp__wfu__git_rm without reading it" in append
     assert invocation["cwd"] == os.path.realpath(
         runner.state / "jobs" / JOB_ID / "repo"
     )
@@ -393,6 +396,9 @@ DENIED = [
     ("Edit", {"file_path": ".git/config", "old_string": "a", "new_string": "b"}),
     ("Write", {"file_path": "link/secret", "content": ""}),
     ("Bash", {"command": "env"}),
+    ("Write", {"file_path": "sub/.git/config", "content": ""}),
+    ("Read", {"file_path": "patches/demo.patch"}),
+    ("Grep", {"pattern": "x", "path": "patches"}),
 ]
 ALLOWED = [
     ("Read", {"file_path": "host.nix"}),
@@ -478,7 +484,7 @@ async def test_A01_rejection_continued_on_overage_then_max_turns_is_budget(
     failed(run, errors.CLAUDE_BUDGET_EXCEEDED, 1)
 
 
-async def test_A01_rejection_then_execution_error_is_a_counted_crash(
+async def test_A01_rejection_then_execution_error_without_a_tool_is_uncounted(
     runner: Runner, source: Source
 ):
     scenario = [
@@ -487,7 +493,7 @@ async def test_A01_rejection_then_execution_error_is_a_counted_crash(
         {"exit": 1},
     ]
     run = await runner.run(scenario, request(source), source.bundle)
-    failed(run, errors.RUNNER_FAILED, 1)
+    failed(run, errors.RUNNER_FAILED, 0)
 
 
 async def test_A04_unreadable_credential_is_auth_failed_without_a_session(
@@ -586,3 +592,104 @@ async def test_A12_busy_refusal_exits_cleanly_when_the_relay_closes(
         run = await runner.run(REMOVE, request(source), source.bundle)
     failed(run, errors.RUNNER_BUSY, 0)
     assert run.returncode == 0
+
+
+async def test_A01_api_error_without_a_tool_call_is_uncounted(
+    runner: Runner, source: Source
+):
+    run = await runner.run(
+        api_error("server_error", 500), request(source), source.bundle
+    )
+    failed(run, errors.RUNNER_FAILED, 0)
+
+
+async def test_A07_relay_gone_kills_the_cli_before_any_heartbeat_write(
+    runner: Runner, source: Source
+):
+    # A heartbeat far beyond the deadline below: only the EOF watcher can
+    # kill the CLI in time, not a failed heartbeat write.
+    runner.heartbeat = 120
+    proc, writer, task, cli_pid = await _stall(runner, source)
+    task.cancel()
+    writer.close()
+    assert await asyncio.to_thread(_gone, cli_pid, 5)
+    assert await asyncio.to_thread(proc.wait, 5) == -signal.SIGKILL
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("tool", "inputs", "denied"),
+    [
+        ("Write", {"file_path": "sub/.git/config"}, True),
+        ("Edit", {"file_path": "a/b/.git/hooks/pre-commit"}, True),
+        ("Grep", {"path": "vendor/.git"}, True),
+        ("Read", {"file_path": "patches/x/002.patch"}, True),
+        ("Grep", {"path": "patches"}, True),
+        ("Write", {"file_path": "sub/.gitignore"}, False),
+        ("Read", {"file_path": ".github/workflows/x.yml"}, False),
+        ("Read", {"file_path": "overlays/patches.nix"}, False),
+    ],
+)
+def test_A14_deny_reason_nested_git_and_patches(tmp_path, tool, inputs, denied):
+    repo = os.path.realpath(tmp_path)
+    assert (deny_reason(repo, tool, inputs) is not None) is denied
+
+
+@pytest.mark.skipif(shutil.which("nixfmt") is None, reason="nixfmt not on PATH")
+async def test_A14_nixfmt_fix_refuses_outside_and_symlinked_paths(
+    runner: Runner, source: Source, tmp_path
+):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    unformatted = "{ a=1;\n}\n"
+    (outside / "x.nix").write_text(unformatted)
+    src = extend(source, {}, links={"link.nix": str(outside / "x.nix")})
+    scenario = [
+        {
+            "mcp": {
+                "tool": "nixfmt_fix",
+                "args": {"paths": ["../../../../outside/x.nix"]},
+            }
+        },
+        {"mcp": {"tool": "nixfmt_fix", "args": {"paths": ["link.nix"]}}},
+        *REMOVE,
+    ]
+    run = await runner.run(
+        scenario, request(src, start_sha=src.sha, base_sha=src.sha), src.bundle
+    )
+    replies = [e["reply"]["result"] for e in run.log if e.get("mcp") == "nixfmt_fix"]
+    assert [r.get("isError") for r in replies] == [True, True]
+    assert (outside / "x.nix").read_text() == unformatted
+
+
+async def test_A14_git_rm_deletes_a_patch_without_showing_its_text(
+    runner: Runner, source: Source
+):
+    src = extend(source, {"patches/demo.patch": "UPSTREAM-TEXT\n"})
+    scenario = [
+        TOOL_USE,
+        {"mcp": {"tool": "git_rm", "args": {"paths": ["../x"]}}},
+        {"mcp": {"tool": "git_rm", "args": {"paths": ["patches/demo.patch"]}}},
+        {"write": {"path": "host.nix", "content": REMOVED}},
+        {"mcp": {"tool": "git_diff", "args": {}}},
+        *REMOVE[2:],
+    ]
+    run = await runner.run(
+        scenario, request(src, start_sha=src.sha, base_sha=src.sha), src.bundle
+    )
+    rm = [e["reply"]["result"] for e in run.log if e.get("mcp") == "git_rm"]
+    assert rm[0].get("isError") is True and rm[1].get("isError") is not True
+    (diff_reply,) = [
+        e["reply"]["result"] for e in run.log if e.get("mcp") == "git_diff"
+    ]
+    shown = diff_reply["content"][0]["text"]
+    assert "deleted file mode" in shown and "UPSTREAM-TEXT" not in shown
+    assert isinstance(run.final, Result), run.final
+    assert "deleted file mode" in run.final.diff
+    assert "-UPSTREAM-TEXT" in run.final.diff
+
+
+@pytest.mark.unit
+def test_A14_task_rules_quote_core_commit_message_lint():
+    push = pytest.importorskip("wfu.push")
+    assert f'"{push.MESSAGE_UPSTREAM_REF}"' in TASK_RULES

@@ -25,7 +25,7 @@ JOB_ID = "0b1f2c3d-0000-4000-8000-000000000001"
 HERE = Path(__file__).parent
 LAUNCH = (
     "import datetime, wfu.timing as t;"
-    "t.RUNNER_HEARTBEAT = datetime.timedelta(seconds=0.2);"
+    "t.RUNNER_HEARTBEAT = datetime.timedelta(seconds={heartbeat});"
     "from wfu.runner import main; main()"
 )
 ORIGINAL = "{ pkgs, ... }:\n{\n  # the tag\n  workaround = true;\n  keep = 1;\n}\n"
@@ -68,6 +68,24 @@ def source(tmp_path: Path) -> Source:
     git(path, "bundle", "create", "--quiet", "../repo.bundle", "--all")
     sha = git(path, "rev-parse", "HEAD").strip()
     return Source(path, sha, (tmp_path / "repo.bundle").read_bytes())
+
+
+def extend(
+    src: Source, files: dict[str, str], links: dict[str, str] | None = None
+) -> Source:
+    """``src`` with ``files`` and symlinks ``links`` (path -> target)
+    committed on top, re-bundled."""
+    for path, text in files.items():
+        (src.path / path).parent.mkdir(parents=True, exist_ok=True)
+        (src.path / path).write_text(text)
+    for path, target in (links or {}).items():
+        os.symlink(target, src.path / path)
+    git(src.path, "add", ".")
+    git(src.path, "commit", "--quiet", "-m", "extend")
+    bundle = src.path.parent / "extended.bundle"
+    git(src.path, "bundle", "create", "--quiet", str(bundle), "--all")
+    sha = git(src.path, "rev-parse", "HEAD").strip()
+    return Source(src.path, sha, bundle.read_bytes())
 
 
 def request(src: Source, **kw) -> RunnerRequest:
@@ -114,6 +132,8 @@ class Runner:
         self.extra_env: dict[str, str] = {}
         self.launch_prefix = ""
         """Python run in the runner process before ``LAUNCH``."""
+        self.heartbeat = 0.2
+        """The runner's ``RUNNER_HEARTBEAT``, in seconds."""
         self.state = self.tmp / "state"
         self.state.mkdir()
         self.log_path = self.tmp / "stub.log"
@@ -130,7 +150,11 @@ class Runner:
         env.pop("CREDENTIALS_DIRECTORY", None)
         env.update(self.extra_env)
         proc = subprocess.Popen(
-            [sys.executable, "-c", self.launch_prefix + LAUNCH],
+            [
+                sys.executable,
+                "-c",
+                self.launch_prefix + LAUNCH.format(heartbeat=self.heartbeat),
+            ],
             stdin=theirs,
             stdout=theirs,
             env=env,
