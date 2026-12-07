@@ -66,6 +66,7 @@ COMMENT = "comment"
 CONVERT_TO_DRAFT = "convert_to_draft"
 WRITE_RECORD = "write_record"
 RENDER_TRACKING_ISSUE = "render_tracking_issue"
+HOLD_BEFORE_EDIT = "hold_before_edit"
 
 
 @activity.defn(name=SCAN_MASTER)
@@ -152,6 +153,13 @@ async def write_record(record: RecordComment) -> None:
 async def render_tracking_issue() -> None:
     """Rewrite the tracking issue body as the table derived from the
     records."""
+    raise NotImplementedError
+
+
+@activity.defn(name=HOLD_BEFORE_EDIT)
+async def hold_before_edit() -> bool:
+    """Whether the hold switch is on: keys that would edit, push or open a
+    PR are HELD instead."""
     raise NotImplementedError
 
 
@@ -290,5 +298,14 @@ def activity_options(name: str, condition: Condition | None = None) -> dict[str,
         CONVERT_TO_DRAFT: notice,
         WRITE_RECORD: notice,
         RENDER_TRACKING_ISSUE: notice,
+        HOLD_BEFORE_EDIT: {
+            "start_to_close_timeout": t.FIND_RECORD_TIMEOUT,
+            "retry_policy": _retry(
+                t.FIND_RECORD_RETRY_FIRST,
+                t.FIND_RECORD_RETRY_MAX,
+                t.READ_MAX_ATTEMPTS,
+                (),
+            ),
+        },
     }
     return {"task_queue": TASK_QUEUE} | table[name]

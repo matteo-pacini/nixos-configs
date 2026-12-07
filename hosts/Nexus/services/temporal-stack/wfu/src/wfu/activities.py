@@ -484,6 +484,11 @@ async def render_tracking_issue() -> None:
     await records.render_tracking_issue()
 
 
+@activity.defn(name=api.HOLD_BEFORE_EDIT)
+async def hold_before_edit() -> bool:
+    return os.environ.get("WFU_HOLD_BEFORE_EDIT") == "1"
+
+
 ACTIVITIES = [
     scan_master,
     check_condition,
@@ -498,5 +503,6 @@ ACTIVITIES = [
     convert_to_draft,
     write_record,
     render_tracking_issue,
+    hold_before_edit,
 ]
 """Every activity on queue ``wfu``."""

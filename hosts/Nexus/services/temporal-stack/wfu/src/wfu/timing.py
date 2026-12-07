@@ -44,6 +44,8 @@ AWAIT_REVIEW_SLOW_POLL = timedelta(hours=6)
 PARKED_POLL = timedelta(hours=6)
 GITHUB_AUTH_PROBE = timedelta(hours=6)
 CLAUDE_AUTH_RETRY = timedelta(hours=12)
+HOLD_POLL = timedelta(hours=1)
+"""How often a HELD key re-reads the hold switch."""
 
 # ClaudeUsageLimit: sleep clamp(reset_at + MARGIN, MIN, MAX), FALLBACK
 # without reset_at.

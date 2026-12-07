@@ -186,7 +186,8 @@ class BranchInfo:
 class ParkReason(StrEnum):
     """Why a workflow parked; written to the record and the PR marker.
     ADOPTED_DRAFT: PREPARE found an open draft bot PR whose record and marker
-    give no park reason."""
+    give no park reason. HELD_BEFORE_EDIT: the hold switch keeps the key in
+    HELD; it is not a NEEDS_HUMAN park."""
 
     CONDITION_NEEDS_HUMAN = "condition_needs_human"
     REF_NOT_FOUND = "ref_not_found"
@@ -207,6 +208,7 @@ class ParkReason(StrEnum):
     GITHUB_AUTH = "github_auth"
     CLAUDE_AUTH = "claude_auth"
     ADOPTED_DRAFT = "adopted_draft"
+    HELD_BEFORE_EDIT = "held_before_edit"
 
 
 class Phase(StrEnum):
@@ -225,6 +227,7 @@ class Phase(StrEnum):
     REJECTED = "rejected"
     AUTH_PARKED_GITHUB = "auth_parked_github"
     AUTH_PARKED_CLAUDE = "auth_parked_claude"
+    HELD = "held"
     DONE = "done"
     GONE = "gone"
     CANCELLED = "cancelled"

@@ -150,6 +150,8 @@ class World:
     record: RecordComment | None = None
     non_bot_commit: bool = False
     github_ok: bool = True
+    hold_switch: bool = False
+    """hold_before_edit's answer."""
     next_pr: int = 100
     script: dict[str, list[Any]] = field(default_factory=lambda: defaultdict(list))
     broken: dict[str, Fail] = field(default_factory=dict)
@@ -230,7 +232,7 @@ class World:
         self.calls[name] += 1
         if name in self.broken:
             raise self.broken[name].error()
-        if name != api.CLAUDE_EDIT and not self.github_ok:
+        if name not in (api.CLAUDE_EDIT, api.HOLD_BEFORE_EDIT) and not self.github_ok:
             raise ApplicationError("auth", type=errors.GITHUB_AUTH_FAILED)
         queue = self.script.get(name)
         if not queue:
@@ -416,6 +418,11 @@ class World:
             w._scripted(api.RENDER_TRACKING_ISSUE)
             w.renders += 1
 
+        @activity.defn(name=api.HOLD_BEFORE_EDIT)
+        async def hold_before_edit() -> bool:
+            hit, value = w._scripted(api.HOLD_BEFORE_EDIT)
+            return value if hit else w.hold_switch
+
         return [
             scan_master,
             check_condition,
@@ -431,6 +438,7 @@ class World:
             convert_to_draft,
             write_record,
             render_tracking_issue,
+            hold_before_edit,
         ]
 
 
