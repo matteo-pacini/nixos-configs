@@ -202,6 +202,7 @@ async def test_H06_can_while_held(ts2_env, monkeypatch):
         assert len(held_records(w)) == 1
 
 
+@pytest.mark.slow
 async def test_H07_held_at_prepare_keeps_its_open_pr(ts2_env):
     w = World(new_key())
     async with Run(ts2_env, w) as r:
@@ -554,6 +555,7 @@ async def test_H26_release_rewrite_unavailable_stays_pending(ts2_env):
         assert state.park_reason is None and w.prs_opened == [100]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "failure",
     [

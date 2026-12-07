@@ -88,6 +88,7 @@ async def test_A03_weekly_limit_across_can(ts2_env, monkeypatch):
         assert len(w.claude_jobs) == 2
 
 
+@pytest.mark.slow
 async def test_A04_dead_token(ts2_env):
     w = World(new_key())
     # The runner counts a dead-token end only when a tool ran: none did.
@@ -221,6 +222,7 @@ async def test_A15_claude_edit_past_timeouts(ts2_env, monkeypatch):
         assert (await r.facts()).activities[api.CLAUDE_EDIT] == 2
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("after", "timer"),
     [

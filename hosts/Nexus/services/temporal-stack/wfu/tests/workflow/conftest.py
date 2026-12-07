@@ -1,4 +1,7 @@
-"""One server per test file (one clock): module-scoped environments."""
+"""Module-scoped environments: one server (one clock) for the tests of a file
+that run in a row in one process. Under xdist each TS2 test is a work unit of
+its own (tests/conftest.py), so it may get a server to itself; a TS1 file
+stays whole."""
 
 from collections.abc import AsyncIterator
 

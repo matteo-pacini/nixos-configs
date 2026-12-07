@@ -59,6 +59,7 @@ async def test_X04_never_starts(ts2_env):
         assert w.pr is not None and w.pr.draft
 
 
+@pytest.mark.slow
 async def test_X05_stuck(ts2_env, monkeypatch):
     monkeypatch.setattr(timing, "CI_POLL_SLOW", timedelta(minutes=30))
     w = World(new_key(), ci=ci(CiState.PENDING))
@@ -145,6 +146,7 @@ async def test_X13_conflict_at_attempt_3(ts2_env):
         assert [j.attempt for j in w.claude_jobs] == [1, 2, 3]
 
 
+@pytest.mark.slow
 async def test_X14_infra_nobody_reruns(ts2_env, monkeypatch):
     monkeypatch.setattr(timing, "CI_POLL_SLOW", timedelta(minutes=30))
     w = World(new_key(), ci=ci(CiState.INFRA))

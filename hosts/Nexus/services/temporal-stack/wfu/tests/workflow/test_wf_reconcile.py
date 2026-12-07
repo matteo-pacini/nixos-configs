@@ -117,6 +117,7 @@ async def test_K06_zero_keys_once(ts2_env):
         assert (await r.facts()).activities[api.SCAN_MASTER] == 2
 
 
+@pytest.mark.slow
 async def test_K07_scan_fails_for_24h(ts2_env, monkeypatch):
     monkeypatch.setattr(timing, "SCAN_MASTER_RETRY_MAX", timedelta(hours=6))
     w = waiting_world()
@@ -174,6 +175,7 @@ async def test_K09_reconcile_scan_fails(ts2_env):
         assert w.started == [w.key] and w.renders == 2
 
 
+@pytest.mark.slow
 async def test_K09_reconcile_render_fails_after_starts(ts2_env):
     w = waiting_world()
     w.script[api.RENDER_TRACKING_ISSUE] = [Fail(errors.GITHUB_TRANSIENT)] * 5

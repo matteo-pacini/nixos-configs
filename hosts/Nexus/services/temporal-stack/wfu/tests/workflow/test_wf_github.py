@@ -305,6 +305,7 @@ async def test_G08_auth_fail_during_park_from_edit(ts2_env):
         assert len(w.claude_jobs) == 2
 
 
+@pytest.mark.slow
 async def test_G08_auth_fail_during_recheck_park(ts2_env):
     w = World(new_key())
     w.script[api.CONVERT_TO_DRAFT] = [auth_dies]

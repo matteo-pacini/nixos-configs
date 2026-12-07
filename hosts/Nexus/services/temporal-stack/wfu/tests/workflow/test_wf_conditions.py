@@ -31,6 +31,7 @@ async def test_C01_merged_met_first_poll(ts2_env):
         assert w.prs_opened == [100] and len(w.ref_updates) == 1
 
 
+@pytest.mark.slow
 async def test_C02_met_after_30_days(ts2_env):
     w = World(new_key(), verdict=Verdict.PENDING)
     async with Run(ts2_env, w) as r:
@@ -209,6 +210,7 @@ async def test_C20_check_fails_for_two_days(ts2_env, monkeypatch):
         assert (await r.facts()).activities[api.CHECK_CONDITION] == 1
 
 
+@pytest.mark.slow
 async def test_C22_condition_flaps_in_await_review(ts2_env):
     w = World(new_key())
     async with Run(ts2_env, w) as r:
@@ -224,6 +226,7 @@ async def test_C22_condition_flaps_in_await_review(ts2_env):
         ]
 
 
+@pytest.mark.slow
 async def test_C22_condition_flaps_in_wait_ci(ts2_env, monkeypatch):
     monkeypatch.setattr(timing, "CONDITION_RECHECK", timedelta(hours=1))
     w = World(new_key(), ci=ci(CiState.PENDING))

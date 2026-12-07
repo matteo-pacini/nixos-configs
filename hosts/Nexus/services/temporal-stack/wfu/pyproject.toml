@@ -29,4 +29,5 @@ markers = [
   "stubapi: the real claude-code CLI against a loopback Messages API",
   "unit: pure functions",
   "replay: Replayer over committed histories",
+  "slow: a TS2 row of 30 s or more, dispatched first under xdist",
 ]
