@@ -48,13 +48,13 @@ let
   wfu = import ./wfu { inherit pkgs; };
   runnerSocket = "/run/claude-runner.sock";
   proxyPort = 8888;
-  # The WaitForUpstream GitHub App (design §6.4): empty until it is created
-  # and installed. clientId is on the App's settings page, slug is its URL
-  # name, and botUserId is the id field of `gh api '/users/<slug>[bot]'`.
+  # The WaitForUpstream GitHub App (design §6.4). clientId is on the App's
+  # settings page, slug is its URL name, and botUserId is the id field of
+  # `gh api '/users/<slug>[bot]'`.
   githubApp = {
-    clientId = "";
-    slug = "";
-    botUserId = "";
+    clientId = "Iv23lilAbYDrGhc4hyTr";
+    slug = "matteopacini-nixos-configs-bot";
+    botUserId = "365894721";
   };
 
   isolation = {
