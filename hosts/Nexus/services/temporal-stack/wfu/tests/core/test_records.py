@@ -52,6 +52,42 @@ async def test_I05_write_record_twice_one_comment(world):
     assert len(world.hub.comments_on(590)) == 1
 
 
+async def test_I05_write_record_alone_refreshes_the_table(world):
+    await world.run(
+        activities.write_record,
+        rec(phase=Phase.HELD, park_reason=ParkReason.HELD_BEFORE_EDIT),
+    )
+    table = world.hub.issues[(REPO, 590)]["body"]
+    assert f"`{KEY.key}` | `held`" in table
+
+
+async def test_I05_concurrent_write_records_both_in_the_table(world):
+    await asyncio.gather(
+        world.run(activities.write_record, rec()),
+        world.run(activities.write_record, rec(OTHER)),
+    )
+    table = world.hub.issues[(REPO, 590)]["body"]
+    assert f"`{KEY.key}`" in table and f"`{OTHER.key}`" in table
+
+
+@pytest.mark.parametrize("failure", ["patch_502", "unexpected"])
+async def test_I05_failed_table_refresh_keeps_the_record_write(
+    world, monkeypatch, caplog, failure
+):
+    if failure == "patch_502":
+        world.hub.fail("PATCH", r"/issues/590$", 502)
+    else:
+
+        async def boom() -> None:
+            raise RuntimeError("render broke")
+
+        monkeypatch.setattr(activities.records, "render_tracking_issue", boom)
+    await world.run(activities.write_record, rec())
+    assert len(world.hub.comments_on(590)) == 1
+    assert f"`{KEY.key}`" not in (world.hub.issues[(REPO, 590)]["body"] or "")
+    assert "refreshing the tracking issue table failed" in caplog.text
+
+
 async def test_K04_forged_record_ignored(world):
     forged = render.record_comment(KEY, rec(phase=Phase.DONE), [])
     world.hub.add_comment(590, forged, user=OWNER, app=None)

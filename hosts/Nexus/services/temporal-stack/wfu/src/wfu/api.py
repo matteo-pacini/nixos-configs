@@ -145,7 +145,9 @@ async def convert_to_draft(key: TagKey) -> None:
 
 @activity.defn(name=WRITE_RECORD)
 async def write_record(record: RecordComment) -> None:
-    """Create or update the key's record comment on the tracking issue."""
+    """Create or update the key's record comment on the tracking issue, then
+    refresh the tracking issue table best-effort: a failed refresh is logged
+    and does not fail the activity."""
     raise NotImplementedError
 
 

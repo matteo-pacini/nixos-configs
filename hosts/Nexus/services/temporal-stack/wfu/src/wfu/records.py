@@ -14,6 +14,9 @@ from wfu import errors, github, render
 from wfu.models import AttemptLog, Phase, PrInfo, PrStatus, RecordComment, TagKey
 
 _key_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+# Without it, a render that read the comments before another key's record
+# was written could PATCH after that key's own render and drop its row.
+_render_lock = asyncio.Lock()
 
 
 def key_lock(key: TagKey) -> asyncio.Lock:
@@ -162,7 +165,14 @@ tracking-issue table leaves their records out."""
 
 async def render_tracking_issue() -> None:
     """Rewrite the tracking issue body as the table derived from the records
-    not in an ENDED phase, PREPARE, WAITING, PUSH or FINAL, if it changed."""
+    not in an ENDED phase, PREPARE, WAITING, PUSH or FINAL, if it changed.
+    Renders in this process run one at a time, so the last one includes
+    every record written before it started."""
+    async with _render_lock:
+        await _render()
+
+
+async def _render() -> None:
     await check_tracking_issue()
     records = [
         r

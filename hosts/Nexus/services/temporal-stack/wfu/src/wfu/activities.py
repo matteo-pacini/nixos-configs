@@ -480,6 +480,11 @@ async def _require_known(key: TagKey) -> None:
 async def write_record(record: RecordComment) -> None:
     await _require_known(record.key)
     await records.put_record(record.key, record=record)
+    try:
+        await records.render_tracking_issue()
+    except Exception:
+        # Reconcile renders again; a retry here would rewrite the record.
+        activity.logger.exception("refreshing the tracking issue table failed")
 
 
 @activity.defn(name=api.RENDER_TRACKING_ISSUE)
