@@ -24,7 +24,7 @@ from claude_agent_sdk import (
     tool,
 )
 
-from wfu import errors
+from wfu import errors, policy
 from wfu.models import ClaudeStatus
 from wfu.protocol import RunnerRequest
 from wfu.runner.git import GitError, git
@@ -219,17 +219,31 @@ def mcp_server(repo: str, home: str, start_sha: str):
 
     @tool(
         "git_rm",
-        "Delete these tracked repository files and stage the deletion.",
+        "Delete these tracked regular files (exact paths, no globs) and stage"
+        " the deletion; protected paths are refused.",
         {"paths": list[str]},
     )
     async def git_rm(args: dict[str, Any]) -> dict[str, Any]:
         paths = args.get("paths")
         if not isinstance(paths, list) or not paths or len(paths) > 50:
             return _text("paths must list 1-50 files", is_error=True)
+        files = []
         for path in paths:
             if not _inside_repo(repo, path) or path.startswith("-"):
                 return _text(f"not a repository file: {path!r}", is_error=True)
-        return run_git("rm", "--quiet", "--", *paths)
+            rel = os.path.normpath(path)
+            if policy.is_denied(rel):
+                return _text(f"{rel} is protected and may not change", is_error=True)
+            try:
+                entry = git(repo, home, "ls-files", "--stage", "--", rel).splitlines()
+            except GitError as e:
+                return _text(f"git failed: {e}", is_error=True)
+            if len(entry) != 1 or not entry[0].endswith(f"\t{rel}"):
+                return _text(f"not one tracked file: {rel}", is_error=True)
+            if entry[0].split(" ", 1)[0] not in ("100644", "100755"):
+                return _text(f"not a regular file: {rel}", is_error=True)
+            files.append(rel)
+        return run_git("rm", "--quiet", "--", *files)
 
     @tool(
         "git_commit",

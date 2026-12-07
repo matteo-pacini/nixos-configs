@@ -17,13 +17,15 @@ class GitError(Exception):
 
 def env(home: str) -> dict[str, str]:
     """The environment of every git process (and of the Claude CLI's own git
-    calls): no system or global config, no prompts, the bot identity."""
+    calls): no system or global config, no prompts, pathspecs taken
+    literally (no globs or ``:(magic)``), the bot identity."""
     return {
         "PATH": os.environ.get("PATH", ""),
         "HOME": home,
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
+        "GIT_LITERAL_PATHSPECS": "1",
         "LC_ALL": "C",
         "GIT_AUTHOR_NAME": BOT_NAME,
         "GIT_AUTHOR_EMAIL": BOT_EMAIL,
