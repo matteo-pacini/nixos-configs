@@ -239,9 +239,10 @@ let
         export HOME=$TMPDIR
         # One worker (each runs its own Temporal servers) per CPU the build
         # may use, at most 36, Nexus' budget. nproc counts the CPU affinity
-        # (4 on GitHub's runners) and, where /sys is mounted, a cgroup v2
-        # cpu.max quota rounded up; the Nix sandbox has no /sys, so a quota
-        # counts only in an unsandboxed run. NIX_BUILD_CORES is ignored:
+        # (4 on GitHub's runners) and, where a cgroup v2 filesystem is
+        # mounted, a cpu.max quota rounded to the nearest CPU (at least 1);
+        # the Nix sandbox mounts none, so a quota counts only in an
+        # unsandboxed run. NIX_BUILD_CORES is ignored:
         # --cores does not bound this check, and the default (8 on Nexus)
         # would cap it there.
         workers=$(nproc)
