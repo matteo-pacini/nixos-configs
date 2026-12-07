@@ -37,7 +37,7 @@ MATRIX = [
 ]
 
 
-HOLD = _ids("H", 24)
+HOLD = _ids("H", 27)
 """The hold switch's rows (``test_wf_hold.py``, ``core/test_hold.py``,
 ``runner/test_runner_relay.py``), beyond §8.2."""
 

@@ -511,3 +511,72 @@ async def test_H24_stale_held_record_rewritten_at_prepare(ts2_env):
         assert rewrite.phase == Phase.PREPARE and rewrite.park_reason is None
         assert (rewrite.attempts_counted, rewrite.sessions_used) == (0, 1)
         assert state.sessions_used == 2
+
+
+async def test_H25_prepare_rewrite_unavailable_is_not_a_park(ts2_env):
+    w = World(new_key())
+    w.record = RecordComment(w.key, Phase.HELD, 0, 1, ParkReason.HELD_BEFORE_EDIT)
+    w.script[api.WRITE_RECORD] = [
+        Fail(errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True)
+    ]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        state = await r.check(Phase.AWAIT_REVIEW)
+        assert state.park_reason is None
+        assert w.log is not None and w.log.park_reason is None
+        # The rewrite stays pending for a later write.
+        assert state.pending_record is not None
+        assert state.pending_record.phase == Phase.PREPARE
+
+
+async def test_H26_release_rewrite_unavailable_stays_pending(ts2_env):
+    w = World(new_key())
+
+    def edit_then_hold(world, req):
+        world.hold_switch = True
+        return removed(world, req)
+
+    w.script[api.CLAUDE_EDIT] = [edit_then_hold]
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.HELD, step=M)
+        await r.ff(timedelta(hours=2))
+        assert len(held_records(w)) == 1
+        w.script[api.WRITE_RECORD] = [
+            Fail(errors.TRACKING_ISSUE_UNAVAILABLE, non_retryable=True)
+        ]
+        w.hold_switch = False
+        await r.until(Phase.AWAIT_REVIEW, step=M, limit=120)
+        state = await r.check(Phase.AWAIT_REVIEW)
+        assert state.pending_record is not None
+        assert state.pending_record.phase == Phase.PUSH
+        assert state.park_reason is None and w.prs_opened == [100]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        Fail("PrStateDown"),
+        Fail(errors.GITHUB_AUTH_FAILED, non_retryable=True),
+    ],
+    ids=["transient", "auth"],
+)
+async def test_H27_held_reason_kept_when_gone_read_fails(ts2_env, failure):
+    w = World(new_key())
+    async with Run(ts2_env, w) as r:
+        await r.start()
+        await r.until(Phase.AWAIT_REVIEW, step=M)
+        w.hold_switch = True
+        assert w.pr is not None
+        w.pr = replace(w.pr, number=101)
+        await r.until(Phase.HELD, step=timedelta(minutes=30))
+        w.remove_tag()
+        await r.ff(POLL)
+        w.advance_master()
+        w.broken[api.PR_STATE] = failure
+        await r.ff(POLL)
+        await r.ff(2 * H)
+        state = await r.state()
+        held = Phase.HELD in (state.phase, state.auth_return_phase)
+        assert held and state.park_reason == ParkReason.HELD_BEFORE_EDIT, state

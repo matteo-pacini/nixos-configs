@@ -58,8 +58,9 @@ let
   };
   # While on, WaitForUpstream makes no Claude edit, no push and no PR create or
   # update; keys stop in HELD. Comments and draft conversion on an existing PR
-  # still happen. A failed or NEEDS_HUMAN condition check while held parks the
-  # key as in WAITING; that park is not a hold, and turning this off does not
+  # still happen. While held, a failed or NEEDS_HUMAN condition check parks the
+  # key as in WAITING, and a PENDING one with an open PR parks it as
+  # condition_flapped; such a park is not a hold, and turning this off does not
   # undo it. Bot PRs must wait until bot-PR CI hardening is on master and the
   # Bot fence ruleset is enabled. Held keys proceed once it is off. The worker
   # holds unless the variable is exactly "0".

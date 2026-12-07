@@ -904,8 +904,12 @@ class WaitForUpstream:
             # The hold is over (a release that could not rewrite the record,
             # or a run that ended while held): the record must not say held.
             s.pending_record = self._record(Phase.PREPARE, uncounted=False)
+            reason = s.park_reason
             if not await self._retry_record():
                 return
+            # Not a park: an unavailable tracking issue leaves the rewrite
+            # pending, and no park reason.
+            s.park_reason = reason
         if pr is not None:
             await self._adopt_pr(found, pr, record)
             return
@@ -1453,7 +1457,7 @@ class WaitForUpstream:
             # Not a hold any more: a closing record or a park sets its own.
             s.park_reason = None
             await self._gone()
-            if s.phase == Phase.HELD:
+            if Phase.HELD in (s.phase, s.auth_return_phase):
                 s.park_reason = ParkReason.HELD_BEFORE_EDIT
             return
         if presence == _Presence.ABSENT_ONCE:
