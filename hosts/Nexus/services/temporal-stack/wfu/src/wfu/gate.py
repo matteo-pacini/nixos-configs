@@ -118,7 +118,10 @@ def evaluate(
             out.append(("control_char_path", c.path))
         if policy.is_denied(c.path) or policy.is_denied(c.old_path):
             out.append(("denied_path", c.path))
-        old, new = Counter(map(_norm, c.old)), Counter(map(_norm, c.new))
+        # Whitespace is insignificant only in Nix; elsewhere (shell, Lua,
+        # YAML) a reindented line is a changed line.
+        norm = _norm if c.path.endswith(".nix") else str
+        old, new = Counter(map(norm, c.old)), Counter(map(norm, c.new))
         genuinely_new = new - old
         new_total += genuinely_new.total()
         new_bytes += sum(len(line.encode()) * n for line, n in genuinely_new.items())

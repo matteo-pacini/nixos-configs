@@ -35,9 +35,11 @@ PARSE_ERROR = "parse error"
 NOT_FORMATTED = "not formatted"
 MESSAGE_CLOSES = "closing keyword before a ref in the commit message"
 MESSAGE_MENTION = "mention in the commit message"
+MESSAGE_UPSTREAM_REF = "upstream ref outside backticks in the commit message"
 LINT_MESSAGES = tags.LINT_MESSAGES + (
     MESSAGE_CLOSES,
     MESSAGE_MENTION,
+    MESSAGE_UPSTREAM_REF,
     BAD_SUBJECT,
     FOREIGN_CLOSE,
     COMMITS_FAILED,
@@ -56,6 +58,12 @@ _CLOSES = re.compile(
     re.I,
 )
 _MENTION = re.compile(r"@\w")
+# A ref outside backticks makes GitHub cross-reference every bot push from
+# the upstream issue or PR.
+_UPSTREAM_REF = re.compile(
+    r"[\w.-]+/[\w.-]+#\d+|github\.com/[\w.-]+/[\w.-]+/(issues|pull)/\d+"
+)
+_CODE_SPAN = re.compile(r"`[^`]*`")
 
 # GitHub starts no workflow for a head commit carrying one of these, so the
 # bot PR would wait for a CI run that never comes.
@@ -97,6 +105,8 @@ def _validate(req: PushRequest) -> None:
         facts.append(LintFact("commits.sh", MESSAGE_CLOSES))
     if _MENTION.search(m):
         facts.append(LintFact("commits.sh", MESSAGE_MENTION))
+    if _UPSTREAM_REF.search(_CODE_SPAN.sub("", m)):
+        facts.append(LintFact("commits.sh", MESSAGE_UPSTREAM_REF))
     if facts:
         raise ApplicationError(
             "commit message lints failed",
