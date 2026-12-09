@@ -202,8 +202,8 @@ Each was learned the hard way or is one mistake away.
   event content, device names or addresses, phone models, anything personal:
   in files, commits, reports, `hc send` messages or web requests. Describe by
   kind. Screenshots with personal data stay in scratch. Secrets go through
-  agenix: a new one is encrypted to the host's public key with plain `age`
-  (value piped, never displayed, no sudo) and committed together with the
+  agenix: a new one is encrypted to the recipients `secrets/secrets.nix`
+  gives it (value piped, never displayed, no sudo) and committed together with the
   code that declares it; any eval needs the `.age` file in git.
 - **Notification bodies** without line breaks show two lines. Break lines
   yourself, or say it in chat.
