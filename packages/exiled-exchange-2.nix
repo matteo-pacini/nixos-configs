@@ -118,10 +118,6 @@ buildNpmPackage (finalAttrs: {
     # nix-update moves this hash only with `--subpackage renderer` (packages.sh passes it).
     npmDepsHash = "sha256-RB0c1rpp88Fgq1hR/gzoaD78eMqT+Cu3gY/Zq0O2UQg=";
 
-    preBuild = ''
-      npm run make-index-files
-    '';
-
     installPhase = ''
       runHook preInstall
       cp -r dist $out
