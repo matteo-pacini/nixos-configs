@@ -23,18 +23,18 @@ let
 in
 buildNpmPackage (finalAttrs: {
   pname = "exiled-exchange-2";
-  version = "0.16.3";
+  version = "0.16.5";
 
   src = fetchFromGitHub {
     owner = "Kvan7";
     repo = "Exiled-Exchange-2";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-yGP9u4lidmzKJgryW1oS5ooZ2OUdtZ5afy9RtAEUQZI=";
+    hash = "sha256-CrLZKjxAzvYTROybnNgP/xou6gLmitVu9u63K+O00QU=";
   };
 
   sourceRoot = "${finalAttrs.src.name}/main";
 
-  npmDepsHash = "sha256-goAtiS7vF6rtwdkImtLa/wXL9DARsf7vcKhbGSjgBeo=";
+  npmDepsHash = "sha256-zJf7eJQc9CuQ2t0dc3gxJ4kVCzna1ExQzphFIK5y8LY=";
 
   env = {
     ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
@@ -116,11 +116,7 @@ buildNpmPackage (finalAttrs: {
     sourceRoot = "${finalAttrs.src.name}/renderer";
 
     # nix-update moves this hash only with `--subpackage renderer` (packages.sh passes it).
-    npmDepsHash = "sha256-xFIvx5K9ZUMhpgmAnKiNxuGSBHlf8UdXBVXCsZDlcnQ=";
-
-    preBuild = ''
-      npm run make-index-files
-    '';
+    npmDepsHash = "sha256-RB0c1rpp88Fgq1hR/gzoaD78eMqT+Cu3gY/Zq0O2UQg=";
 
     installPhase = ''
       runHook preInstall

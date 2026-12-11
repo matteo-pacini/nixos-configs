@@ -10,7 +10,7 @@
 let
   # rusty-path-of-building must be at least the version listed for this
   # release in https://github.com/meehl/rusty-pob-manifest/blob/main/Compatibility_pob2.lua
-  version = "0.23.1";
+  version = "0.25.0";
   rsyncBin = "${rsync}/bin/rsync";
 
   launcher = writeShellScript "pob2" ''
@@ -45,7 +45,7 @@ stdenvNoCC.mkDerivation {
     owner = "PathOfBuildingCommunity";
     repo = "PathOfBuilding-PoE2";
     tag = "v${version}";
-    hash = "sha256-/LXFHCaRsC/BXC2piS+XFXRKRIPeoUQh7qIbUSZwhmM=";
+    hash = "sha256-dRbIAH1dqpvijYHr6m+AleM8UJhWiFoDA4w3dfr63TM=";
   };
 
   dontConfigure = true;
