@@ -37,6 +37,8 @@
         })
       );
     });
+    # GraalVM native image of nzbhydra2 in place of nixpkgs' JVM build.
+    nzbhydra2 = super.callPackage ../packages/nzbhydra2-native.nix { };
     # snapraid 14.9 and 15.0: the direct-I/O test invoked with
     # --test-io-advise-direct fails with EINVAL because O_DIRECT is unsupported
     # on the Nix build sandbox filesystem. This is an environment limitation,
