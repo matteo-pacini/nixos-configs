@@ -42,10 +42,13 @@ on about 3.9 of its 10 cores. Seen on BrightFalls from `testing-BrightFalls`:
 the codec list (H.264, HEVC, HEVC 10-bit) and both monitors for KMS; gsr
 started on a game's window through the portal and on DP-1 through KMS with
 the new command line, the microphone track included; the reload loading
-the new panel; a setting changed from the panel and kept; a save. Not done:
-a clip cut to the chosen length (the save came 11 s in); a length change
-while recording; a monitor captured through the portal and answered by
-desk-share-picker; the panel on NightSprings-NixOS.
+the new panel; a setting changed from the panel and kept; a save. Seen on
+NightSprings-NixOS from `testing-NightSprings-NixOS`: the reload, choices
+of `h264_software` with CBR and QP only, no KMS monitor; `desk-replay start
+monitor:eDP-1` captured through the portal with desk-share-picker answering
+(no dialog), CPU H.264 on about 4.1 cores, and a save of 18.45 s at
+3456×2160 and 60 fps. Not done: a clip cut to the chosen length (each save
+came before the buffer held the length); a length change while recording.
 
 **The login screen** (README, "Login screen"), replacing tuigreet after a
 logout, on both desk hosts. Simulated: `greeter.qml` in a headless sway
