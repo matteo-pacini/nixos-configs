@@ -141,8 +141,8 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `internalOutput` | The built-in panel's connector: on while no other monitor is on, off while one is ([Built-in panel](#built-in-panel)); its `monitors` entry gives its mode. null: nothing of this runs | null | `eDP-1` |
 | `lidSwitch` | The lid's switch, by its name in `hyprctl devices` (`switches`): while the lid is closed the built-in panel stays off, with or without another monitor on ([Built-in panel](#built-in-panel)). Needs `internalOutput`. null: the lid is not read | null | `Apple SMC power/lid events` |
 | `lidLock` | The AC supply's sysfs `online` file: on battery (the file does not read `1`, missing or unreadable included), closing the lid starts the [lock screen](#lock-screen), and so does unplugging the AC with the lid closed ([Built-in panel](#built-in-panel), "Lock on the lid"). Needs `lidSwitch` and `power.enable`. null: the lid never locks | null | `/sys/class/power_supply/macsmc-ac/online` |
-| `panels.{audio,calendar,office,recording,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O; recording: `desk-replay` and its service, the portal's share picker and its drop-in, `recording/locked.json`, Super+R, Super+Ctrl+R and Super+Alt+S, and it needs the system's `programs.gpu-screen-recorder.enable`). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
-| `recording.directory` | The folder the [replay buffer](#recording) saves replays to, which the [Recording panel](#recording-panel)'s O opens (default `~/Videos/Recordings`; an absolute path with no spaces or `%`), created when missing by tmpfiles (Home Manager's user rule in or under the home directory, `modules/nixos/desk.nix`'s system rule elsewhere); used only with `panels.recording`. The buffer's other settings are the panel's, not Nix's | `/games/Recordings` | unused |
+| `panels.{audio,calendar,office,recording,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O; recording: `desk-replay` and its service, the portal's share picker and its drop-in, `recording/locked.json`, Super+R, Super+Ctrl+R and Super+Alt+S, and it needs the system's `programs.gpu-screen-recorder.enable`). Off by default; an off panel starts no helper | all on | audio, calendar, recording, system, weather |
+| `recording.directory` | The folder the [replay buffer](#recording) saves replays to, which the [Recording panel](#recording-panel)'s O opens (default `~/Videos/Recordings`; an absolute path with no spaces or `%`), created when missing by tmpfiles (Home Manager's user rule in or under the home directory, `modules/nixos/desk.nix`'s system rule elsewhere); used only with `panels.recording`. The buffer's other settings are the panel's, not Nix's | `/games/Recordings` | default |
 | `power.{enable,low,critical,efficientRefresh,sysfsCapacity,presets}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)); `presets` the power-profiles profiles the panel offers as presets (default all three). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on, `power-saver` and `balanced` |
 | `gaming` | Steam (Super+Shift+S), the games window rule, and [Game mode](#game-mode) while Feral GameMode has a session (the `desk-gamemode` user service) | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
@@ -1837,7 +1837,7 @@ placement, and the replay recorder's state from
 `recording/recording.js` (every decision: the bar item's look, the state
 line, the strips, the picker rows, the Settings page, what each key does,
 when the item blinks; node-tested). Only on a host with
-`custom.desk.panels.recording` (BrightFalls): the component, the bar item
+`custom.desk.panels.recording` (BrightFalls and NightSprings-NixOS): the component, the bar item
 and the file watches are off elsewhere. A left click on the bar item or
 Super+R opens it (`qs ipc call recording toggle`); a right click on the item
 runs `desk-replay toggle`, as Super+Ctrl+R.
@@ -2151,8 +2151,8 @@ it on by hand.
 
 ## Recording
 
-A replay buffer on BrightFalls (`custom.desk.panels.recording`):
-gpu-screen-recorder (gsr) 6.2.1 always holds the last 10 minutes in RAM
+A replay buffer on BrightFalls and NightSprings-NixOS (`custom.desk.panels.recording`):
+gpu-screen-recorder (gsr; 6.2.1 on BrightFalls, 6.1.6 on NightSprings-NixOS) always holds the last 10 minutes in RAM
 (`-r 600`), and a key saves the last 1, 2, 5 or 10 of them (the length
 setting, 2 by default) to `recording.directory` (`/games/Recordings` on
 BrightFalls) as `Replay_<date>_<time>.mkv` (`.mp4` with that setting). A
