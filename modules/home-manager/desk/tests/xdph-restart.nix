@@ -5,7 +5,9 @@
 # onFilesChange and reloadSystemd and reloads the user manager first, and the
 # XDG_CONFIG_HOME it names holds hypr/xdph.conf with the picker, so a change to
 # xdph.conf is a change to the drop-in. Without it: neither. Every failure is
-# printed by the build, prefixed with its host.
+# printed by the build, prefixed with its host. Only a host of the check's own
+# platform has its xdph.conf built and read; another host's would need its
+# platform's desk-share-picker built, which CI's runner cannot.
 { pkgs, homes }:
 let
   inherit (pkgs) lib;
@@ -58,14 +60,18 @@ let
   failures = lib.concatLists (
     lib.mapAttrsToList (host: home: map (f: "${host}: ${f}") (failuresOf home)) homes
   );
-  # The XDG_CONFIG_HOME each recording host's drop-in names, checked at build.
+  # The XDG_CONFIG_HOME each recording host of this platform names, checked at
+  # build.
   configHomes = lib.filter (d: d != null) (
     lib.mapAttrsToList (
       _: home:
       let
         f = home.xdg.configFile.${dropIn} or null;
       in
-      if f == null then null else configHomeOf f
+      if f == null || home.home.path.system != pkgs.stdenv.hostPlatform.system then
+        null
+      else
+        configHomeOf f
     ) homes
   );
 in
