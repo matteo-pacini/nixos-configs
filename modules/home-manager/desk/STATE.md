@@ -27,6 +27,22 @@ read-only), weather panel (Super+H: sky, figures, warnings, hours, days, air
 quality and the outdoor sensor's battery and link row, and the radar page
 on M, through `desk-weather`).
 
+**Recording settings in the shell** (README, "Recording" and "Recording
+panel"): length, codec, rate mode, bitrate or quality, file and microphone
+move from Nix to a Settings page behind E; desk-replay keeps them in
+`~/.local/state/desk/replay-settings.json`. gsr always holds 10 min and a save
+keeps the chosen length; the encoder settings change only while nothing
+records. Simulated: desk-replay against fake gsr, gsr-cli and hyprctl
+(`replay-helper`), the picker's output answers (`share-picker`), the panel's
+decisions in node (`recording-panel`), the Settings page drawn offscreen
+with nixpkgs Qt. Checked by hand on NightSprings-NixOS: its gsr lists only
+`h264_software` and no KMS monitor (the display controller has no render
+node); a 15 s portal capture of eDP-1 with CPU H.264 at 40 Mb/s held 60 fps
+on about 3.9 of its 10 cores. Not done: any run on BrightFalls with the real
+daemon, gsr and portal; the Settings page in the live shell; a monitor
+captured through the portal and answered by desk-share-picker; the
+recording panel on NightSprings-NixOS (off there).
+
 **The login screen** (README, "Login screen"), replacing tuigreet after a
 logout, on both desk hosts. Simulated: `greeter.qml` in a headless sway
 (two 2560x1440 outputs, then one 3456x2160 at scale 2) against

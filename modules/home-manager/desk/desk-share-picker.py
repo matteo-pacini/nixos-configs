@@ -2,32 +2,39 @@
 
 xdph runs this for every ScreenCast request (`screencopy:custom_picker_binary`)
 and waits for it, so it answers at once. It prints one line,
-`[SELECTION]/window:<handle>`, to share a window without asking; prints
-nothing to cancel the request; otherwise it hands the request to xdph's own
-dialog, `hyprland-share-picker`, with the same arguments and environment.
+`[SELECTION]/window:<handle>` or `[SELECTION]/screen:<output>`, to share a
+window or an output without asking; prints nothing to cancel the request;
+otherwise it hands the request to xdph's own dialog, `hyprland-share-picker`,
+with the same arguments and environment.
 
 Inputs (xdph 1.5.0, src/shared/ScreencopyShared.cpp):
   XDPH_WINDOW_SHARING_LIST  repeated
       <handle>[HC>]<class>[HT>]<title>[HE>]<address>[HA>]
       where <handle> is what [SELECTION] names and <address> is Hyprland's
       window address in decimal (hyprctl prints the same number in hex).
-  $XDG_RUNTIME_DIR/desk/replay-pick.json  {"address", "at", "kind"}:
+  XDPH_OUTPUT_SHARING_LIST  repeated
+      <length>:<output>:<x>:<y>:<width>:<height>;
+      where <output> is Hyprland's monitor name, what [SELECTION] names,
+      and <length> its length.
+  $XDG_RUNTIME_DIR/desk/replay-pick.json  {"address", "at", "kind"} for a
+      window (its address in hex) or {"output", "at", "kind"} for an output:
       desk-replay's pending request, taken (removed) by the first picker that
       reads it, and ignored once older than 30 s. kind is "start" for a new
       gsr, "again" when gsr sets the portal up again.
   $XDG_RUNTIME_DIR/desk/replay.json  desk-replay's state.
 
 Decisions, in order:
-  1. A pending request: share its window; cancel if that window is not in
-     the list.
-  2. desk-replay is capturing a window that is no longer in the list: cancel,
-     so gsr stops instead of sharing another window or showing the dialog.
-  3. desk-replay is capturing a window that is still there: wait up to
-     3 s for an "again" request (desk-replay writes one as soon as it reads
-     that gsr asks the portal again), then as 1; with none, the dialog, so
-     another application's share is still asked about. A "start" request
-     written meanwhile is a new gsr's: xdph runs one picker at a time, so it
-     is left for the run that new gsr's request starts next.
+  1. A pending request: share its window or output; cancel if that one is
+     not in its list.
+  2. desk-replay is capturing through the portal (replay.json's capture is
+     "portal") a window or monitor that is no longer in its list: cancel, so
+     gsr stops instead of sharing another window or showing the dialog.
+  3. desk-replay is capturing through the portal one that is still there:
+     wait up to 3 s for an "again" request (desk-replay writes one as soon
+     as it reads that gsr asks the portal again), then as 1; with none, the
+     dialog, so another application's share is still asked about. A "start"
+     request written meanwhile is a new gsr's: xdph runs one picker at a
+     time, so it is left for the run that new gsr's request starts next.
   4. Otherwise the dialog.
 """
 
@@ -59,6 +66,24 @@ def windows(listing):
     return found
 
 
+def outputs(listing):
+    """The output names in XDPH_OUTPUT_SHARING_LIST, up to a malformed entry."""
+    found = []
+    while listing:
+        length, sep, rest = listing.partition(":")
+        try:
+            n = int(length)
+        except ValueError:
+            break
+        if not sep or n <= 0 or rest[n:n + 1] != ":":
+            break
+        _, sep, listing = rest[n + 1:].partition(";")
+        if not sep:
+            break
+        found.append(rest[:n])
+    return found
+
+
 def address_int(address):
     try:
         return int(str(address), 16)
@@ -75,7 +100,8 @@ def read_json(path):
 
 
 def take(path, now):
-    """The pending request's address, removing it; None if there is none."""
+    """The pending request, ("window", address) or ("screen", output),
+    removing it; None if there is none."""
     claimed = f"{path}.{os.getpid()}"
     try:
         os.rename(path, claimed)
@@ -88,7 +114,10 @@ def take(path, now):
         pass
     if not isinstance(req, dict) or not isinstance(req.get("at"), int) or now - req["at"] > TTL:
         return None
-    return address_int(req.get("address"))
+    if isinstance(req.get("output"), str):
+        return ("screen", req["output"])
+    address = address_int(req.get("address"))
+    return None if address is None else ("window", address)
 
 
 def kind(path):
@@ -97,40 +126,55 @@ def kind(path):
     return req.get("kind") if isinstance(req, dict) else None
 
 
-def decide(listing, desk, now=None, wait=3.0):
-    """("share", handle) | ("cancel", None) | ("dialog", None)."""
+def captured(state):
+    """What desk-replay captures through the portal, ("window", address) or
+    ("screen", output), from replay.json's content; None if nothing."""
+    target = state.get("target")
+    if state.get("state") not in ("on", "saving") or state.get("capture") != "portal" or not isinstance(target, dict):
+        return None
+    if target.get("kind") == "window":
+        return ("window", address_int(target.get("address")))
+    if target.get("kind") == "monitor" and isinstance(target.get("name"), str):
+        return ("screen", target["name"])
+    return None
+
+
+def decide(window_listing, output_listing, desk, now=None, wait=3.0):
+    """("share", selection) | ("cancel", None) | ("dialog", None), where
+    selection is what follows [SELECTION]/."""
     now = int(time.time()) if now is None else now
-    found = windows(listing)
+    found = {"window": windows(window_listing), "screen": {o: o for o in outputs(output_listing)}}
     pick = os.path.join(desk, "replay-pick.json")
 
-    def share(address):
-        return ("share", found[address]) if address in found else ("cancel", None)
+    def share(request):
+        what, key = request
+        return ("share", f"{what}:{found[what][key]}") if key in found[what] else ("cancel", None)
 
-    address = take(pick, now)
-    if address is not None:
-        return share(address)
-    state = read_json(os.path.join(desk, "replay.json")) or {}
-    target = state.get("target") if state.get("state") in ("on", "saving") else None
-    if isinstance(target, dict) and target.get("kind") == "window":
-        captured = address_int(target.get("address"))
-        if captured not in found:
+    request = take(pick, now)
+    if request is not None:
+        return share(request)
+    capture = captured(read_json(os.path.join(desk, "replay.json")) or {})
+    if capture is not None:
+        what, key = capture
+        if key not in found[what]:
             return ("cancel", None)
         end = time.monotonic() + wait
         while time.monotonic() < end:
             time.sleep(0.05)
             if kind(pick) != "again":
                 continue
-            address = take(pick, now)
-            if address is not None:
-                return share(address)
+            request = take(pick, now)
+            if request is not None:
+                return share(request)
     return ("dialog", None)
 
 
 def main():
     desk = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "desk")
-    what, handle = decide(os.environ.get("XDPH_WINDOW_SHARING_LIST", ""), desk)
+    what, selection = decide(os.environ.get("XDPH_WINDOW_SHARING_LIST", ""),
+                             os.environ.get("XDPH_OUTPUT_SHARING_LIST", ""), desk)
     if what == "share":
-        print(f"[SELECTION]/window:{handle}", flush=True)
+        print(f"[SELECTION]/{selection}", flush=True)
         return 0
     if what == "cancel":
         return 0

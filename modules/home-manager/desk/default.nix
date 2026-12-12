@@ -58,12 +58,12 @@ let
 
   cfg = config.custom.desk;
 
-  # The replay buffer (README.md, "Recording"). The encoder settings in the
-  # recording locked.json's last row are desk-replay.py's gsr_args().
+  # The replay buffer (README.md, "Recording"). The recording locked.json's
+  # last row is what desk-replay.py's gsr_args() fixes; the Recording panel
+  # sets the rest (`desk-replay set`).
   replay = pkgs.callPackage ./desk-replay.nix {
     xdg-desktop-portal-hyprland = osConfig.programs.hyprland.portalPackage;
   };
-  replayKbps = 40000;
   # xdph reads only $XDG_CONFIG_HOME/hypr/xdph.conf, and ~/.config/hypr is
   # the shared user/hypr tree, so the portal service alone gets this as its
   # XDG_CONFIG_HOME (the drop-in below).
@@ -88,16 +88,12 @@ let
     in
     [
       {
-        label = "Replay length ${toString cfg.recording.replaySeconds} s";
-        file = setIn o.replaySeconds;
-      }
-      {
         label = "Clips in ${cfg.recording.directory}";
         file = setIn o.directory;
       }
       {
-        label = "HEVC, ${toString (replayKbps / 1000)} Mb/s CBR, mkv, 60 fps, two audio tracks (output and microphone), buffer in RAM";
-        file = "modules/home-manager/desk/default.nix";
+        label = "60 fps, the last 10 min in RAM";
+        file = "modules/home-manager/desk/desk-replay.py";
       }
     ];
 
@@ -505,11 +501,6 @@ in
     };
 
     recording = {
-      replaySeconds = lib.mkOption {
-        type = lib.types.ints.between 2 86400;
-        default = 120;
-        description = "How many seconds the replay buffer holds (gpu-screen-recorder's `-r`), with `panels.recording`.";
-      };
       directory = lib.mkOption {
         type = lib.types.strMatching "/[^[:space:]%\\\\\"']+";
         default = "${config.home.homeDirectory}/Videos/Recordings";
@@ -947,12 +938,8 @@ in
         ExecStart = lib.escapeShellArgs [
           (lib.getExe replay.desk-replay)
           "daemon"
-          "--seconds"
-          (toString cfg.recording.replaySeconds)
           "--directory"
           cfg.recording.directory
-          "--kbps"
-          (toString replayKbps)
         ];
         KillMode = "mixed";
         Restart = "on-failure";

@@ -8,6 +8,7 @@
 {
   lib,
   writers,
+  coreutils,
   gpu-screen-recorder,
   hyprland,
   pipewire,
@@ -36,6 +37,7 @@ in
 {
   desk-replay = python "desk-replay" {
     gsr = lib.getExe' gpu-screen-recorder "gpu-screen-recorder";
+    stdbuf = lib.getExe' coreutils "stdbuf";
     gsrCli = lib.getExe' gpu-screen-recorder "gsr-cli";
     hyprctl = lib.getExe' hyprland "hyprctl";
     pwPlay = lib.getExe' pipewire "pw-play";

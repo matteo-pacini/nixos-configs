@@ -142,7 +142,7 @@ the trees stay one link each and no Lua or QML tests a host name:
 | `lidSwitch` | The lid's switch, by its name in `hyprctl devices` (`switches`): while the lid is closed the built-in panel stays off, with or without another monitor on ([Built-in panel](#built-in-panel)). Needs `internalOutput`. null: the lid is not read | null | `Apple SMC power/lid events` |
 | `lidLock` | The AC supply's sysfs `online` file: on battery (the file does not read `1`, missing or unreadable included), closing the lid starts the [lock screen](#lock-screen), and so does unplugging the AC with the lid closed ([Built-in panel](#built-in-panel), "Lock on the lid"). Needs `lidSwitch` and `power.enable`. null: the lid never locks | null | `/sys/class/power_supply/macsmc-ac/online` |
 | `panels.{audio,calendar,office,recording,system,weather}` | Each optional panel: its component in `shell.qml`, its bar item, its binds, its helpers and units (calendar: `calendar.nix`; office: `desk-mqtt`; weather: `desk-weather`; audio: `audio-output-cycle` and Super+Shift+O; recording: `desk-replay` and its service, the portal's share picker and its drop-in, `recording/locked.json`, Super+R, Super+Ctrl+R and Super+Alt+S, and it needs the system's `programs.gpu-screen-recorder.enable`). Off by default; an off panel starts no helper | all on | audio, calendar, weather |
-| `recording.{replaySeconds,directory}` | The [replay buffer](#recording)'s length in seconds (default 120) and the folder saved replays go to, which the [Recording panel](#recording-panel)'s O opens (default `~/Videos/Recordings`; an absolute path with no spaces or `%`), created when missing by tmpfiles (Home Manager's user rule in or under the home directory, `modules/nixos/desk.nix`'s system rule elsewhere); used only with `panels.recording` | 120; `/games/Recordings` | unused |
+| `recording.directory` | The folder the [replay buffer](#recording) saves replays to, which the [Recording panel](#recording-panel)'s O opens (default `~/Videos/Recordings`; an absolute path with no spaces or `%`), created when missing by tmpfiles (Home Manager's user rule in or under the home directory, `modules/nixos/desk.nix`'s system rule elsewhere); used only with `panels.recording`. The buffer's other settings are the panel's, not Nix's | `/games/Recordings` | unused |
 | `power.{enable,low,critical,efficientRefresh,sysfsCapacity,presets}` | The battery item and the [Power panel](#power-panel) (Super+P) through `desk-power`; `low` and `critical` (default 20 and 10) the percents at or under which the battery shows low and critical on battery; `efficientRefresh` the rate `desk-power` gives `internalOutput` in Efficient on battery (null: none); `sysfsCapacity` shows the battery driver's own `capacity` instead of UPower's percent ([Power: desk-power](#power-desk-power)); `presets` the power-profiles profiles the panel offers as presets (default all three). Off: nothing of this is generated or run | off | on, 20 and 10, 60 Hz, on, `power-saver` and `balanced` |
 | `gaming` | Steam (Super+Shift+S), the games window rule, and [Game mode](#game-mode) while Feral GameMode has a session (the `desk-gamemode` user service) | on | off |
 | `powerKeyMenu` | XF86PowerOff opens the session menu (the host's logind must ignore a short press) | on | off (logind powers off) |
@@ -1835,8 +1835,8 @@ as long as the shell does on that host; the panel sends it only `profile
 placement, and the replay recorder's state from
 `$XDG_RUNTIME_DIR/desk/replay.json` and `gamemode.json`, both watched) and
 `recording/recording.js` (every decision: the bar item's look, the state
-line, the strips, the picker rows, what each key does, when the
-item blinks; node-tested). Only on a host with
+line, the strips, the picker rows, the Settings page, what each key does,
+when the item blinks; node-tested). Only on a host with
 `custom.desk.panels.recording` (BrightFalls): the component, the bar item
 and the file watches are off elsewhere. A left click on the bar item or
 Super+R opens it (`qs ipc call recording toggle`); a right click on the item
@@ -1862,40 +1862,76 @@ anything in the desk. What runs behind it is under [Recording](#recording).
   error (red), saving, waiting, `saved <file>` for a save during this
   buffer, why it stopped, what B does now, and, while a window is captured
   through the portal, that its monitor has no direct scanout while this
-  runs. A well with the buffer's fill (seconds held of the length, from
-  `since`), and the capture (`portal · DP-1 · fullscreen` or `KMS DP-2`).
-  `SHORTCUTS`: the two binds as keycaps. `CAPTURE`, the target picker:
-  Hyprland's monitors first (KMS, `keeps direct scanout`), then its windows
-  (portal; class, title, monitor, `fullscreen`, or the title alone for a
-  window with no class; selected, it says its monitor loses direct
-  scanout), the one being recorded marked `recording`. Only real windows
-  are listed: mapped, not hidden, with a size, on a monitor, with a class or
-  a title; not the desk's own (`org.quickshell`) nor the helper windows
-  Steam, SteamVR and Wine/Proton leave around (`Default IME`, `Input`,
-  `OpenGL 4.5`, `VRStream`, `SteamVR Status`, `rundll32`, `Untitled`, and
-  `Steam` with no class); of a game's several windows (one pid, a games
-  rule class), the focused one, else the largest. Enter runs
+  runs. A well with the buffer's fill (`buffer 1:27 of 2:00`: what gsr
+  holds since `since`, up to the length setting; `buffer —` and `length 2
+  min` while off or waiting), the capture (`portal · DP-1 · fullscreen`,
+  `KMS DP-2`, or `portal · eDP-1` for a monitor gsr cannot capture through
+  KMS), and the encoder settings (`HEVC · CBR 40 Mb/s · mkv · system
+  audio`; `QP very high` for QP, `system audio + mic` with the microphone).
+  `SHORTCUTS`: the two binds as keycaps, the save one with what it keeps
+  (`Save the last 1:27`). `CAPTURE`, the target picker:
+  Hyprland's monitors first, then its windows. A monitor that
+  `gpu-screen-recorder --list-monitors` names (`replay.json`'s
+  `kmsMonitors`; all of them while that is not known) is KMS, `keeps direct
+  scanout`; any other goes through the portal like a window and, selected,
+  says it loses direct scanout. Hyprland's headless `FALLBACK` output is
+  never listed. Windows: portal; class, title, monitor, `fullscreen`, or the
+  title alone for a window with no class; selected, it says its monitor
+  loses direct scanout. The one being recorded is marked `recording`. Only
+  real windows are listed: mapped, not hidden, with a size, on a monitor,
+  with a class or a title; not the desk's own (`org.quickshell`) nor the
+  helper windows Steam, SteamVR and Wine/Proton leave around (`Default
+  IME`, `Input`, `OpenGL 4.5`, `VRStream`, `SteamVR Status`, `rundll32`,
+  `Untitled`, and `Steam` with no class); of a game's several windows (one
+  pid, a games rule class), the focused one, else the largest. Enter runs
   `desk-replay start monitor:<connector>` or `start window:<address>`,
   which while a buffer runs restarts gsr there and drops what it held (the
   row says so). `SET IN NIX`: the rows of
   `~/.local/share/desk/recording/locked.json`, each with its file, or the
-  length from `replay.json` and the folder from `host.json` while that file
-  is missing. There
+  folder from `host.json` while that file is missing. There
   is no manual recording mode. The card grows to `Style.panelMaxHeight`
   at most: past that, `CAPTURE` and `SET IN NIX` scroll between
   the fixed top (title, strips, well, `SHORTCUTS`) and the footer, and a
   selection moved with the keys is scrolled into view.
+- **Settings page** (E; E again goes back): the same card and state line,
+  titled `Settings`, with only the error and saving strips. `SAVES`:
+  `LENGTH` (1, 2, 5 or 10 min), each with the size of its clip at the
+  bitrate (none with QP or VBR); it applies at once in every state, gsr
+  running or not. `ENCODER`: `CODEC` (what `replay.json`'s `choices` offer,
+  in the display names: `H.264`, `HEVC`, `HEVC 10-bit`, `AV1`, `AV1
+  10-bit`, `H.264 (CPU)`), `RATE` (CBR, QP, VBR), then `BITRATE` for CBR
+  (22 to 60 Mb/s, each with the RAM gsr holds for 10 min) or `QUALITY` for
+  QP and VBR, `FILE` (mkv, mp4) and `AUDIO` (`system`, `system + mic`).
+  While the buffer is on or saving these are dimmed and cannot be selected
+  (`off while recording · B stops it`); off or waiting they apply at once,
+  for the next start. Warnings under a row: no hardware encoder (gsr on the
+  CPU), the encoders not listed (`--info` failed), no VBR on the CPU. Under
+  the rows, the RAM: on, gsr's own (VmRSS of `/proc/<pid>/status`, `pid`
+  from `replay.json`), what it reaches at 10 min, and `MemAvailable` from
+  `/proc/meminfo`, read every 2 s while the page shows; off, what it would
+  hold; with QP or VBR, that neither can be told. It opens on `LENGTH`.
+  With up to four codecs every state fits the card without scrolling; five
+  (a GPU with AV1) put `CODEC` on two lines, and the tallest states then
+  scroll.
 - **Keys**: ↑↓ (J K, Home End) select; Enter picks a target; B: off while
   it runs, on the game's window during a gamemode session, else to the
-  picker; S saves while on; O closes the panel and opens the clips folder
+  picker; S saves while on; E turns to the Settings page; O closes the
+  panel and opens the clips folder
   (`custom.desk.recording.directory`, from `host.json`, the folder
   `desk-replay` saves to) in Files (Nautilus) with `uwsm app -- xdg-open`,
-  in every state, the recorder down included; Esc closes. A held key
+  in every state, the recorder down included; Esc closes. On the Settings
+  page: ↑↓ (J K, Home End) select a row that can change, ← → (H L) set it
+  to the next choice on that side with `desk-replay set KEY=VALUE` (nothing
+  past either end), B, S and O as on the main page (B to the picker turns
+  back to it), E back, Enter nothing. A held key
   acts once, except the moves. A failed `desk-replay` call shows its error
-  line in the footer.
+  line in the footer, in red; a `set`'s line shows there in green for 4 s.
 - **Without the daemon** (`replay.json` missing): `off · recorder not
   running`, an orange strip naming `desk-replay.service`, and B, S and
   Enter on a target say so instead of acting; O still opens the folder.
+  The well and the Settings page show the last settings this shell read,
+  with nothing to select on the page; E says the recorder is not running
+  when the shell has read none since it started.
 
 ### Tray menu
 
@@ -2116,9 +2152,10 @@ it on by hand.
 ## Recording
 
 A replay buffer on BrightFalls (`custom.desk.panels.recording`):
-gpu-screen-recorder (gsr) 6.1.7 keeps the last `recording.replaySeconds`
-(120) seconds in RAM, and a key saves them to `recording.directory`
-(`/games/Recordings` on BrightFalls) as `Replay_<date>_<time>.mkv`. A
+gpu-screen-recorder (gsr) 6.2.1 always holds the last 10 minutes in RAM
+(`-r 600`), and a key saves the last 1, 2, 5 or 10 of them (the length
+setting, 2 by default) to `recording.directory` (`/games/Recordings` on
+BrightFalls) as `Replay_<date>_<time>.mkv` (`.mp4` with that setting). A
 tmpfiles line creates that folder when it is missing, owned by the desk
 user with mode 0755, and leaves an existing one's owner and mode alone
 (`:`): `modules/nixos/desk.nix`'s for a folder outside the home directory
@@ -2126,10 +2163,10 @@ user with mode 0755, and leaves an existing one's owner and mode alone
 `local-fs.target`, which `systemd-tmpfiles-setup` runs after), Home
 Manager's user rule for the home directory or a folder under it. Steam's own files in
 that folder (`gamerecording.pb`, `timelines/`) are left alone, and only
-`Replay_*` files are listed. Fixed in Nix, shown in the panel's "Set in
-Nix" rows (`~/.local/share/desk/recording/locked.json`): HEVC on the
-6800 XT, 40 Mb/s CBR (about 600 MB of RAM for 120 s), mkv, 60 fps, two audio
-tracks (the default output's monitor and the default microphone). The
+`Replay_*` files are listed. Nix fixes only that folder and 60 fps with
+10 minutes in RAM, the panel's two "Set in Nix" rows
+(`~/.local/share/desk/recording/locked.json`); every other setting is the
+[Recording panel](#recording-panel)'s, kept by `desk-replay` (below). The
 system side is `programs.gpu-screen-recorder.enable` in
 `hosts/BrightFalls/gaming.nix` (its `gsr-kms-server` wrapper has
 `cap_sys_admin`, which KMS capture needs; any local user can run it); no
@@ -2140,8 +2177,33 @@ gsr-ui.
   child and writes `$XDG_RUNTIME_DIR/desk/replay.json` (atomically, only on
   change; removed when it stops). Its docstring is the protocol. The rest of
   `desk-replay` is its command line: `toggle`, `start game`, `start
-  window:<address>`, `start monitor:<connector>`, `stop`, `save`, `status`;
-  0 on success, one line on stderr otherwise.
+  window:<address>`, `start monitor:<connector>`, `stop`, `save`, `status`,
+  `set KEY=VALUE…`; 0 on success, one line on stderr otherwise.
+- **Settings**, which the panel changes with `desk-replay set`, and
+  `desk-replay` keeps in `~/.local/state/desk/replay-settings.json`
+  (written atomically; a value missing or not allowed reads as its default)
+  and shows in `replay.json`'s `settings`, with what each can be in
+  `choices`: the length (60, 120, 300 or 600 s; 120), the codec (`hevc`
+  when gsr lists it), the rate control (CBR, QP or VBR; CBR), the bitrate
+  for CBR (22, 32, 40 or 60 Mb/s; 40), the quality for QP and VBR (medium,
+  high, very high or ultra; very high), the file (mkv or mp4; mkv) and the
+  microphone as a second audio track beside the default output's monitor
+  (off). The codecs offered are what `gpu-screen-recorder --info`, run when
+  the daemon starts, lists of H.264, HEVC, HEVC 10-bit, AV1 and AV1 10-bit
+  (no HDR or Vulkan ones); H.264 on the CPU (`-k h264 -encoder cpu`, QP or
+  CBR only) when it lists none of those but that; the current codec alone,
+  with `encodersListed` false, when it fails, and then `--info` runs again
+  at the next start and the next `set`. gsr prints the codecs before it
+  opens a portal session, on which it waits with no timeout, so `--info`
+  runs line-buffered (coreutils' `stdbuf -oL`) and is stopped at the
+  section after the codecs (10 s at most). gsr holds 10 minutes whatever
+  the length, which is only how much a save keeps, so the length can change
+  at any time, gsr running or not. The rest are fixed when gsr starts:
+  `set` refuses them while the buffer is on or saving, and a change while it
+  is off or waiting applies at the next start. No setting restarts gsr.
+  `set` changes all its keys or none and prints one line saying what the
+  change does. At 40 Mb/s CBR the 10 minutes take about 3 GB of RAM
+  (bitrate × 600 s).
 - **The rules.** Off by default. A gamemode session (`gamemode.json` from
   [Game mode](#game-mode), named by its `since`) turns it on once, on the
   game's window; until that window exists it is `waiting`. The game's window
@@ -2179,7 +2241,17 @@ gsr-ui.
   is for a new gsr (`start`) or for gsr asking again (`again`), and that
   wait takes only `again`: xdph runs one picker at a time, so a new gsr's
   request written meanwhile (a target switched, a restart) is left for the
-  picker run its own request starts next. Monitors never reach the portal.
+  picker run its own request starts next. A monitor goes through KMS when
+  `gpu-screen-recorder --list-monitors` lists it (`replay.json`'s
+  `kmsMonitors`, read when the daemon starts, on Hyprland's
+  `monitoradded` and `monitorremoved`, and just before a monitor starts),
+  and through the portal otherwise: its request names the output, and the
+  picker answers `[SELECTION]/screen:<output>` (xdph 1.5.0's format,
+  `src/shared/ScreencopyShared.cpp`), the rest as for a window. How the
+  running gsr captures is `replay.json`'s `capture` (`kms`, `portal`, null
+  while gsr does not run), and the picker reads only that: `kmsMonitors`
+  can change while gsr runs (a monitor unplugged, a failed listing), and
+  another application's share must not be cancelled or held because of it.
   Two narrow windows remain, since xdph tells the picker nothing about who
   asks: another application's share started between `desk-replay` writing a
   request and gsr asking would be answered with the desk's window, and gsr
@@ -2210,8 +2282,9 @@ gsr-ui.
   Hyprland keeps direct scanout off on that window's monitor (the
   screenshare's `RECORD` blocker) and renders the window a second time each
   frame, for as long as the buffer runs. For a fullscreen game on DP-1 that
-  is the whole session. Monitors go through KMS (`-w <connector>`), which
-  keeps direct scanout but records whatever the monitor shows.
+  is the whole session. A monitor gsr lists goes through KMS
+  (`-w <connector>`), which keeps direct scanout but records whatever the
+  monitor shows.
 - **The captured window.** Closing it stops gsr (before gsr would set the
   portal up again, 3 s after its frames stop) with a notification. A buffer
   the session started then goes back to `waiting` while the session runs,
@@ -2227,7 +2300,8 @@ gsr-ui.
   code's meaning (3: the target is gone; 50: the portal or an audio device;
   51: no such monitor; 60: the portal request was cancelled) and its last
   error line, and a notification.
-- **Saving** (Super+Alt+S): `gsr-cli save-replay`, then a short sound
+- **Saving** (Super+Alt+S): `gsr-cli save-replay <length>` (no number at
+  600 s: all gsr holds), then a short sound
   (`pw-play`, freedesktop's `camera-shutter`) and a normal notification,
   "Replay saved" with the file's name. A failed save, or one while the
   buffer is off, plays `dialog-warning` and says why. Every notification
@@ -2240,8 +2314,9 @@ gsr-ui.
 - **Nothing runs while hidden**, except `desk-replay daemon` itself: it
   reads `gamemode.json`'s `stat` once a second and listens to Hyprland's
   event socket, querying `hyprctl` only while a buffer runs or waits, or a
-  notification waits (on an event, and every 5 s). Idle, it used one 10 ms
-  tick of CPU in 60 s (measured against fakes, `/proc/<pid>/stat`).
+  notification waits (on an event, and every 5 s), and gsr's
+  `--list-monitors` only when a monitor comes or goes. Idle, it used one
+  10 ms tick of CPU in 60 s (measured against fakes, `/proc/<pid>/stat`).
 - **By hand**, on BrightFalls after a switch: `systemctl --user status
   desk-replay`; `desk-replay status`; `systemctl --user show
   xdg-desktop-portal-hyprland -p Environment` names the drop-in's

@@ -69,20 +69,39 @@ let
     timeZone = "Europe/London";
   };
   # desk-replay and desk-share-picker built against the fakes in
-  # replay/fakes/ (their protocol is at the top of each).
+  # replay/fakes/ (their protocol is at the top of each), and coreutils'
+  # own stdbuf. fake-gsr-info prints a file through C stdio, so a pipe
+  # gets it only when its stdout is line-buffered (stdbuf -oL), as gsr's;
+  # with a second argument it then hangs, as gsr waiting on the portal.
   replayFakes = pkgs.symlinkJoin {
     name = "desk-replay-fakes";
     paths =
-      map (name: pkgs.writeShellScriptBin name (builtins.readFile (./replay/fakes + "/${name}")))
-        [
-          "gpu-screen-recorder"
-          "gsr-cli"
-          "hyprctl"
-          "pw-play"
-          "busctl"
-          "qs"
-          "hyprland-share-picker"
-        ];
+      map (name: pkgs.writeShellScriptBin name (builtins.readFile (./replay/fakes + "/${name}"))) [
+        "gpu-screen-recorder"
+        "gsr-cli"
+        "hyprctl"
+        "pw-play"
+        "busctl"
+        "qs"
+        "hyprland-share-picker"
+      ]
+      ++ [
+        (pkgs.writeCBin "fake-gsr-info" ''
+          #include <stdio.h>
+          #include <unistd.h>
+          int main(int argc, char **argv) {
+            char line[512];
+            FILE *f = fopen(argv[1], "r");
+            if (!f)
+              return 1;
+            while (fgets(line, sizeof line, f))
+              fputs(line, stdout);
+            if (argc > 2)
+              pause();
+            return 0;
+          }
+        '')
+      ];
   };
   replayTools = pkgs.callPackage ../desk-replay.nix {
     gpu-screen-recorder = replayFakes;
@@ -296,8 +315,9 @@ pkgs.lib.fix (self: {
   # file and Hyprland's event socket: once per session, off until the next
   # game, the stop at a session's end (after a save in progress), the wait
   # for the game's window, the window closing (waiting again mid-session),
-  # saves and their held notification, gsr failing, a restart mid-session.
-  # About 30 s.
+  # saves and their held notification, gsr failing, a restart mid-session;
+  # the settings (`set`, refused while recording, persisted), gsr's --info
+  # and --list-monitors, and a monitor through the portal. About 35 s.
   replay-helper = pkgs.runCommand "replay-helper-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
     mkdir work
     python3 -I ${./replay/test-desk-replay.py} \
@@ -306,8 +326,9 @@ pkgs.lib.fix (self: {
   '';
 
   # desk-share-picker (xdph's picker on a host with recording) against xdph's
-  # window list format and desk-replay's files: a pending request, none (the
-  # fake dialog), the desk's window gone, a malformed list.
+  # window and output list formats and desk-replay's files: a pending request
+  # for a window or an output, none (the fake dialog), the desk's window or
+  # output gone, a malformed list.
   share-picker = pkgs.runCommand "share-picker-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
     mkdir work
     python3 -I ${./replay/test-desk-share-picker.py} \

@@ -1,6 +1,27 @@
-# Fake gpu-screen-recorder: logs its arguments, then acts as $FAKE/gsr-mode
+# Fake gpu-screen-recorder. --info and --list-monitors print $FAKE/info and
+# $FAKE/list-monitors, or fail while the file is missing; each call is logged
+# to $FAKE/query.log. --info prints through fake-gsr-info (C stdio, its pid
+# in $FAKE/info.pid) and then hangs while $FAKE/info-hang exists. A
+# recording logs its arguments to $FAKE/log, then acts as $FAKE/gsr-mode
 # says: "run" (default) until SIGINT, "fail:<code>" exits at once with an
 # error line, "again" logs gsr's portal-again line after 1 s and runs on.
+case $1 in
+--info)
+    echo "$1" >>"$FAKE/query.log"
+    [ -e "$FAKE/info" ] || exit 1
+    echo $$ >"$FAKE/info.pid"
+    if [ -e "$FAKE/info-hang" ]; then
+        exec "${0%/*}/fake-gsr-info" "$FAKE/info" hang
+    fi
+    exec "${0%/*}/fake-gsr-info" "$FAKE/info"
+    ;;
+--list-monitors)
+    echo "$1" >>"$FAKE/query.log"
+    [ -e "$FAKE/list-monitors" ] || exit 1
+    cat "$FAKE/list-monitors"
+    exit 0
+    ;;
+esac
 echo "gsr $*" >>"$FAKE/log"
 echo $$ >"$FAKE/gsr.pid"
 args=("$@")
