@@ -220,6 +220,13 @@ Each was learned the hard way or is one mistake away.
   not a `.js` alone: save a `.js` together with a `.qml` that imports it.
   The deployed shell's files never change; activation reloads it over IPC
   (`desk-reload`, README, "Activation").
+- **A reload cannot add an inline component to a file the shell has
+  loaded.** Quickshell gives each config file the same `qs:@/qs/` URL in
+  every generation (`src/core/qsintercept.cpp`), and Qt registers a file's
+  inline components per process by that URL, so a new `component X` in an
+  existing file fails the reload with `X is not a type` and the shell stays
+  on its old generation. No check catches it; it happened on a deploy. Put a
+  new component in a file of its own (a restart would load either).
 - **Temporary hooks are removed, and their absence proven by `grep`.**
 
 ## Never without the owner's eyes
