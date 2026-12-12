@@ -25,6 +25,9 @@ Singleton {
     property string gamemodeText: ""
     // recording.js's reading; null while desk-replay is not running.
     readonly property var replay: R.read(replayText)
+    // The newest reading that was not null, kept while desk-replay is down
+    // so the panel can show its last settings; null until the first.
+    property var lastReplay: null
     readonly property var gamemode: R.readGamemode(gamemodeText)
     // Goes up by one for each save seen after the first reading; the bar's
     // items blink on it.
@@ -40,6 +43,8 @@ Singleton {
         if (R.blinks(seenSeq, s))
             blinkCount++;
         seenSeq = s;
+        if (replay !== null)
+            lastReplay = replay;
     }
 
     FileView {

@@ -7,11 +7,39 @@ Hyprland, and writes the state the shell shows. The other commands are its
 command line; they talk to the daemon over a socket and print one line.
 
 Usage:
-  desk-replay daemon --seconds N --directory DIR --kbps N
+  desk-replay daemon --directory DIR
   desk-replay toggle | stop | save | status
   desk-replay start game | window:<address> | monitor:<connector>
+  desk-replay set KEY=VALUE [KEY=VALUE ...]
 
-Files, all under $XDG_RUNTIME_DIR/desk/:
+Settings (`set`; replay.json's settings, and choices for each but
+microphone):
+  length      60 | 120 | 300 | 600 seconds, default 120: what a save keeps
+  codec       one of choices.codec, default "hevc" if listed, else the first
+  rate        "cbr" | "qp" | "vbr", default "cbr"; no "vbr" with
+              "h264_software" (gsr encodes vbr as qp on the CPU)
+  kbps        22000 | 32000 | 40000 | 60000, default 40000, used with cbr
+  quality     "medium" | "high" | "very_high" | "ultra", default
+              "very_high", used with qp and vbr
+  container   "mkv" | "mp4", default "mkv"
+  microphone  bool, default false: the default input as a second track
+  choices.codec is what `gpu-screen-recorder --info`, run at start,
+  lists under video_codecs of h264, hevc, hevc_10bit, av1 and av1_10bit, in
+  that order; ["h264_software"] when it lists none of those but that one
+  (`-k h264 -encoder cpu`). When it fails or lists nothing usable,
+  choices.codec is the current codec alone and encodersListed is false,
+  and `--info` runs again at the next start of gsr and the next `set`.
+  `--info` is read line-buffered (coreutils' stdbuf) and stopped at the
+  section after video_codecs: gsr opens the portal next and waits on it
+  with no timeout of its own (src/cli/commands.c, src/dbus.c).
+  On the command line, length and kbps are numbers and microphone is true
+  or false.
+
+Files, all under $XDG_RUNTIME_DIR/desk/ but the first:
+  $XDG_STATE_HOME/desk/replay-settings.json  the settings (XDG_STATE_HOME
+                  defaults to ~/.local/state), read at start, where a value
+                  missing, unknown or not allowed is its default; written
+                  atomically by `set`.
   gamemode.json   read: {"active", "since", "clients", "pids"}, written by
                   desk-gamemode. Missing or unreadable means inactive.
   replay.json     written atomically and only on change; removed when the
@@ -20,8 +48,14 @@ Files, all under $XDG_RUNTIME_DIR/desk/:
                    "why": "gamemode" | "manual" | null,
                    "offUntilNextGame": bool, "gamemode": bool,
                    "target": TARGET | null, "lastTarget": TARGET | null,
-                   "since": int | null, "replaySeconds": int,
-                   "directory": str,
+                   "since": int | null, "directory": str,
+                   "settings": {"length", "codec", "rate", "kbps",
+                                "quality", "container", "microphone"},
+                   "choices": {"length", "codec", "rate", "kbps",
+                               "quality", "container"}: lists,
+                   "encodersListed": bool, "kmsMonitors": [str],
+                   "bufferSeconds": 600, "pid": int | null,
+                   "capture": "kms" | "portal" | null,
                    "lastSave": {"seq", "path", "at"} | null,
                    "lastStop": {"reason", "at", "detail"} | null,
                    "lastError": {"text", "at"} | null,
@@ -31,17 +65,26 @@ Files, all under $XDG_RUNTIME_DIR/desk/:
                   "monitor", "fullscreen"} or {"kind": "monitor", "name"}.
                   lastStop.reason is manual, gamemode-ended, window-closed or
                   failed. `session` is the gamemode session (its `since`)
-                  that has had its one automatic start.
+                  that has had its one automatic start. kmsMonitors are the
+                  connectors `gpu-screen-recorder --list-monitors` prints
+                  (`<name>|<w>x<h>` lines), run at start, on Hyprland's
+                  monitoradded and monitorremoved, and just before a monitor
+                  target starts; [] when it fails. They decide only how the
+                  next monitor start captures. bufferSeconds is what gsr
+                  holds; pid is gsr's while it runs, and capture how it
+                  captures (a window: "portal"), null while it does not.
   replay-daemon.json  what survives a restart of the daemon: lastSave (so
                   its seq only grows), lastStop, lastTarget, session, and
                   whether a buffer was running or waiting and why.
-  replay-pick.json    {"address", "at", "kind"}: the window the next portal
-                  request is for, written just before gsr starts (kind
-                  "start") and again when gsr sets the portal up again
-                  ("again"); desk-share-picker takes it once.
+  replay-pick.json    {"address", "at", "kind"} for a window (its address)
+                  or {"output", "at", "kind"} for a monitor (its connector):
+                  what the next portal request is for, written just before
+                  gsr starts (kind "start") and again when gsr sets the
+                  portal up again ("again"); desk-share-picker takes it once.
   replay.sock     the command socket: one JSON line in ({"cmd": "toggle" |
-                  "stop" | "save" | "start", "target": str}), one out
-                  ({"ok": bool, "say": str | null, "error": str | null}).
+                  "stop" | "save" | "start" | "set", "target": str,
+                  "settings": {KEY: VALUE}}), one out ({"ok": bool,
+                  "say": str | null, "error": str | null}).
   replay-gsr.sock gsr's own IPC socket (gsr-cli).
 
 Rules:
@@ -69,7 +112,17 @@ Rules:
     the window's monitor: gsr fixes the size at start and fits every later
     frame inside it, keeping the aspect ratio, so a window that goes
     fullscreen fills it.
-  - A monitor target is captured through KMS (`-w <connector>`).
+  - A monitor target in kmsMonitors is captured through KMS
+    (`-w <connector>`); any other through the portal, its request naming
+    the output, and gsr setting the portal up again is answered as for a
+    window.
+  - gsr always holds the last 600 s (`-r 600`). A save keeps the last
+    `length` seconds (`gsr-cli save-replay <length>`, all of it at 600).
+    `length` can change in every state.
+  - The other settings are fixed when gsr starts: `set` refuses them while
+    the state is "on" or "saving", and while it is off or waiting the next
+    start uses them. A setting never restarts gsr. `set` changes all its
+    keys or none, and prints one line saying what the change does.
   - gsr exiting on its own is a failure, said in a notification.
   - A save plays a sound at once; its notification (normal urgency) waits
     while any monitor shows a fullscreen (mode 2) window, as the calendar's
@@ -92,6 +145,7 @@ import sys
 import time
 
 GSR = "@gsr@"
+STDBUF = "@stdbuf@"
 GSR_CLI = "@gsrCli@"
 HYPRCTL = "@hyprctl@"
 PW_PLAY = "@pwPlay@"
@@ -111,6 +165,20 @@ PORTAL_AGAIN = "trying to start capture again"
 PICK_TTL = 30
 SAVE_TIMEOUT = 60
 STOP_TIMEOUT = 5
+QUERY_TIMEOUT = 10
+BUFFER_SECONDS = 600
+LENGTHS = (60, 120, 300, 600)
+CODECS = ("h264", "hevc", "hevc_10bit", "av1", "av1_10bit")
+SOFTWARE = "h264_software"
+RATES = ("cbr", "qp", "vbr")
+KBPS = (22000, 32000, 40000, 60000)
+QUALITIES = ("medium", "high", "very_high", "ultra")
+CONTAINERS = ("mkv", "mp4")
+CODEC_NAMES = {"h264": "H.264", "hevc": "HEVC", "hevc_10bit": "HEVC 10-bit", "av1": "AV1",
+               "av1_10bit": "AV1 10-bit", SOFTWARE: "H.264 (CPU)"}
+LABELS = {"codec": "Codec", "rate": "Rate", "kbps": "Bitrate", "quality": "Quality", "container": "File",
+          "microphone": "Microphone"}
+REFUSED = "the encoder can't change while recording: turn the buffer off first"
 # What gsr 6.1.7 exits with (include/recorder/error.h, src/capture/portal.c).
 EXIT_REASONS = {
     1: "gsr failed",
@@ -129,6 +197,10 @@ EXIT_REASONS = {
 
 def runtime_dir():
     return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "desk")
+
+
+def state_dir():
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "desk")
 
 
 def read_json(path):
@@ -222,19 +294,192 @@ def fullscreen_shown(monitors, clients):
     return any((c.get("workspace") or {}).get("id") in shown and c.get("fullscreen") == 2 for c in clients)
 
 
-def gsr_args(target, size, seconds, directory, kbps, sock):
-    """gsr's command line for a target; size is (w, h) for a window."""
+def parse_info(out):
+    """choices.codec from `gpu-screen-recorder --info`'s output; [] when it
+    lists none the desk offers."""
+    listed, section = set(), None
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("section="):
+            section = line.removeprefix("section=")
+        elif section == "video_codecs":
+            listed.add(line)
+    codecs = [c for c in CODECS if c in listed]
+    return codecs or ([SOFTWARE] if SOFTWARE in listed else [])
+
+
+def parse_monitors(out):
+    """The connectors in `gpu-screen-recorder --list-monitors`'s output."""
+    names = []
+    for line in out.splitlines():
+        name, sep, _ = line.partition("|")
+        if sep and name:
+            names.append(name)
+    return names
+
+
+def rates(codec):
+    return [r for r in RATES if not (codec == SOFTWARE and r == "vbr")]
+
+
+def choices(codecs, codec):
+    return {"length": list(LENGTHS), "codec": list(codecs), "rate": rates(codec), "kbps": list(KBPS),
+            "quality": list(QUALITIES), "container": list(CONTAINERS)}
+
+
+def allowed(key, value, codecs, codec):
+    """Whether a setting may take a value, with these codec choices and this
+    codec."""
+    values = {"length": LENGTHS, "codec": codecs, "rate": rates(codec), "kbps": KBPS,
+              "quality": QUALITIES, "container": CONTAINERS, "microphone": (False, True)}[key]
+    kind = bool if key == "microphone" else int if key in ("length", "kbps") else str
+    return type(value) is kind and value in values
+
+
+def defaults(codecs):
+    return {"length": 120, "codec": "hevc" if "hevc" in codecs else codecs[0], "rate": "cbr",
+            "kbps": 40000, "quality": "very_high", "container": "mkv", "microphone": False}
+
+
+def normalize(saved, codecs):
+    """The settings from replay-settings.json's content: each value missing
+    or not allowed is its default, and vbr on the CPU encoder is qp."""
+    saved = saved if isinstance(saved, dict) else {}
+    s = defaults(codecs)
+    if allowed("codec", saved.get("codec"), codecs, None):
+        s["codec"] = saved["codec"]
+    if s["codec"] == SOFTWARE and saved.get("rate") == "vbr":
+        saved = dict(saved, rate="qp")
+    for key in s:
+        if key != "codec" and allowed(key, saved.get(key), codecs, s["codec"]):
+            s[key] = saved[key]
+    return s
+
+
+def apply_set(current, changes, codecs, recording):
+    """(settings, None) with a `set`'s changes applied, or (None, error)
+    with nothing changed. recording: the state is on or saving."""
+    if not isinstance(changes, dict) or not changes:
+        return None, "no setting given"
+    for key in changes:
+        if key not in current:
+            return None, f"unknown setting {key}"
+    new = dict(current, **changes)
+    if "rate" not in changes and new["codec"] == SOFTWARE and new["rate"] == "vbr":
+        new["rate"] = "qp"
+    for key, value in changes.items():
+        if not allowed(key, value, codecs, new["codec"]):
+            return None, f"{key} can't be {json.dumps(value)}"
+    if recording and any(key != "length" for key in changes):
+        return None, REFUSED
+    return new, None
+
+
+def clock(seconds):
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def shown(key, value):
+    """A setting's value as the panel names it."""
+    if key == "codec":
+        return CODEC_NAMES[value]
+    if key == "rate":
+        return value.upper()
+    if key == "kbps":
+        return f"{value // 1000} Mb/s"
+    if key == "quality":
+        return value.replace("_", " ")
+    if key == "microphone":
+        return "on" if value else "off"
+    return value
+
+
+def set_message(changes, old, new, held):
+    """The line a `set` prints. held is how many seconds gsr holds while the
+    state is on or saving, else None."""
+    if len(changes) > 1:
+        return "Settings changed: the next start uses them."
+    key = next(iter(changes))
+    if key != "length":
+        return f"{LABELS[key]} {shown(key, new[key])}: the next start uses it."
+    length = new["length"]
+    name = f"Length {length // 60} min"
+    if held is None:
+        return f"{name}."
+    if held < length:
+        return f"{name}: a save keeps {clock(held)} now, everything since the buffer started."
+    if length < old["length"]:
+        return f"{name}: a save keeps the last {clock(length)}. gsr still holds {clock(held)}."
+    return f"{name}: a save keeps the last {clock(length)}."
+
+
+def portal_request(target, kms):
+    """What replay-pick.json names for a target gsr captures through the
+    portal; None for a monitor captured through KMS."""
+    if target["kind"] == "window":
+        return {"address": target["address"]}
+    if target["name"] not in kms:
+        return {"output": target["name"]}
+    return None
+
+
+def gsr_args(target, size, settings, directory, sock, kms):
+    """gsr's command line for a target; size is (w, h) for a window, kms the
+    connectors gsr can capture through KMS."""
     if target["kind"] == "window":
         source = ["-w", "portal", "-restore-portal-session", "no", "-s", f"{size[0]}x{size[1]}"]
-    else:
+    elif target["name"] in kms:
         source = ["-w", target["name"]]
-    return [GSR, *source,
-            "-c", "mkv", "-k", "hevc", "-bm", "cbr", "-q", str(kbps), "-f", "60",
-            "-a", "default_output", "-a", "default_input",
-            "-r", str(seconds), "-replay-storage", "ram",
+    else:
+        source = ["-w", "portal", "-restore-portal-session", "no"]
+    if settings["codec"] == SOFTWARE:
+        codec = ["-k", "h264", "-encoder", "cpu"]
+    else:
+        codec = ["-k", settings["codec"]]
+    rate = settings["rate"]
+    return [GSR, *source, *codec,
+            "-bm", rate, "-q", str(settings["kbps"]) if rate == "cbr" else settings["quality"],
+            "-c", settings["container"], "-f", "60",
+            "-a", "default_output", *(["-a", "default_input"] if settings["microphone"] else []),
+            "-r", str(BUFFER_SECONDS), "-replay-storage", "ram",
             "-o", directory, "-ipc", sock, "-v", "no",
             # Games hide the pointer; anything else is recorded with it.
             "-cursor", "no" if target.get("game") else "yes"]
+
+
+def gsr_info():
+    """`gpu-screen-recorder --info`'s output up to the section after
+    video_codecs, or "" when it fails or times out. gsr is stopped there."""
+    try:
+        proc = subprocess.Popen([STDBUF, "-oL", GSR, "--info"], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return ""
+    out, done = b"", False
+    end = time.monotonic() + QUERY_TIMEOUT
+    with selectors.DefaultSelector() as sel:
+        sel.register(proc.stdout, selectors.EVENT_READ)
+        while time.monotonic() < end and sel.select(end - time.monotonic()):
+            chunk = os.read(proc.stdout.fileno(), 65536)
+            out += chunk
+            _, sep, rest = out.partition(b"section=video_codecs\n")
+            if not chunk or sep and (rest.startswith(b"section=") or b"\nsection=" in rest):
+                done = True
+                break
+    proc.kill()
+    proc.wait()
+    proc.stdout.close()
+    return out.decode(errors="replace") if done else ""
+
+
+def gsr_query(arg):
+    """gsr's output for one of its query commands, or None when it fails."""
+    try:
+        r = subprocess.run([GSR, arg], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=QUERY_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
 
 
 def exit_reason(code):
@@ -314,18 +559,29 @@ class Hyprland:
 
 
 class Daemon:
-    def __init__(self, seconds, directory, kbps):
-        self.seconds, self.directory, self.kbps = seconds, directory, kbps
+    def __init__(self, directory):
+        self.directory = directory
         self.rt = runtime_dir()
         os.makedirs(self.rt, mode=0o700, exist_ok=True)
         self.p = {n: os.path.join(self.rt, f) for n, f in (
             ("gamemode", "gamemode.json"), ("state", "replay.json"), ("keep", "replay-daemon.json"),
             ("pick", "replay-pick.json"), ("sock", "replay.sock"), ("gsr", "replay-gsr.sock"))}
+        self.p["settings"] = os.path.join(state_dir(), "replay-settings.json")
         keep = read_json(self.p["keep"]) or {}
+        saved = read_json(self.p["settings"])
+        codecs = parse_info(gsr_info())
+        listed = bool(codecs)
+        if not listed:
+            codec = saved.get("codec") if isinstance(saved, dict) else None
+            codecs = [codec if isinstance(codec, str) and codec in CODEC_NAMES else "hevc"]
+        settings = normalize(saved, codecs)
         self.s = {
             "state": "off", "why": None, "offUntilNextGame": False, "gamemode": False,
             "target": None, "lastTarget": keep.get("lastTarget"), "since": None,
-            "replaySeconds": seconds, "directory": directory,
+            "directory": directory,
+            "settings": settings, "choices": choices(codecs, settings["codec"]), "encodersListed": listed,
+            "kmsMonitors": parse_monitors(gsr_query("--list-monitors") or ""),
+            "bufferSeconds": BUFFER_SECONDS, "pid": None, "capture": None,
             "lastSave": keep.get("lastSave"), "lastStop": keep.get("lastStop"), "lastError": None,
             "clips": list_clips(directory), "session": keep.get("session"),
         }
@@ -346,6 +602,7 @@ class Daemon:
         self.gsr = None
         self.gsr_err = b""
         self.gsr_last = ""
+        self.request = None
         self.stopping = None
         self.save = None
         self.queue = []
@@ -395,8 +652,8 @@ class Daemon:
         except OSError as e:
             log("sound failed:", e)
 
-    def write_pick(self, address, kind):
-        write_atomic(self.p["pick"], json.dumps({"address": address, "at": int(time.time()), "kind": kind}) + "\n")
+    def write_pick(self, request, kind):
+        write_atomic(self.p["pick"], json.dumps(dict(request, at=int(time.time()), kind=kind)) + "\n")
 
     def drop_pick(self):
         try:
@@ -415,8 +672,14 @@ class Daemon:
             if mon is None:
                 return "the window's monitor is unknown"
             size = (mon["width"], mon["height"])
-            self.write_pick(target["address"], "start")
-        args = gsr_args(target, size, self.seconds, self.directory, self.kbps, self.p["gsr"])
+        self.list_encoders()
+        if target["kind"] == "monitor":
+            self.s["kmsMonitors"] = parse_monitors(gsr_query("--list-monitors") or "")
+        kms = self.s["kmsMonitors"]
+        self.request = portal_request(target, kms)
+        if self.request is not None:
+            self.write_pick(self.request, "start")
+        args = gsr_args(target, size, self.s["settings"], self.directory, self.p["gsr"], kms)
         try:
             self.gsr = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.PIPE)
@@ -430,7 +693,8 @@ class Daemon:
         self.gsr_err, self.gsr_last = b"", ""
         shown = {k: v for k, v in target.items() if k != "game"}
         self.s.update(state="on", why=why, target=shown, lastTarget=shown, since=int(time.time()),
-                      offUntilNextGame=False)
+                      offUntilNextGame=False, pid=self.gsr.pid,
+                      capture="kms" if self.request is None else "portal")
         log("started", " ".join(args[1:]))
         self.write()
         return None
@@ -478,7 +742,7 @@ class Daemon:
                           lastError={"text": text, "at": now})
             self.sound(False)
             self.notify("Replay buffer stopped", text)
-        self.s.update(state="off", why=None, target=None, since=None)
+        self.s.update(state="off", why=None, target=None, since=None, pid=None, capture=None)
         self.write()
 
     def read_gsr(self, f, final=False):
@@ -498,10 +762,10 @@ class Daemon:
             print("gsr:", line, file=sys.stderr, flush=True)
             if "error" in line.lower():
                 self.gsr_last = line.removeprefix("gsr error: ")
-            # At once, from the target alone: the picker is already waiting.
-            # If the window is gone, the picker cancels anyway.
-            if PORTAL_AGAIN in line and self.s["target"] and self.s["target"]["kind"] == "window":
-                self.write_pick(self.s["target"]["address"], "again")
+            # At once, from the start's request alone: the picker is already
+            # waiting. If the window or output is gone, the picker cancels anyway.
+            if PORTAL_AGAIN in line and self.request is not None:
+                self.write_pick(self.request, "again")
 
     # --- saving -------------------------------------------------------
 
@@ -513,8 +777,10 @@ class Daemon:
             self.sound(False)
             self.notify("Replay not saved", text[0].upper() + text[1:] + ".")
             return text
+        length = self.s["settings"]["length"]
+        seconds = [] if length == BUFFER_SECONDS else [str(length)]
         try:
-            proc = subprocess.Popen([GSR_CLI, "-ipc", self.p["gsr"], "save-replay"], stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen([GSR_CLI, "-ipc", self.p["gsr"], "save-replay", *seconds], stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except OSError as e:
             return self.save_failed(f"gsr-cli did not start: {e}")
@@ -659,13 +925,18 @@ class Daemon:
         *lines, self.events_buf = self.events_buf.split(b"\n")
         if not lines:
             return
+        monitors = False
         for raw in lines:
             name, _, data = raw.decode(errors="replace").partition(">>")
             target = self.s["target"]
-            if name == "closewindow" and target and target["kind"] == "window" \
+            if name in ("monitoradded", "monitorremoved"):
+                monitors = True
+            elif name == "closewindow" and target and target["kind"] == "window" \
                     and address_int(data) == address_int(target["address"]):
                 self.dirty_at = time.monotonic()
-                break
+        if monitors:
+            self.s["kmsMonitors"] = parse_monitors(gsr_query("--list-monitors") or "")
+            self.write()
         # Anything may change what watch() looks at; batch the queries.
         if self.dirty_at is None:
             self.dirty_at = time.monotonic() + 0.25
@@ -698,6 +969,10 @@ class Daemon:
             if err is not None:
                 self.reply(conn, False, error=err)
             return
+        if cmd == "set":
+            say, err = self.change(req.get("settings"))
+            self.reply(conn, err is None, say=say, error=err)
+            return
         if self.s["state"] == "saving" and cmd in ("toggle", "stop", "start"):
             self.reply(conn, False, error="a save is running; try again when it is done")
             return
@@ -720,6 +995,36 @@ class Daemon:
             self.reply(conn, err is None, say=None if err else self.s["state"], error=err)
             return
         self.reply(conn, False, error=f"unknown command {cmd}")
+
+    def list_encoders(self):
+        """Runs `--info` again while it has not listed the encoders."""
+        if self.s["encodersListed"]:
+            return
+        codecs = parse_info(gsr_info())
+        if not codecs:
+            return
+        settings = normalize(self.s["settings"], codecs)
+        self.s.update(encodersListed=True, settings=settings, choices=choices(codecs, settings["codec"]))
+        self.write()
+
+    def change(self, changes):
+        """Applies a `set`: (the line to print, None) or (None, error)."""
+        self.list_encoders()
+        recording = self.s["state"] in ("on", "saving")
+        old = self.s["settings"]
+        new, err = apply_set(old, changes, self.s["choices"]["codec"], recording)
+        if err is not None:
+            return None, err
+        try:
+            os.makedirs(os.path.dirname(self.p["settings"]), exist_ok=True)
+            write_atomic(self.p["settings"], json.dumps(new, sort_keys=True) + "\n")
+        except OSError as e:
+            return None, f"the settings were not saved: {e}"
+        self.s["settings"] = new
+        self.s["choices"]["rate"] = rates(new["codec"])
+        self.write()
+        held = min(int(time.time()) - self.s["since"], BUFFER_SECONDS) if recording else None
+        return set_message(changes, old, new, held), None
 
     def start_target(self, spec):
         if self.s["state"] != "off":
@@ -834,17 +1139,17 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="desk-replay")
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("daemon")
-    d.add_argument("--seconds", type=int, required=True)
     d.add_argument("--directory", required=True)
-    d.add_argument("--kbps", type=int, required=True)
     for name in ("toggle", "stop", "save", "status"):
         sub.add_parser(name)
     st = sub.add_parser("start")
     st.add_argument("target")
+    se = sub.add_parser("set")
+    se.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
     a = ap.parse_args(argv)
 
     if a.cmd == "daemon":
-        return Daemon(a.seconds, a.directory, a.kbps).run()
+        return Daemon(a.directory).run()
     if a.cmd == "status":
         try:
             with open(os.path.join(runtime_dir(), "replay.json")) as f:
@@ -856,6 +1161,19 @@ def main(argv):
     req = {"cmd": a.cmd}
     if a.cmd == "start":
         req["target"] = a.target
+    if a.cmd == "set":
+        req["settings"] = {}
+        for pair in a.pairs:
+            key, sep, value = pair.partition("=")
+            if not sep:
+                print(f"desk-replay: {pair} is not KEY=VALUE", file=sys.stderr)
+                return 1
+            # A value of the wrong type is left for the daemon to refuse.
+            if key in ("length", "kbps") and value.isascii() and value.isdigit():
+                value = int(value)
+            elif key == "microphone":
+                value = {"true": True, "false": False}.get(value, value)
+            req["settings"][key] = value
     answer = send(req, SAVE_TIMEOUT + 10 if a.cmd == "save" else 15)
     if not isinstance(answer, dict):
         print("desk-replay: desk-replay.service is not running", file=sys.stderr)

@@ -10,15 +10,17 @@ import "recording/recording.js" as R
 
 // The recording panel, hanging under the bar's recording item on one
 // monitor: the replay buffer's state and why, what it records, the target
-// picker (monitors through KMS, windows through the portal, from Hyprland's
-// own lists), and what Nix fixes; O opens the clips folder (host.json's) in
-// Files. Toggled from the bar or
+// picker (monitors through KMS or the portal, windows through the portal,
+// from Hyprland's own lists), and what Nix fixes; E turns to its Settings
+// page, which changes desk-replay's settings with `desk-replay set`; O opens
+// the clips folder (host.json's) in Files. Toggled from the bar or
 // over IPC, and opened on the picker by `desk-replay toggle` when no game
 // runs:
 //   qs ipc call recording toggle
 //   qs ipc call recording pick
 // recording.js decides everything drawn and what each key does; this file
-// draws its view and runs desk-replay.
+// draws its view, runs desk-replay, and reads gsr's memory for the Settings
+// page.
 Scope {
     id: root
 
@@ -29,6 +31,13 @@ Scope {
     property var ui: R.initialUi()
     property string flash: ""
     property color flashColour: Theme.orange
+
+    // /proc/<gsr's pid>/status and /proc/meminfo as last read; read only
+    // while the Settings page shows.
+    readonly property bool memoryShown: open && ui.page === "settings"
+    readonly property var gsrPid: RecordingShared.replay?.pid ?? null
+    property string gsrStatus: ""
+    property string meminfo: ""
 
     // Read only while open: nothing here runs while the panel is closed.
     readonly property var monitors: open ? Hyprland.monitors.values.map(m => ({
@@ -47,22 +56,28 @@ Scope {
 
     readonly property var v: R.view({
         replay: RecordingShared.replay,
+        last: RecordingShared.lastReplay,
         gamemode: RecordingShared.gamemode,
         monitors,
         windows,
         locked: locked.present ? locked.entries : null,
         directory: Host.recordingDirectory,
+        memory: {
+            rss: R.procBytes(gsrStatus, "VmRSS"),
+            available: R.procBytes(meminfo, "MemAvailable")
+        },
         now
     }, ui)
 
-    // The selection falls back when its row goes; keep the fallback. Later,
+    // A selection falls back when its row goes; keep the fallback. Later,
     // not inside the change: ui is one of v's inputs.
     onVChanged: Qt.callLater(keepSelection)
 
     function keepSelection(): void {
-        if (ui.selected !== v.selected)
+        if (ui.selected !== v.selected || ui.setting !== v.setting)
             ui = Object.assign({}, ui, {
-                selected: v.selected
+                selected: v.selected,
+                setting: v.setting
             });
     }
 
@@ -122,16 +137,20 @@ Scope {
 
     function act(name: string, repeat: bool): void {
         const d = R.decide(v, ui, name, repeat);
+        if (d.ui.page !== ui.page)
+            scroller.contentY = 0;
         ui = d.ui;
         switch (d.kind) {
-        case "run":
-            if (runner.running) {
+        case "run": {
+            const process = d.echo ? setter : runner;
+            if (process.running) {
                 say("desk-replay is still answering the last key.", Theme.orange);
                 return;
             }
-            runner.command = d.command;
-            runner.running = true;
+            process.command = d.command;
+            process.running = true;
             break;
+        }
         case "open":
             // The panel holds the keyboard; the opened window needs it.
             close();
@@ -156,14 +175,19 @@ Scope {
             [Qt.Key_Down]: "Down",
             [Qt.Key_Home]: "Home",
             [Qt.Key_End]: "End",
+            [Qt.Key_Left]: "Left",
+            [Qt.Key_Right]: "Right",
             [Qt.Key_Return]: "Enter",
             [Qt.Key_Enter]: "Enter"
         };
         const letters = {
             [Qt.Key_J]: "J",
             [Qt.Key_K]: "K",
+            [Qt.Key_H]: "H",
+            [Qt.Key_L]: "L",
             [Qt.Key_B]: "B",
             [Qt.Key_S]: "S",
+            [Qt.Key_E]: "E",
             [Qt.Key_O]: "O"
         };
         const name = always[k] ?? (plain ? letters[k] : undefined);
@@ -182,6 +206,53 @@ Scope {
         onExited: code => {
             if (code !== 0)
                 root.say(runErr.text.trim() || `${runner.command.join(" ")} failed (exit ${code}).`, Theme.red);
+        }
+    }
+
+    // `desk-replay set` on its own, so a setting can change while the
+    // runner still waits on the panel's own save.
+    Process {
+        id: setter
+
+        stdout: StdioCollector {
+            id: setOut
+        }
+        stderr: StdioCollector {
+            id: setErr
+        }
+        onExited: code => {
+            if (code !== 0)
+                root.say(setErr.text.trim() || `${setter.command.join(" ")} failed (exit ${code}).`, Theme.red);
+            else if (setOut.text.trim() !== "")
+                root.say(setOut.text.trim(), Theme.green);
+        }
+    }
+
+    FileView {
+        id: gsrStatusFile
+
+        path: root.memoryShown && root.gsrPid !== null ? `/proc/${root.gsrPid}/status` : ""
+        printErrors: false
+        onLoaded: root.gsrStatus = text()
+        onLoadFailed: root.gsrStatus = ""
+    }
+
+    FileView {
+        id: meminfoFile
+
+        path: root.memoryShown ? "/proc/meminfo" : ""
+        printErrors: false
+        onLoaded: root.meminfo = text()
+        onLoadFailed: root.meminfo = ""
+    }
+
+    Timer {
+        interval: 2000
+        running: root.memoryShown
+        repeat: true
+        onTriggered: {
+            gsrStatusFile.reload();
+            meminfoFile.reload();
         }
     }
 
@@ -341,7 +412,7 @@ Scope {
 
                         x: 14
                         y: 12
-                        text: "Recording"
+                        text: root.v.title
                         color: Theme.foreground
                         font.family: Theme.fontUi
                         font.pixelSize: 17
@@ -384,7 +455,7 @@ Scope {
                 }
 
                 Rectangle {
-                    visible: root.v.well !== null
+                    visible: root.v.page === "main" && root.v.well !== null
                     x: 12
                     width: parent.width - 24
                     height: wellColumn.implicitHeight + 16
@@ -450,6 +521,7 @@ Scope {
                 }
 
                 Column {
+                    visible: root.v.page === "main"
                     width: parent.width
                     spacing: 3
 
@@ -503,8 +575,9 @@ Scope {
                     }
                 }
 
-                // The targets and Nix rows scroll; what is above and the
-                // footer stay. The card grows to Style.panelMaxHeight at most.
+                // The targets and Nix rows, or the Settings page's rows,
+                // scroll; what is above and the footer stay. The card grows
+                // to Style.panelMaxHeight at most.
                 Flickable {
                     id: scroller
 
@@ -522,7 +595,7 @@ Scope {
                         spacing: body.spacing
 
                         Repeater {
-                            model: root.v.groups
+                            model: root.v.page === "main" ? root.v.groups : []
 
                             Column {
                                 id: group
@@ -560,7 +633,7 @@ Scope {
                         }
 
                         Column {
-                            visible: root.v.nix.length > 0
+                            visible: root.v.page === "main" && root.v.nix.length > 0
                             width: parent.width
                             spacing: 3
 
@@ -614,6 +687,68 @@ Scope {
                                         y: 2
                                     }
                                 }
+                            }
+                        }
+
+                        // The Settings page, its spacing tight on purpose:
+                        // with up to four codecs each of its states fits
+                        // Style.panelMaxHeight without scrolling, the
+                        // tallest (saving, under a two-line error) with 10 px
+                        // to spare. Five codecs take two lines, and the
+                        // scroller takes what is past the card.
+                        Column {
+                            visible: root.v.page === "settings"
+                            width: parent.width
+                            spacing: 2
+
+                            Repeater {
+                                model: root.v.page === "settings" ? root.v.settings.groups : []
+
+                                Column {
+                                    id: settingGroup
+
+                                    required property var modelData
+
+                                    width: body.width
+                                    spacing: 2
+
+                                    GroupTitle {
+                                        text: settingGroup.modelData.title
+                                        note: settingGroup.modelData.note
+                                    }
+
+                                    Repeater {
+                                        model: settingGroup.modelData.rows
+
+                                        SettingRow {
+                                            id: settingRow
+
+                                            required property var modelData
+                                            readonly property bool chosen: modelData.selected
+
+                                            x: 8
+                                            width: settingGroup.width - 16
+                                            row: modelData
+
+                                            onChosenChanged: if (chosen)
+                                                Qt.callLater(root.reveal, settingRow)
+                                            Component.onCompleted: if (chosen)
+                                                Qt.callLater(root.reveal, settingRow)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Mono {
+                                readonly property var parts: root.v.settings?.ram ?? []
+
+                                visible: parts.length > 0
+                                x: 14
+                                width: body.width - 28
+                                topPadding: 2
+                                text: parts.map(p => p.strong ? `<font color="${Style.soft}">${root.esc(p.text)}</font>` : root.esc(p.text)).join("")
+                                textFormat: Text.StyledText
+                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                             }
                         }
                     }

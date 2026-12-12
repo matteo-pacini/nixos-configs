@@ -27,6 +27,29 @@ read-only), weather panel (Super+H: sky, figures, warnings, hours, days, air
 quality and the outdoor sensor's battery and link row, and the radar page
 on M, through `desk-weather`).
 
+**Recording settings in the shell** (README, "Recording" and "Recording
+panel"): length, codec, rate mode, bitrate or quality, file and microphone
+move from Nix to a Settings page behind E; desk-replay keeps them in
+`~/.local/state/desk/replay-settings.json`. gsr always holds 10 min and a save
+keeps the chosen length; the encoder settings change only while nothing
+records. Simulated: desk-replay against fake gsr, gsr-cli and hyprctl
+(`replay-helper`), the picker's output answers (`share-picker`), the panel's
+decisions in node (`recording-panel`), the Settings page drawn offscreen
+with nixpkgs Qt. Checked by hand on NightSprings-NixOS: its gsr lists only
+`h264_software` and no KMS monitor (the display controller has no render
+node); a 15 s portal capture of eDP-1 with CPU H.264 at 40 Mb/s held 60 fps
+on about 3.9 of its 10 cores. Seen on BrightFalls from `testing-BrightFalls`:
+the codec list (H.264, HEVC, HEVC 10-bit) and both monitors for KMS; gsr
+started on a game's window through the portal and on DP-1 through KMS with
+the new command line, the microphone track included; the reload loading
+the new panel; a setting changed from the panel and kept; a save. Seen on
+NightSprings-NixOS from `testing-NightSprings-NixOS`: the reload, choices
+of `h264_software` with CBR and QP only, no KMS monitor; `desk-replay start
+monitor:eDP-1` captured through the portal with desk-share-picker answering
+(no dialog), CPU H.264 on about 4.1 cores, and a save of 18.45 s at
+3456×2160 and 60 fps. Not done: a clip cut to the chosen length (each save
+came before the buffer held the length); a length change while recording.
+
 **The login screen** (README, "Login screen"), replacing tuigreet after a
 logout, on both desk hosts. Simulated: `greeter.qml` in a headless sway
 (two 2560x1440 outputs, then one 3456x2160 at scale 2) against
