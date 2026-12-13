@@ -202,10 +202,11 @@ alone. Switching this is inert: it just drops the keyfile at
 
 The key is 256 random bytes, generated on Nexus in root-only tmpfs and
 encrypted there with plain `age` to `nexusPq`. Nexus' system closure
-already holds the age that agenix uses; on the workstation, get its path:
+already holds the age that agenix uses; on the workstation, get its path
+(not `config.age.ageBin`, a wrapper on Nexus, `hosts/Nexus/default.nix`):
 
 ```bash
-nix eval --raw .#nixosConfigurations.Nexus.config.age.ageBin
+echo "$(nix eval --raw .#nixosConfigurations.Nexus.pkgs.age.outPath)/bin/age"
 ```
 
 On Nexus, as root, derive the recipient from the identity:

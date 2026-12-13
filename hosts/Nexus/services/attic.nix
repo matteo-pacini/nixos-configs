@@ -81,6 +81,17 @@ in
     # Passed as a systemd credential to atticd and to atticusd-atticusadm.
     cacheKekFile = kek.path;
 
+    # TODO: keep the internal caches off atticus.matteopacini.me. Through
+    # that name (caddy.nix) atticusd accepts pushes and missing-paths queries
+    # for any cache a token may push to, main and work included. The intended
+    # scoping, once atticusd has it: atticus.matteopacini.me serves only
+    # atticus and atticus-pr; cache.matteopacini.me serves main and work.
+    # Whether atticusd scopes by Host (Caddy passes it unchanged) or by
+    # listener (then caddy.nix's publicUpstream moves) is not decided yet.
+    # Until it ships, the router must not forward WAN 443 here
+    # (docs/nexus/attic-cache-handbook.md, "The Public Cache").
+    # WAIT-FOR manual: none (checked 2026-12-13)
+
     settings = {
       listen = "127.0.0.1:8080"; # Exposed via Caddy only
 
@@ -115,6 +126,12 @@ in
       };
 
       compression.type = "zstd";
+
+      # Once `atticusd-atticusadm cache-keys encrypt` has sealed every cache's
+      # signing key (docs/nexus/attic-cache-handbook.md, "Cache Key Encryption
+      # Key"), uncomment: atticusd then refuses to start with a plaintext key
+      # and never stores a new one unsealed.
+      # cache-key-encryption.require-encrypted = true;
 
       garbage-collection = {
         interval = "12 hours";

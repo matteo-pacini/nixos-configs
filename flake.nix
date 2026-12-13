@@ -62,8 +62,9 @@
     # Nexus's binary cache server. Pinned so `nix flake update` leaves it
     # alone: a new atticusd may migrate the cache's database one way, so bump
     # it by hand after reading what changed.
-    # TODO: re-pin to the release tag v2026.12.13 once it exists; this is
-    # atticus main at 15d8fe80 until then.
+    # Re-pin to the release v2026.12.13 once it is tagged, by the tag's commit
+    # (as now, not the tag name, which can move); main at 15d8fe80 until then.
+    # WAIT-FOR manual: https://github.com/matteo-pacini/atticus/releases/tag/v2026.12.13 (checked 2026-12-13)
     atticus.url = "github:matteo-pacini/atticus/15d8fe804fa1f5ce6894033cf7dba0cf8085190b";
     atticus.inputs.nixpkgs.follows = "nixpkgs";
     # Only used by atticus's own checks; following avoids a second nixpkgs in the lock.

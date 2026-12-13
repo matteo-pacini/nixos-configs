@@ -39,13 +39,11 @@
         };
       };
 
-      # 8443: Caddy's public listener (caddy.nix), where the router forwards
-      # the internet's HTTPS. A ban must cover it, not just 443.
       caddy-http-auth = {
         settings = {
           enabled = true;
           filter = "caddy-http-auth";
-          port = "http,https,8443";
+          port = "http,https";
           logpath = "/var/log/caddy/access.log";
           backend = "auto"; # Required for file-based monitoring
           maxretry = 5;
@@ -56,10 +54,31 @@
         settings = {
           enabled = true;
           filter = "caddy-botsearch";
-          port = "http,https,8443";
+          port = "http,https";
           logpath = "/var/log/caddy/access.log";
           backend = "auto"; # Required for file-based monitoring
           maxretry = 2;
+        };
+      };
+
+      # The public cache (atticus.matteopacini.me), which the internet reaches
+      # on Caddy's port 8443 (caddy.nix), kept out of the shared Caddy jails:
+      # GitHub runners share addresses, so a ban there must not grow, and its
+      # 403s are the path allowlist answering, not someone guessing a
+      # password. Only rejected tokens (401) count; the ban is short, fixed and
+      # covers only the public port. With overalljails, an address banned here
+      # still counts toward a longer ban in the other jails.
+      caddy-atticus-auth = {
+        settings = {
+          enabled = true;
+          filter = "caddy-atticus-auth";
+          port = "8443";
+          logpath = "/var/log/caddy/access.log";
+          backend = "auto"; # Required for file-based monitoring
+          maxretry = 10;
+          findtime = "600";
+          bantime = "600";
+          "bantime.increment" = false;
         };
       };
 
@@ -107,6 +126,14 @@
   environment.etc."fail2ban/filter.d/caddy-http-auth.conf".text = ''
     [Definition]
     failregex = "client_ip":"<HOST>"(?:.*)"status":(?:401|403)
+    datepattern = "ts":{Epoch}
+    ignoreregex = "host":"atticus\.matteopacini\.me"
+  '';
+
+  # The public cache's rejected tokens only (caddy-atticus-auth above).
+  environment.etc."fail2ban/filter.d/caddy-atticus-auth.conf".text = ''
+    [Definition]
+    failregex = "client_ip":"<HOST>"(?:.*)"host":"atticus\.matteopacini\.me"(?:.*)"status":401
     datepattern = "ts":{Epoch}
     ignoreregex =
   '';

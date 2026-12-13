@@ -76,7 +76,7 @@ The rotation runs in three phases, so no host loses the ability to renew. Never 
 
 **A. Trust both, sign with the new key.**
 
-1. On the workstation, get the path of the age that agenix uses on Nexus: `nix eval --raw .#nixosConfigurations.Nexus.config.age.ageBin`.
+1. On the workstation, get the path of the age that agenix uses on Nexus: `echo "$(nix eval --raw .#nixosConfigurations.Nexus.pkgs.age.outPath)/bin/age"` (not `config.age.ageBin`, a wrapper on Nexus).
 2. On Nexus, as root, generate the key in root-only tmpfs, encrypt it to `nexusPq` and check that it decrypts to the same bytes. No passphrase: the signer reads the key unattended.
    ```bash
    sudo -i

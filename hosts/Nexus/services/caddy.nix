@@ -29,6 +29,14 @@ let
   # port). Only atticus.matteopacini.me is served on it, so no source-IP gate
   # stands between the internet and the private vhosts: they are not there.
   publicPort = 8443;
+
+  # The atticusd listener behind atticus.matteopacini.me. Today the one in
+  # services/attic.nix, which serves every cache: atticusd, not Caddy, has to
+  # keep the internal caches (main, work) off this name (attic.nix). If that
+  # scoping is per Host, this stays and Caddy keeps passing Host unchanged; if
+  # it is per listener, point this at the public caches' own listen address.
+  # WAIT-FOR manual: none (checked 2026-12-13)
+  publicUpstream = "127.0.0.1:8080";
 in
 {
   services.caddy = {
@@ -59,6 +67,10 @@ in
     # (Let's Encrypt, ZeroSSL fallback). The ACME account key stays P-256:
     # certmagic hard-codes it.
     #
+    # strict_sni_host: a request's Host must equal the TLS server name it
+    # came in on (421 otherwise), so a handshake made for one vhost, under its
+    # TLS settings, cannot carry requests for another.
+    #
     # The public listener speaks HTTP/1.1 and HTTP/2 only: HTTP/3's 0-RTT
     # requests carry no verified client address yet, so the rate limiter
     # would count them all in one bucket, and the router forwards TCP only.
@@ -66,8 +78,12 @@ in
       acme_dns route53
       key_type p384
 
+      servers :443 {
+        strict_sni_host on
+      }
       servers :${toString publicPort} {
         protocols h1 h2
+        strict_sni_host on
       }
     '';
 
@@ -171,9 +187,15 @@ in
           # ML-KEM-only key exchange, so TLS 1.3 only: every client is Nix
           # (curl on OpenSSL >= 3.5) or an atticus client (rustls with
           # aws-lc-rs), and a client without X25519MLKEM768 is refused.
+          #
+          # Let's Encrypt only, not the ZeroSSL fallback: the CAA record on
+          # public.matteopacini.me, which this name CNAMEs to, allows Let's
+          # Encrypt by DNS-01 alone (docs/nexus/attic-cache-handbook.md, "DNS
+          # and the router").
           tls {
             protocols tls1.3
             curves x25519mlkem768
+            ca https://acme-v02.api.letsencrypt.org/directory
           }
 
           # Above the largest NARs (CUDA, kernels: a few GB), as on the cache
@@ -187,27 +209,56 @@ in
             # Per client address, IPv6 by /64; over the limit, 429 with
             # Retry-After. Nix looks narinfos up 25 at a time (http-connections)
             # and a push is one PUT per path, so a runner at 100 ms stays well
-            # under 500 a second. The limiter keeps 24 bytes per event in the
-            # window for each client: 60 KB at most.
+            # under 500 a second. The limiter allocates a ring of 24 bytes per
+            # event on an address's first request (12 KB here) and frees it at
+            # the first sweep after the window has passed, so a flood of
+            # distinct addresses costs 12 KB each for about 10 s.
             rate_limit {
               zone atticus {
                 key {remote_host}
                 ipv6_prefix 64
-                events 2500
-                window 5s
+                events 500
+                window 1s
               }
+              sweep_interval 10s
             }
 
             # Only what substituting from and pushing to the public caches
-            # needs. Cache administration goes through cache.matteopacini.me;
-            # the other caches stay off the internet whatever a token allows.
-            # upload-path and get-missing-paths name their cache in the body
-            # or a header, where atticusd checks the token against it.
-            @cache path /atticus/* /atticus-pr/* /_api/v1/cache-config/atticus /_api/v1/cache-config/atticus-pr /_api/v1/get-missing-paths /_api/v1/upload-path
-            reverse_proxy @cache 127.0.0.1:8080
+            # needs, by method: pulls, the cache's config (GET; POST, PATCH and
+            # DELETE there create, reconfigure and destroy it), the missing-paths
+            # query and uploads. Cache administration goes through
+            # cache.matteopacini.me. Pulls of the internal caches stay off this
+            # name; pushes and missing-paths queries do not: they name their
+            # cache in the body or a header, which Caddy does not see, and
+            # atticusd checks only the token's scope (attic.nix).
+            @cache expression <<CEL
+              (method('GET', 'HEAD') && path('/atticus/*', '/atticus-pr/*'))
+              || (method('GET') && path('/_api/v1/cache-config/atticus', '/_api/v1/cache-config/atticus-pr'))
+              || (method('POST') && path('/_api/v1/get-missing-paths'))
+              || (method('PUT') && path('/_api/v1/upload-path'))
+              CEL
+            reverse_proxy @cache ${publicUpstream}
 
             respond 403
           }
+        '';
+      };
+
+      # Every other name on the public port, and no name: a handshake under
+      # the same TLS 1.3 and ML-KEM-only settings (instead of Caddy's default
+      # policy, which allows TLS 1.2 and classical groups), then the
+      # connection is dropped. No internal vhost is routed on this port.
+      "https://:${toString publicPort}" = {
+        logFormat = ''
+          output file /var/log/caddy/access.log
+          format json
+        '';
+        extraConfig = ''
+          tls {
+            protocols tls1.3
+            curves x25519mlkem768
+          }
+          abort
         '';
       };
 
@@ -358,4 +409,11 @@ in
       };
     };
   };
+
+  # The rate limiter's memory grows with the number of client addresses
+  # (atticus.matteopacini.me). Above this the kernel reclaims Caddy's memory
+  # and slows it rather than letting it grow. No MemoryMax: this one Caddy
+  # fronts every Nexus service, and a kill at a hard cap would take them all
+  # down at once.
+  systemd.services.caddy.serviceConfig.MemoryHigh = "1G";
 }
