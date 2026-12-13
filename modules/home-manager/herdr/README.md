@@ -264,51 +264,6 @@ pane. `lib/agents.js` does the work and `lib/end.js` says what it will do.
   both stop them. Its label logic is `hooks/label.js`, covered with
   `register.ts` by `tests/js/subagents.test.mjs`.
 
-### The plan-limit file
-
-`custom.herdr.workbench.claudeLimitsFile.enable` (off by default; on only on
-BrightFalls) also records Claude Code's plan-limit reading, the `rate_limits`
-its status line receives, for a desktop shell to show. The statusLine command
-becomes `claude-statusline-limits` (`scripts/claude-limits.sh`), which writes
-`$XDG_RUNTIME_DIR/desk/claude-limits.json` and then hands the same input to the
-unchanged `claude-statusline`. The file is one JSON line holding `written_at`
-and the `seven_day` and `five_hour` windows (`null` when absent), each with
-`used_percentage`, `resets_at`, `evidence_at`, its own `written_at` and `kind`,
-and nothing else. Every session on the machine writes it, each with the
-reading its own session last received, and an idle session keeps reporting
-the figure from its last API answer (status lines re-run every 10 s), so each
-window is merged with the file's by **newest evidence**. A reading's evidence
-time is the modification time of the session's transcript
-(`transcript_path` in the status line's input), written at about that
-answer; the script takes the mtime and never opens the file. A time in the
-future counts as now; no transcript, or one that cannot be stat'ed, is no
-evidence, older than any. `kind` is `fresh` when the evidence was at most
-60 s old at the write, else `stale`. A window missing from the input keeps
-the file's. Two `resets_at` at most 60 s apart are the same window (a
-reading can give one window's a few seconds apart; the shortest window is
-300 minutes): only one more than 60 s later wins, as a new window,
-and only one more than 60 s earlier is ignored. The same window goes to the
-newer evidence even when its value is lower, since a limit can be reset
-within a window, and the winner is written with its own `resets_at`.
-Evidence times at most 60 s apart, or both absent, are a tie, and a tie
-keeps the higher value: two live sessions answering seconds apart report
-slightly different figures, and 60 s is far above that gap and far below the
-hours between an idle session's answer and a live one's. A file from before
-`evidence_at` is read as having no evidence and rewritten in the new form at
-the next call. One weakness: a session writes the user's next prompt to its
-transcript before the API answers, so for that moment it reports its old
-figure with a new mtime and can win; its own status line corrects it once
-the answer arrives. The file is replaced atomically when the merged windows
-differ from it, and otherwise only every 900 s while a session reports the
-current window (a `resets_at` within 60 s of the merged one's), so
-`written_at` is the last time a running session reported it. An input with no usable
-window never writes, and the file is never deleted. Read-merge-write is not
-locked: two sessions writing at once can lose one update, until the loser's
-next status line. It is written inside and outside herdr terminals;
-every failure is silent. BrightFalls's Quickshell token panel and bar item read
-it (`modules/home-manager/desk/`). With the option off, the
-statusLine command is `claude-statusline` as before.
-
 All Claude Code hooks are in one definition in `core.nix`:
 `custom.claude-code.extraSettings` is `types.attrs`, which merges shallowly,
 so a `hooks` set anywhere else would replace them.
@@ -486,9 +441,8 @@ are there, the workbench's mods are not.
   a space, `space-tree-rows.test.mjs` for the tree's rows, chips and drags,
   and `agent-peek.test.mjs` for the peek dialog's bar.
 - **Scripts** (`tests/scripts/run.sh <scripts dir>`) run each hook with a fake
-  `hc` that logs its arguments. `claude-limits.sh` runs with a fake `date` (the
-  clock), a fake `npx` (the renderer) and a temporary `XDG_RUNTIME_DIR`.
-  `claude-title.sh` runs against an `hc` that answers `hc get` with the
+  `hc` that logs its arguments. `claude-statusline.sh` runs with a fake `npx`
+  (the renderer). `claude-title.sh` runs against an `hc` that answers `hc get` with the
   labels a case gives it; `claude-session.sh`'s branch cases run against an
   `hc` that answers `get` and `ls` with a tree.
 - **Not covered:** how anything looks (there's no headless gpui), and the

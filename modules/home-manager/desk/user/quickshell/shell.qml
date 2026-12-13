@@ -63,7 +63,6 @@ ShellRoot {
     }
     Fleet {}
     Tailscale {}
-    Tokens {}
     LazyLoader {
         active: Host.shows("Weather")
         Weather {}

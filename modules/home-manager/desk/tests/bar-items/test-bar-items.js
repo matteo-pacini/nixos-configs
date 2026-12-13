@@ -25,7 +25,7 @@ const t = (name, f) => {
     }
 };
 
-const PANEL_ITEMS = ["calendar", "recording", "weather", "tokens", "fleet", "office", "system", "power", "bluetooth", "tailscale", "network", "audio"];
+const PANEL_ITEMS = ["calendar", "recording", "weather", "fleet", "office", "system", "power", "bluetooth", "tailscale", "network", "audio"];
 const QUICK = ["audio", "bluetooth", "recording", "office"];
 // The Lua condition each item's bind sits under, as Bar.qml gates the item
 // (Host.panels.<name>, Host.power); null: bound on every host.
@@ -33,7 +33,6 @@ const GATES = {
     calendar: "panels.calendar",
     recording: "panels.recording",
     weather: "panels.weather",
-    tokens: null,
     fleet: null,
     office: "panels.office",
     system: "panels.system",

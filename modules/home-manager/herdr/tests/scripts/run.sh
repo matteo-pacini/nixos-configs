@@ -102,302 +102,18 @@ check "codex-hooks: a foreign command containing our name is kept" \
 check "codex-hooks: idempotent with foreign commands containing our name" "$(merge <<<"$logger")" \
   "$(merge <<<"$logger" | merge | merge)"
 
-# ---- claude-limits.sh ----
-# The renderer, npx, is a fake that prefixes its input; claude-statusline runs
-# the real script. `date` is a fake printing $FAKE_NOW, on PATH only here.
-mkdir "$work/limbin"
-cat >"$work/limbin/npx" <<EOF
-#!$BASH
-printf 'rendered:'
-cat
-EOF
-cat >"$work/limbin/claude-statusline" <<EOF
-#!$BASH
-exec bash -euo pipefail "$scripts/claude-statusline.sh"
-EOF
-cat >"$work/limbin/date" <<EOF
-#!$BASH
-printf '%s\n' "\$FAKE_NOW"
-EOF
-chmod +x "$work/limbin/"*
-export XDG_RUNTIME_DIR="$work/xdg"
-mkdir -m 0700 "$XDG_RUNTIME_DIR"
-lfile="$XDG_RUNTIME_DIR/desk/claude-limits.json"
-
-# Status-line input carrying `rate_limits` = $1, or none when $1 is empty, and
-# `transcript_path` = $2 when given.
-sl() {
-  local o
-  if [ -n "${1:-}" ]; then
-    o=$(jq -nc --argjson r "$1" '{session_id: "s-9", cwd: "/x", model: {display_name: "Opus"}, rate_limits: $r}')
-  else
-    o=$(jq -nc '{session_id: "s-9", cwd: "/x", model: {display_name: "Opus"}}')
-  fi
-  if [ -n "${2:-}" ]; then o=$(jq -c --arg t "$2" '. + {transcript_path: $t}' <<<"$o"); fi
-  printf '%s\n' "$o"
-}
-# Runs claude-limits.sh at time $1 with stdin from the caller, outside herdr.
-# Stdout and stderr land in $work/lim.out and $work/lim.err; prints the exit code.
-lim() {
-  local rc=0
-  : >"$HC_LOG"
-  (unset HC_TERMINAL_ID; PATH="$work/limbin:$PATH" FAKE_NOW=$1 \
-    bash -euo pipefail "$scripts/claude-limits.sh" >"$work/lim.out" 2>"$work/lim.err") || rc=$?
-  echo "$rc"
-}
-# Extra fields and windows are invented, to show only the contract's reach the file.
-both='{"five_hour":{"used_percentage":12.5,"resets_at":1794920000,"extra":1},"seven_day":{"used_percentage":34.25,"resets_at":1795078800},"seven_day_x":{"used_percentage":1,"resets_at":2}}'
-week='{"seven_day":{"used_percentage":34,"resets_at":1795078800}}'
-
-check "claude-limits: no file from no rate_limits" "0 absent" "$(lim 1000 <<<"$(sl)") $([ -e "$lfile" ] && echo present || echo absent)"
-check "claude-limits: no file from empty rate_limits" "0 absent" "$(lim 1000 <<<"$(sl '{}')") $([ -e "$lfile" ] && echo present || echo absent)"
-
-check "claude-limits: both windows, fractional" "0" "$(lim 1000 <<<"$(sl "$both")")"
-check "claude-limits: both windows, the file" \
-  '{"written_at":1000,"seven_day":{"used_percentage":34.25,"resets_at":1795078800,"evidence_at":null,"written_at":1000,"kind":"stale"},"five_hour":{"used_percentage":12.5,"resets_at":1794920000,"evidence_at":null,"written_at":1000,"kind":"stale"}}' \
-  "$(cat "$lfile")"
-check "claude-limits: one line ending in a newline" "1" "$(wc -l <"$lfile")"
-check "claude-limits: directory is 0700" "700" "$(stat -c %a "$XDG_RUNTIME_DIR/desk")"
-check "claude-limits: no temporary file left" "claude-limits.json" "$(command ls -A "$XDG_RUNTIME_DIR/desk")"
-check "claude-limits: outside herdr, labels nothing" "" "$(cat "$HC_LOG")"
-check "claude-limits: writer prints nothing on stderr" "" "$(cat "$work/lim.err")"
-
-rm "$lfile"
-lim 1100 <<<"$(sl "$week")" >/dev/null
-check "claude-limits: only seven_day, written at once" \
-  '{"written_at":1100,"seven_day":{"used_percentage":34,"resets_at":1795078800,"evidence_at":null,"written_at":1100,"kind":"stale"},"five_hour":null}' "$(cat "$lfile")"
-
-# The merge. A file the writer leaves alone keeps its inode and the mtime
-# `put` and `step` give it (epoch 100); a write replaces both.
-R=1795078800 R2=$((1795078800 + 604800)) R0=$((1795078800 - 604800)) F=1794920000
-# An input window; a file window as written (value, resets_at, evidence_at,
-# written_at, kind); one with no evidence, as an input without a transcript
-# writes it.
-w() { printf '{"used_percentage":%s,"resets_at":%s}' "$1" "$2"; }
-fw() { printf '{"used_percentage":%s,"resets_at":%s,"evidence_at":%s,"written_at":%s,"kind":"%s"}' "$@"; }
-ns() { fw "$1" "$2" null "$3" stale; }
-in7() { printf '{"seven_day":%s}' "$(w "$1" "$2")"; }
-in5() { printf '{"five_hour":%s}' "$(w "$1" "$2")"; }
-in75() { printf '{"seven_day":%s,"five_hour":%s}' "$(w "$1" "$2")" "$(w "$3" "$4")"; }
-fl() { printf '{"written_at":%s,"seven_day":%s,"five_hour":%s}' "$1" "$2" "$3"; }
-put() {
-  printf '%s' "$1" >"$lfile"
-  touch -d @100 "$lfile"
-}
-# Runs the writer at time $1 with rate_limits $2 and transcript $3 if given;
-# prints written or untouched.
-step() {
-  local was=absent
-  if [ -e "$lfile" ]; then was=$(stat -c %i "$lfile"); fi
-  lim "$1" <<<"$(sl "$2" "${3:-}")" >/dev/null
-  if [ -e "$lfile" ] && [ "$(stat -c '%i %Y' "$lfile")" = "$was 100" ]; then echo untouched; else echo written; fi
-  if [ -e "$lfile" ]; then touch -d @100 "$lfile"; fi
-}
-
-put "$(fl 2000 "$(ns 50 $R 2000)" null)"
-check "claude-limits: same resets_at, lower, untouched" "untouched" "$(step 2010 "$(in7 40 $R)")"
-check "claude-limits: same resets_at, higher, written" "written $(fl 2020 "$(ns 55 $R 2020)" null)" \
-  "$(step 2020 "$(in7 55 $R)") $(cat "$lfile")"
-check "claude-limits: later resets_at, lower, accepted" "written $(fl 2030 "$(ns 5 $R2 2030)" null)" \
-  "$(step 2030 "$(in7 5 $R2)") $(cat "$lfile")"
-check "claude-limits: earlier resets_at, higher, ignored" "untouched" "$(step 2040 "$(in7 99 $R)")"
-check "claude-limits: earlier resets_at at 900 s, not refreshed" "untouched $(fl 2030 "$(ns 5 $R2 2030)" null)" \
-  "$(step 2930 "$(in7 99 $R)") $(cat "$lfile")"
-
-put "$(fl 3000 "$(ns 30 $R 3000)" "$(ns 10 $F 3000)")"
-check "claude-limits: five_hour absent from the input keeps the file's" \
-  "written $(fl 3010 "$(ns 31 $R 3010)" "$(ns 10 $F 3000)")" "$(step 3010 "$(in7 31 $R)") $(cat "$lfile")"
-check "claude-limits: seven_day absent from the input keeps the file's" \
-  "written $(fl 3020 "$(ns 31 $R 3010)" "$(ns 12 $F 3020)")" "$(step 3020 "$(in5 12 $F)") $(cat "$lfile")"
-check "claude-limits: present window lower, absent one kept, untouched" "untouched" "$(step 3030 "$(in5 11 $F)")"
-check "claude-limits: windows merge independently in one call" \
-  "written $(fl 3040 "$(ns 35 $R 3040)" "$(ns 12 $F 3020)")" "$(step 3040 "$(in75 35 $R 8 $F)") $(cat "$lfile")"
-check "claude-limits: only five_hour, lower, at 900 s, refreshed" \
-  "written $(fl 3940 "$(ns 35 $R 3040)" "$(ns 12 $F 3020)")" "$(step 3940 "$(in5 8 $F)") $(cat "$lfile")"
-
-rm "$lfile"
-check "claude-limits: 77, 80, 78, 73 writes twice" "written written untouched untouched" \
-  "$(step 4000 "$(in7 77 $R)") $(step 4010 "$(in7 80 $R)") $(step 4020 "$(in7 78 $R)") $(step 4030 "$(in7 73 $R)")"
-check "claude-limits: 77, 80, 78, 73 ends at 80" "$(fl 4010 "$(ns 80 $R 4010)" null)" "$(cat "$lfile")"
-check "claude-limits: identical reading 1 s and 899 s later, untouched" "untouched untouched" \
-  "$(step 4011 "$(in7 80 $R)") $(step 4909 "$(in7 80 $R)")"
-check "claude-limits: identical reading at 900 s, refreshed" "written $(fl 4910 "$(ns 80 $R 4010)" null)" \
-  "$(step 4910 "$(in7 80 $R)") $(cat "$lfile")"
-check "claude-limits: lower reading at 900 s, refreshed at the max" "written $(fl 5810 "$(ns 80 $R 4010)" null)" \
-  "$(step 5810 "$(in7 73 $R)") $(cat "$lfile")"
-check "claude-limits: only an earlier resets_at at 900 s, not refreshed" "untouched" \
-  "$(step 6710 "$(in7 90 $R0)")"
-
-put "$(fl 6800 "$(ns 78 $R 6800)" null)"
-check "claude-limits: a lost update is repaired" "written $(fl 6810 "$(ns 80 $R 6810)" null)" \
-  "$(step 6810 "$(in7 80 $R)") $(cat "$lfile")"
-
-for old in missing '' garbage '[1,2]' "$(fl 7000 '{"used_percentage":"90","resets_at":"1795078800"}' null)" \
-  '{"seven_day":{"used_percentage":34,"resets_at":1795078800},"five_hour":null}'; do
-  if [ "$old" = missing ]; then rm -f "$lfile"; else put "$old"; fi
-  check "claude-limits: file ${old:-empty}, written from the input" "written $(fl 7010 "$(ns 34 $R 7010)" null)" \
-    "$(step 7010 "$(in7 34 $R)") $(cat "$lfile")"
-done
-
-put "$(fl 99999 "$(ns 80 $R 7990)" null)"
-check "claude-limits: written_at in the future, refreshed" "written $(fl 8000 "$(ns 80 $R 7990)" null)" \
-  "$(step 8000 "$(in7 80 $R)") $(cat "$lfile")"
-
-# ---- newest evidence wins (the transcript's mtime) ----
-# Transcripts with mtime $2, mode 000: the build runs unprivileged, so the
-# writer cannot read them, and every case below still takes their mtime.
-ts() { : >"$work/$1.jsonl"; touch -d "@$2" "$work/$1.jsonl"; chmod 000 "$work/$1.jsonl"; printf '%s' "$work/$1.jsonl"; }
-
-# 1. The incident: 88 from old evidence; a fresh 42 in the same window wins.
-put "$(fl 9000 "$(fw 88 $R 1000 9000 stale)" null)"
-check "claude-limits: 1. a fresh 42 beats 88 from older evidence" "written $(fl 10000 "$(fw 42 $R 9990 10000 fresh)" null)" \
-  "$(step 10000 "$(in7 42 $R)" "$(ts live 9990)") $(cat "$lfile")"
-# 2. Idle sessions still reporting 88 from hours-old transcripts.
-check "claude-limits: 2. idle 88s from older transcripts leave 42" "untouched untouched untouched" \
-  "$(step 10010 "$(in7 88 $R)" "$(ts idle1 1000)") $(step 10020 "$(in7 88 $R)" "$(ts idle2 2000)") $(step 10030 "$(in7 88 $R)" "$(ts idle3 9900)")"
-# An idle session with no transcript at all: no evidence, older than any.
-check "claude-limits: 2. an 88 with no evidence leaves 42" "untouched" "$(step 10040 "$(in7 88 $R)")"
-check "claude-limits: 2. a missing transcript is no evidence" "untouched" "$(step 10050 "$(in7 88 $R)" "$work/gone.jsonl")"
-# 3. Normal growth.
-put "$(fl 11000 "$(fw 77 $R 10990 11000 fresh)" null)"
-check "claude-limits: 3. a fresh 80 after 77" "written $(fl 11100 "$(fw 80 $R 11095 11100 fresh)" null)" \
-  "$(step 11100 "$(in7 80 $R)" "$(ts grow 11095)") $(cat "$lfile")"
-# 4. Two live sessions seconds apart: a tie, the higher stays, either order.
-rm "$lfile"
-step 12001 "$(in7 80 $R)" "$(ts a1 12000)" >/dev/null
-step 12006 "$(in7 79 $R)" "$(ts b1 12005)" >/dev/null
-check "claude-limits: 4. 80 then 79 seconds later: 80" "80" "$(jq .seven_day.used_percentage "$lfile")"
-rm "$lfile"
-step 12001 "$(in7 79 $R)" "$(ts a2 12000)" >/dev/null
-step 12006 "$(in7 80 $R)" "$(ts b2 12005)" >/dev/null
-check "claude-limits: 4. 79 then 80 seconds later: 80" "80" "$(jq .seven_day.used_percentage "$lfile")"
-# 5. Nobody has evidence: the highest, as before.
-rm "$lfile"
-step 13000 "$(in7 50 $R)" >/dev/null
-step 13010 "$(in7 60 $R)" >/dev/null
-step 13020 "$(in7 55 $R)" >/dev/null
-check "claude-limits: 5. no evidence anywhere: the highest" "60" "$(jq .seven_day.used_percentage "$lfile")"
-# 6. Idle sessions only: the newest evidence, within 60 s the higher.
-rm "$lfile"
-step 40000 "$(in7 70 $R)" "$(ts i1 30000)" >/dev/null
-check "claude-limits: 6. newer evidence wins though lower" "written $(fl 40010 "$(fw 65 $R 35000 40010 stale)" null)" \
-  "$(step 40010 "$(in7 65 $R)" "$(ts i2 35000)") $(cat "$lfile")"
-check "claude-limits: 6. within 60 s, the higher" "written 68" \
-  "$(step 40020 "$(in7 68 $R)" "$(ts i3 35050)") $(jq .seven_day.used_percentage "$lfile")"
-check "claude-limits: 6. within 60 s, a lower one is ignored" "untouched" "$(step 40030 "$(in7 60 $R)" "$(ts i4 35040)")"
-check "claude-limits: 6. the oldest again is ignored" "untouched" "$(step 40040 "$(in7 70 $R)" "$work/i1.jsonl")"
-# 7. A transcript dated in the future counts as now, and is overtaken.
-rm "$lfile"
-check "claude-limits: 7. a future mtime is clamped to now" "$(fl 50000 "$(fw 30 $R 50000 50000 fresh)" null)" \
-  "$(step 50000 "$(in7 30 $R)" "$(ts future 99999)" >/dev/null; cat "$lfile")"
-check "claude-limits: 7. and loses to later evidence" "written 20" \
-  "$(step 50200 "$(in7 20 $R)" "$(ts after 50150)") $(jq .seven_day.used_percentage "$lfile")"
-# 8. Windows: a later resets_at beats any evidence; an earlier one is
-# ignored even when fresh; an absent window keeps the file's.
-put "$(fl 60000 "$(fw 40 $R 59990 60000 fresh)" "$(fw 10 $F 59990 60000 fresh)")"
-check "claude-limits: 8. a later resets_at with no evidence wins" "written $(fl 60010 "$(ns 3 $R2 60010)" "$(fw 10 $F 59990 60000 fresh)")" \
-  "$(step 60010 "$(in7 3 $R2)") $(cat "$lfile")"
-check "claude-limits: 8. an earlier resets_at, fresh, is ignored" "untouched" "$(step 60020 "$(in7 90 $R)" "$(ts early 60019)")"
-# resets_at within 60 s is the same window, against a file holding 50
-# (evidence D) in the week ending R and 10 (evidence D) in the five hours
-# ending F.
-D=70000
-f50=$(fl $D "$(fw 50 $R $D $D fresh)" "$(fw 10 $F $D $D fresh)")
-put "$f50"
-check "claude-limits: resets_at 1 s earlier, newer evidence wins though lower" \
-  "written $(fl $((D + 610)) "$(fw 40 $((R - 1)) $((D + 600)) $((D + 610)) fresh)" "$(fw 10 $F $D $D fresh)")" \
-  "$(step $((D + 610)) "$(in7 40 $((R - 1)))" "$(ts d1 $((D + 600)))") $(cat "$lfile")"
-put "$f50"
-check "claude-limits: resets_at 1 s later, newer evidence wins though lower" \
-  "written $(fl $((D + 610)) "$(fw 40 $((R + 1)) $((D + 600)) $((D + 610)) fresh)" "$(fw 10 $F $D $D fresh)")" \
-  "$(step $((D + 610)) "$(in7 40 $((R + 1)))" "$(ts d2 $((D + 600)))") $(cat "$lfile")"
-put "$f50"
-check "claude-limits: resets_at 1 s later, older evidence, higher, untouched" "untouched" \
-  "$(step $((D + 40)) "$(in7 90 $((R + 1)))" "$(ts d10 $((D - 600)))")"
-put "$f50"
-check "claude-limits: resets_at 1 s earlier, within 60 s, higher wins" \
-  "written $(fl $((D + 40)) "$(fw 55 $((R - 1)) $((D + 30)) $((D + 40)) fresh)" "$(fw 10 $F $D $D fresh)")" \
-  "$(step $((D + 40)) "$(in7 55 $((R - 1)))" "$(ts d3 $((D + 30)))") $(cat "$lfile")"
-put "$f50"
-check "claude-limits: resets_at 1 s earlier, within 60 s, lower, untouched" "untouched" \
-  "$(step $((D + 40)) "$(in7 45 $((R - 1)))" "$(ts d4 $((D + 30)))")"
-put "$f50"
-check "claude-limits: resets_at 1 s earlier, within 60 s, equal, untouched" "untouched" \
-  "$(step $((D + 40)) "$(in7 50 $((R - 1)))" "$(ts d5 $((D + 30)))")"
-put "$f50"
-check "claude-limits: resets_at 60 s earlier is the same window" \
-  "written $(fl $((D + 610)) "$(fw 40 $((R - 60)) $((D + 600)) $((D + 610)) fresh)" "$(fw 10 $F $D $D fresh)")" \
-  "$(step $((D + 610)) "$(in7 40 $((R - 60)))" "$(ts d6 $((D + 600)))") $(cat "$lfile")"
-put "$f50"
-check "claude-limits: resets_at 61 s earlier, untouched" "untouched" \
-  "$(step $((D + 610)) "$(in7 40 $((R - 61)))" "$(ts d7 $((D + 600)))")"
-put "$f50"
-check "claude-limits: resets_at 61 s later wins though lower and older" \
-  "written $(fl $((D + 40)) "$(fw 3 $((R + 61)) $((D - 600)) $((D + 40)) stale)" "$(fw 10 $F $D $D fresh)")" \
-  "$(step $((D + 40)) "$(in7 3 $((R + 61)))" "$(ts d8 $((D - 600)))") $(cat "$lfile")"
-put "$(fl $D "$(fw 40 $R $D $D fresh)" null)"
-check "claude-limits: resets_at 1 s earlier at 900 s, refreshed" "written $(fl $((D + 900)) "$(fw 40 $R $D $D fresh)" null)" \
-  "$(step $((D + 900)) "$(in7 40 $((R - 1)))" "$(ts d9 $D)") $(cat "$lfile")"
-# 9. A file from the old writer: read, and upgraded on the next write.
-put "$(fl 2000 "$(w 50 $R)" "$(w 10 $F)")"
-check "claude-limits: 9. an old file is upgraded, its values kept" "written $(fl 2010 "$(ns 50 $R 2000)" "$(ns 10 $F 2000)")" \
-  "$(step 2010 "$(in7 40 $R)") $(cat "$lfile")"
-put "$(fl 2000 "$(w 88 $R)" null)"
-check "claude-limits: 9. an old file's value loses to fresh evidence" "written $(fl 2010 "$(fw 42 $R 2005 2010 fresh)" null)" \
-  "$(step 2010 "$(in7 42 $R)" "$(ts old9 2005)") $(cat "$lfile")"
-cp "$lfile" "$work/lim.before"
-lim 2020 <<<"$(sl "$(in7 41 $R)" | jq -c '.transcript_path = 7')" >/dev/null
-check "claude-limits: a transcript_path that is not a string is no evidence" "same" \
-  "$(cmp -s "$lfile" "$work/lim.before" && echo same || echo differs)"
-
-cp "$lfile" "$work/lim.before"
-for input in "$(sl)" "$(sl '{}')" "$(sl '{"seven_day":{"used_percentage":"34","resets_at":1795078800}}')" \
-  "$(sl '{"seven_day":{"used_percentage":34,"resets_at":null}}')"; do
-  lim 5000 <<<"$input" >/dev/null
-  check "claude-limits: no usable window leaves the file as it is: $(jq -c '.rate_limits' <<<"$input")" \
-    "same" "$(cmp -s "$lfile" "$work/lim.before" && echo same || echo differs)"
-done
-
-printf '{"written_at":' >"$lfile"
-lim 1500 <<<"$(sl "$week")" >/dev/null
-check "claude-limits: a corrupt file is replaced" \
-  "$(fl 1500 "$(ns 34 1795078800 1500)" null)" "$(cat "$lfile")"
-
-expected=$(sl "$both" | PATH="$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh")
-check "claude-limits: the renderer's stub is reached" "rendered:$(sl "$both")" "$expected"
-lim 1600 <<<"$(sl "$both")" >/dev/null
-check "claude-limits: status line output unchanged" "$expected" "$(cat "$work/lim.out")"
-
-check "claude-limits: XDG_RUNTIME_DIR unset, exit and output" "0 $expected" \
-  "$(unset XDG_RUNTIME_DIR; printf '%s ' "$(lim 1700 <<<"$(sl "$both")")"; cat "$work/lim.out")"
-check "claude-limits: XDG_RUNTIME_DIR unset, nothing on stderr" "" "$(cat "$work/lim.err")"
-
-for case in locked lockeddesk; do
-  rm -rf "$work/xdg-$case"
-  mkdir -p "$work/xdg-$case"
-  if [ "$case" = lockeddesk ]; then mkdir -m 0500 "$work/xdg-$case/desk"; fi
-  chmod 0500 "$work/xdg-$case"
-  check "claude-limits: unwritable $case, exit and output" "0 $expected" \
-    "$(XDG_RUNTIME_DIR="$work/xdg-$case"; printf '%s ' "$(lim 1800 <<<"$(sl "$both")")"; cat "$work/lim.out")"
-  check "claude-limits: unwritable $case, nothing on stderr" "" "$(cat "$work/lim.err")"
-  check "claude-limits: unwritable $case, no file" "absent" \
-    "$([ -e "$work/xdg-$case/desk/claude-limits.json" ] && echo present || echo absent)"
-  chmod -R u+w "$work/xdg-$case"
-done
-
-: >"$HC_LOG"
-rm "$lfile"
-sl "$both" | HC_TERMINAL_ID=t3 PATH="$work/limbin:$PATH" FAKE_NOW=1900 \
-  bash -euo pipefail "$scripts/claude-limits.sh" >/dev/null
-check "claude-limits: inside herdr, labels still set" "label t3" "$(grep -x -A 1 label "$HC_LOG" | paste -sd ' ')"
-check "claude-limits: inside herdr, the file too" "1900" "$(jq .written_at "$lfile")"
-
 # ---- claude-statusline.sh ----
 # Status-line input with `prompt_cache` = $1, as Claude Code 2.1.322 sends it,
 # cut to the fields the script reads. `hc get` answers with a terminal whose
 # agent.cache_session label is $CACHE_OF; `hc label` fails when $LABEL_FAILS
-# is set.
+# is set. The renderer, npx, is a fake that prefixes its input.
 mkdir "$work/slbin"
+cat >"$work/slbin/npx" <<EOF
+#!$BASH
+printf 'rendered:'
+cat
+EOF
+chmod +x "$work/slbin/npx"
 cat >"$work/slbin/hc" <<EOF
 #!$BASH
 if [ "\$1" = get ]; then printf '{"labels":{"agent.cache_session":"%s"}}\n' "\${CACHE_OF:-}"; exit; fi
@@ -409,7 +125,7 @@ cache() {
   : >"$HC_LOG"
   jq -nc --argjson c "$1" '{session_id: "s1", model: {display_name: "Fable 5.2"}, effort: {level: "high"}, version: "2.1.322",
     context_window: {used_percentage: 14.2, total_input_tokens: 139500}, prompt_cache: $c}' |
-    HC_TERMINAL_ID=t4 PATH="$work/slbin:$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
+    HC_TERMINAL_ID=t4 PATH="$work/slbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
   grep -E '^agent\.cache' "$HC_LOG" | paste -sd ' '
 }
 check "claude-statusline: the cache's expiry and lifetime" "agent.cache_until=1795041084 agent.cache_ttl=1h agent.cache_session=s1" \
@@ -435,7 +151,7 @@ check "claude-statusline: all its labels, in one call" \
 named() {
   : >"$HC_LOG"
   jq -nc --arg n "$1" --arg t "$2" --arg s "${SESSION:-s1}" '{session_id: $s, session_name: $n, transcript_path: $t}' |
-    HC_TERMINAL_ID=t4 PATH="$work/slbin:$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
+    HC_TERMINAL_ID=t4 PATH="$work/slbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
   grep -E '^claude\.(name|auto_title)' "$HC_LOG" | paste -sd ' '
 }
 tr="$work/transcript.jsonl"
@@ -465,7 +181,7 @@ place() {
   : >"$HC_LOG"
   jq -nc --arg d "$1" --argjson w "${2:-null}" '{session_id: "s1", workspace: {current_dir: $d, project_dir: "/r/nixos-configs"}}
     + (if $w then {worktree: $w} else {} end)' |
-    HC_TERMINAL_ID="${T:-t5}" PATH="$work/slbin:$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
+    HC_TERMINAL_ID="${T:-t5}" PATH="$work/slbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null
   grep -E '^agent\.(dir|worktree)' "$HC_LOG" | paste -sd ' '
 }
 peek='{"name":"peek","path":"/r/nixos-configs/.claude/worktrees/peek","branch":"feat/peek","original_cwd":"/r/nixos-configs"}'
@@ -485,7 +201,7 @@ check "claude-statusline: a failed label is sent again" "agent.dir=/r/a agent.wo
   "$(LABEL_FAILS=1 place /r/a >/dev/null; place /r/a)"
 check "claude-statusline: outside herdr, labels nothing" "" \
   "$(: >"$HC_LOG"; echo '{"session_id":"s1","workspace":{"current_dir":"/r/b"}}' |
-    (unset HC_TERMINAL_ID; PATH="$work/slbin:$work/limbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null); cat "$HC_LOG")"
+    (unset HC_TERMINAL_ID; PATH="$work/slbin:$PATH" bash -euo pipefail "$scripts/claude-statusline.sh" >/dev/null); cat "$HC_LOG")"
 
 # ---- claude-title.sh ----
 # `hc get` answers with terminal t7 as `hc get --json` gives it, cut to what
