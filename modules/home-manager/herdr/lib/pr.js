@@ -87,12 +87,3 @@ export async function lookup(cwd, on) {
 /** How long until the PR is asked about again: a minute while a check runs
  *  and the window is in front, else ten. */
 export const nextDelay = (pr, active) => (active && pr?.checks.running.length ? 60_000 : 600_000);
-
-/** How the focused terminal's place relates to its space's anchor (each a
- *  lib/git.js info, or null outside git): "same" (same checkout, any
- *  subfolder), "worktree" (another checkout of the same repo) or "repo". */
-export function relation(here, anchor) {
-  if (!here) return "same";
-  if (!anchor || here.repo !== anchor.repo) return "repo";
-  return here.top === anchor.top ? "same" : "worktree";
-}

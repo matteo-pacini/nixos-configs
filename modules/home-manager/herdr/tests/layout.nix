@@ -50,6 +50,12 @@ lib.runTests {
       px = 28;
     };
   };
+  testSidebarFitsTheRows = {
+    expr = (find "sidebar" off).size or null;
+    expected = {
+      px = 340;
+    };
+  };
   testTerminalMenu = {
     expr = off.terminal_menu;
     expected = "pane-menu";

@@ -19,6 +19,8 @@ let
     runtimeInputs = [
       pkgs.jq
       pkgs.herdr-core
+      pkgs.gnugrep
+      pkgs.coreutils
     ];
     text = builtins.readFile ./scripts/claude-statusline.sh;
   };

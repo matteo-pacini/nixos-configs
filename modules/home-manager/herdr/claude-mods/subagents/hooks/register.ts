@@ -67,10 +67,10 @@ export const register: Register = on => {
     return result
   })
 
-  // Within session.end's one short bound. After a /clear the process goes on
-  // with no session.start, so the poll does too.
+  // Within session.end's one short bound. After a /clear or a /resume the
+  // process goes on with no session.start, so the poll does too.
   on('session.end', async ($, e, next) => {
-    if (e.reason !== 'clear') poll?.cancel()
+    if (e.reason !== 'clear' && e.reason !== 'resume') poll?.cancel()
     await clear?.(1_000)
 
     return next(e)

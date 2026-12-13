@@ -4,29 +4,35 @@ import { mock, calls } from "herdr";
 import { find } from "gpui-kit";
 import Tree from "../../mods/space-tree/main.js";
 
-// The tree's rows: which are drawn for which spaces and agents, and what
-// clicking, the header's chips and dragging ask herdr for.
+// The tree's rows: which are drawn for which spaces and terminals, what each
+// says about where it works, and what clicking, the header's chips and
+// dragging ask herdr for.
 
 const HOME = "/home/u";
 const space = (id, folder, extra = {}) => ({ id, name: id, named: false, machine: null, active: false, status: null, folder: `${HOME}/${folder}`, tabs: [{ id: `tab-${id}` }], ...extra });
-const git = (name, branch = "master", linked = false, top = `${HOME}/${name}`) => ({ name, branch, linked, top, ahead: 0, behind: 0, repo: JSON.stringify([null, `${HOME}/${name}/.git`]) });
+const git = (name, branch = "master", linked = false, top = `${HOME}/${name}`) => ({ name, branch, linked, top, oid: "abc1234def", ahead: 0, behind: 0, repo: JSON.stringify([null, `${HOME}/${name}/.git`]) });
 const key = (folder) => JSON.stringify([null, folder]);
 const agent = (address, spaceId, status = "idle", extra = {}) => ({ address, pane: `p-${address}`, space: spaceId, tab_name: "1", status, app: "codex", program: { name: "Codex" }, title: address, focused: false, ...extra });
+// A shell pane in space `spaceId`, at its prompt unless `program` says otherwise.
+const shell = (id, spaceId, cwd, extra = {}) => ({ pane: id, terminal: `t-${id}`, tab: `tab-${spaceId}`, cwd, app: null, program: { shell: true, name: "zsh", key: "shell" }, title: "zsh", name: null, status: null, focused: false, ...extra });
 
-// `world.spaces`: [space, its git or null]; `world.panes`: panes(); `world.git`:
-// more places' git by folder; `world.homes`: shared("space.homes"). Returns a
-// started view.
+// `world.spaces`: [space, the git of its folder or null]; `world.panes`:
+// panes(), by default one for each agent, in its space's folder; `world.git`:
+// more places' git by folder. Returns a started view.
 async function start(world) {
   const store = { "machines.folded": JSON.stringify(world.folded ?? []), folded: JSON.stringify(world.closed ?? []) };
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  const folderOf = (id) => world.spaces.find(([s]) => s.id === id)?.[0].folder ?? null;
+  const panes = world.panes ?? (world.agents ?? []).map((a) => ({ pane: a.pane, terminal: a.address, tab: `tab-${a.space}`, cwd: folderOf(a.space),
+    app: a.app, program: { agent: true, name: a.program?.name }, title: a.title, name: null, status: a.status, focused: a.focused }));
   mock({
     spaces: () => world.spaces.map(([s]) => s),
-    panes: () => world.panes ?? [],
+    panes: () => panes,
     machines: () => [],
     hc: async () => ({ code: 0, stdout: JSON.stringify({ machines: [] }) }),
-    layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 268 } }] }),
+    layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 340 } }] }),
     theme: () => new Proxy({}, { get: (_t, k) => `t.${String(k)}` }),
-    shared: (k) => (k === "space.homes" ? world.homes : undefined),
+    shared: () => undefined,
     setShared: () => {},
     settings: () => ({}),
     window: () => ({ active: false }),
@@ -50,11 +56,14 @@ async function start(world) {
     for (const [s, g] of world.spaces) view.git[JSON.stringify([s.machine, s.folder])] = g;
     for (const [folder, g] of Object.entries(world.git ?? {})) view.git[key(folder)] = g;
   }
-  return { view, cx, store, tasks };
+  return { view, cx, store, tasks, panes };
 }
 
 const drawn = (view, cx, id) => find(view.render(cx), id) !== null;
 const ran = () => calls.filter(([name]) => name === "run").map(([, cmd, args]) => [cmd, args]);
+const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
+const icons = (el) => (el?.kind === "svg" ? [el.arg] : (el?.kids ?? []).flatMap(icons));
+const opened = () => calls.filter(([n]) => n === "openOverlay").map(([, spec]) => spec);
 // Presses and releases `id` without moving: a click on a row that can be dragged.
 function press(view, cx, id) {
   find(view.render(cx), id).on.on_mouse_down_left({}, cx);
@@ -75,54 +84,58 @@ const repoWorld = () => ({
   spaces: [
     [space("main", "nixos"), git("nixos")],
     [space("solar", "solar"), git("solar")],
-    [space("wt1", "wt/a"), git("nixos", "feat/a", true)],
-    [space("wt2", "wt/b"), git("nixos", "feat/b", true)],
+    [space("wt1", "wt/a"), git("nixos", "feat/a", true, `${HOME}/wt/a`)],
+    [space("wt2", "wt/b"), git("nixos", "feat/b", true, `${HOME}/wt/b`)],
     [space("games", "games"), null],
   ],
 });
 
 beforeEach(() => mock({}));
 
-test("a repo with several spaces is a folder row over a row per space", async () => {
+test("each space is one row, in spaces' order; no folder or checkout rows", async () => {
   const { view, cx } = await start(repoWorld());
-  for (const id of ["folder-main", "space-main", "space-wt1", "space-wt2", "space-solar", "space-games"]) assert.equal(drawn(view, cx, id), true, id);
-  assert.equal(drawn(view, cx, "folder-solar"), false);
+  for (const id of ["space-main", "space-solar", "space-wt1", "space-wt2", "space-games"]) assert.equal(drawn(view, cx, id), true, id);
+  assert.equal(drawn(view, cx, "folder-main"), false);
+  // Two spaces on one checkout are two rows, each with its own name.
+  const two = await start({ spaces: [[space("herdr", "nixos"), git("nixos")], [space("release", "nixos"), git("nixos")]] });
+  const tree = two.view.render(two.cx);
+  assert.deepEqual([texts(find(tree, "space-herdr")), texts(find(tree, "space-release"))].map((t) => t.filter((s) => s.length > 1)), [["herdr"], ["release"]]);
 });
 
-test("clicking a space row shows it; clicking a folder row folds it", async () => {
-  const { view, cx, store } = await start(repoWorld());
-  assert.deepEqual(press(view, cx, "space-wt1"), [["space.select", { id: "wt1" }]]);
-  assert.deepEqual(press(view, cx, "space-solar"), [["space.select", { id: "solar" }]]);
-  assert.deepEqual(press(view, cx, "folder-main"), []);
-  assert.equal(drawn(view, cx, "space-wt1"), false);
-  assert.equal(drawn(view, cx, "folder-main"), true);
-  assert.equal(JSON.parse(store.folded).length, 1);
-});
-
-test("right-click: space-menu on a space, the folder menu on a folder", async () => {
-  const { view, cx } = await start(repoWorld());
-  const menu = (id) => {
-    calls.length = 0;
-    find(view.render(cx), id).on.on_mouse_down_right({}, cx);
-    return calls.find(([name]) => name === "openOverlay")[1];
-  };
-  assert.deepEqual(menu("space-wt1").props, { tab: "space", target: { id: "wt1" } });
-  assert.equal(menu("space-wt1").mod, "space-menu");
-  assert.equal(menu("space-solar").mod, "space-menu");
-  assert.deepEqual(menu("folder-main"), { mod: "space-tree", kind: "popup", width: 200, height: 103,
-    props: { folder: { space: "main", machine: null, root: `${HOME}/nixos`, place: `${HOME}/nixos` } } });
-});
-
-test("agents are drawn under their space, and hidden with a folded folder", async () => {
-  const world = { ...repoWorld(), agents: [agent("t1", "wt1"), agent("t2", "solar")] };
+test("a space's terminals hang under it in tab and pane order: agents and shells alike", async () => {
+  const sp = space("work", "nixos", { tabs: [{ id: "tab-a" }, { id: "tab-b" }] });
+  const world = { spaces: [[sp, git("nixos")]], agents: [agent("t1", "work")],
+    panes: [shell("p2", "b", `${HOME}/nixos`), { pane: "p-t1", terminal: "t1", tab: "tab-a", cwd: `${HOME}/nixos`, app: "codex", program: { agent: true } }, shell("p3", "a", `${HOME}/nixos`)] };
+  world.panes[0].tab = "tab-b";
+  world.panes[2].tab = "tab-a";
   const { view, cx } = await start(world);
+  const tree = view.render(cx);
+  const ids = [];
+  (function walk(el) { if (el?.key && /^(ag|pane)-/.test(el.key)) ids.push(el.key); for (const k of el?.kids ?? []) if (typeof k === "object") walk(k); })(tree);
+  assert.deepEqual(ids, ["ag-t1", "pane-p3", "pane-p2"]);
+});
+
+test("clicking a space row shows it; its chevron folds it, hiding its terminals", async () => {
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1"), agent("t2", "solar")] };
+  const { view, cx, store } = await start(world);
+  assert.deepEqual(press(view, cx, "space-wt1"), [["space.select", { id: "wt1" }]]);
   assert.equal(drawn(view, cx, "ag-t1"), true);
   calls.length = 0;
   find(view.render(cx), "ag-t1").on.on_click({}, cx);
   assert.deepEqual(ran(), [["pane.focus", { pane: "p-t1" }]]);
-  press(view, cx, "folder-main");
+  find(view.render(cx), "fold-wt1").on.on_mouse_down_left({}, cx);
   assert.equal(drawn(view, cx, "ag-t1"), false);
   assert.equal(drawn(view, cx, "ag-t2"), true);
+  assert.deepEqual(JSON.parse(store.folded), ["sp-wt1"]);
+});
+
+test("right-click on a space opens space-menu for it", async () => {
+  const { view, cx } = await start(repoWorld());
+  calls.length = 0;
+  find(view.render(cx), "space-wt1").on.on_mouse_down_right({}, cx);
+  const [spec] = opened();
+  assert.equal(spec.mod, "space-menu");
+  assert.deepEqual(spec.props, { tab: "space", target: { id: "wt1" } });
 });
 
 test("the agents' order follows the tree, not agents()", async () => {
@@ -130,7 +143,7 @@ test("the agents' order follows the tree, not agents()", async () => {
   const { view, cx } = await start(world);
   calls.length = 0;
   view.render(cx);
-  assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")[1], ["t-main", "t-wt2", "t-solar"]);
+  assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")[1], ["t-main", "t-solar", "t-wt2"]);
 });
 
 test("header chips count who needs you and who is done, and show only above zero", async () => {
@@ -150,15 +163,150 @@ test("a chip goes to the next such agent, after the focused one", async () => {
   assert.deepEqual(ran(), [["pane.focus", { pane: "p-t2" }]]);
 });
 
-test("a chip opens the folded machine and folder its agent is in", async () => {
-  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "done")], folded: [null] };
+test("a chip opens the folded machine and space its agent is in", async () => {
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "done")], folded: [null], closed: ["sp-wt1"] };
   const { view, cx } = await start(world);
-  view.render(cx);
-  view.closed.add(view.folders[0].key);
   assert.equal(drawn(view, cx, "ag-t1"), false);
   find(view.render(cx), "chip-done").on.on_click({}, cx);
   assert.equal(drawn(view, cx, "ag-t1"), true);
 });
+
+// --- What a row says ---
+
+// Space "main" with three agents: in a subfolder of its repo, in another repo
+// off master, and in a linked worktree.
+const placesWorld = (extra = {}) => ({
+  ...repoWorld(),
+  panes: [
+    { pane: "p-t1", terminal: "t1", tab: "tab-main", cwd: `${HOME}/nixos/sub`, app: "codex", program: { agent: true } },
+    { pane: "p-t2", terminal: "t2", tab: "tab-main", cwd: `${HOME}/herdr`, app: "codex", program: { agent: true } },
+    { pane: "p-t3", terminal: "t3", tab: "tab-main", cwd: `${HOME}/wt/peek`, app: "codex", program: { agent: true } },
+  ],
+  git: {
+    [`${HOME}/nixos/sub`]: git("nixos"),
+    [`${HOME}/herdr`]: git("herdr", "fix-x"),
+    [`${HOME}/wt/peek`]: git("nixos", "feat/peek", true, `${HOME}/wt/peek`),
+  },
+  agents: [agent("t1", "main"), agent("t2", "main"), agent("t3", "main")],
+  ...extra,
+});
+
+test("every row says where it works: the folder within its repo, then its checkout and branch", async () => {
+  const { view, cx } = await start(placesWorld());
+  const tree = view.render(cx);
+  const t1 = texts(find(tree, "ag-t1"));
+  assert.ok(t1.join("").includes("nixos/sub"), t1.join("|"));
+  assert.deepEqual(texts(find(tree, "co-ag-t1")), ["master"]);
+  assert.deepEqual(icons(find(tree, "co-ag-t1")), ["mods/space-tree/branch.svg"]);
+  assert.deepEqual(texts(find(tree, "co-ag-t2")), ["fix-x"]);
+  assert.deepEqual(texts(find(tree, "co-ag-t3")), ["feat/peek"]);
+  assert.deepEqual(icons(find(tree, "co-ag-t3")), ["mods/space-tree/worktree.svg"]);
+  // The checkout line names the repo in its tooltip.
+  assert.match(find(tree, "co-ag-t2").tip, /^herdr · main checkout\n/);
+});
+
+test("outside git: the path from home, and no checkout line", async () => {
+  const world = { spaces: [[space("games", "games"), null]], panes: [shell("p1", "games", "/mnt/games"), shell("p2", "games", `${HOME}/notes`)], git: { "/mnt/games": null, [`${HOME}/notes`]: null } };
+  const { view, cx } = await start(world);
+  const tree = view.render(cx);
+  assert.ok(texts(find(tree, "pane-p1")).join("").includes("/mnt/games"));
+  assert.ok(texts(find(tree, "pane-p2")).join("").includes("~/notes"));
+  assert.equal(find(tree, "co-pane-p1"), null);
+});
+
+test("a row has no checkout line while its place's git is unknown", async () => {
+  const world = placesWorld();
+  delete world.git[`${HOME}/herdr`];
+  const { view, cx } = await start(world);
+  assert.equal(find(view.render(cx), "co-ag-t2"), null);
+});
+
+test("a click on the checkout line copies the branch and doesn't focus the pane", async () => {
+  const { view, cx } = await start({ ...placesWorld(), mock: { exec: async () => ({ code: 0, stdout: "", stderr: "" }), window: () => ({ active: false, platform: "linux" }) } });
+  let stopped = false;
+  calls.length = 0;
+  find(view.render(cx), "co-ag-t2").on.on_click({}, { ...cx, stop_propagation: () => { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(ran().length, 0);
+});
+
+test("a branch's pull request is on the checkout line, with checks that run; passed checks say nothing", async () => {
+  const { view, cx } = await start(placesWorld());
+  const pk = JSON.stringify([git("herdr").repo, "fix-x"]);
+  view.prs[pk] = { pr: { number: 284, state: "open", checks: { failed: [], running: ["build"], passed: 3 } }, next: Infinity };
+  let line = find(view.render(cx), "co-ag-t2");
+  assert.deepEqual(texts(line), ["fix-x", "#284", "CI"]);
+  assert.deepEqual(icons(line), ["mods/space-tree/branch.svg", "mods/space-tree/pr.svg", "mods/space-tree/ci.svg"]);
+  view.prs[pk].pr = { number: 284, state: "open", checks: { failed: [], running: [], passed: 3 } };
+  assert.deepEqual(texts(find(view.render(cx), "co-ag-t2")), ["fix-x", "#284"]);
+  view.prs[pk].pr = { number: 42, state: "merged", checks: { failed: [], running: [], passed: 0 } };
+  line = find(view.render(cx), "co-ag-t2");
+  assert.deepEqual(texts(line), ["fix-x", "#42 merged"]);
+  assert.ok(icons(line).includes("mods/space-tree/merge.svg"));
+});
+
+test("only branches other than master and main are asked about, once until due", async () => {
+  const { view, cx } = await start(placesWorld({ mock: { exec: async () => ({ code: 0, stdout: "git@github.com:me/x.git\n", stderr: "" }), window: () => ({ active: false }) } }));
+  view.ps = view.ps ?? [];
+  view.terms = new Map();
+  const keys = new Set([key(`${HOME}/nixos/sub`), key(`${HOME}/herdr`), key(`${HOME}/wt/peek`)]);
+  view.prAsking = true; // keep the asking loop from running
+  view.wantPrs(Date.now(), keys, cx);
+  assert.deepEqual([...view.prWanted].map((k) => JSON.parse(k)[1]).sort(), ["feat/peek", "fix-x"]);
+  view.prWanted.clear();
+  view.wantPrs(Date.now(), keys, cx);
+  assert.equal(view.prWanted.size, 0, "not again while asked");
+});
+
+test("an agent that needs you says what it asks on its own line, the tool apart from the command", async () => {
+  const world = placesWorld();
+  world.agents[1] = agent("t2", "main", "blocked");
+  world.terminals = [{ address: "t2", state: "live", labels: { "agent.ask": "Bash: git rebase" } }];
+  const { view, cx } = await start(world);
+  const row = texts(find(view.render(cx), "ag-t2"));
+  assert.ok(row.includes("Bash") && row.includes("git rebase"), row.join("|"));
+  // Where it works stays.
+  assert.ok(find(view.render(cx), "co-ag-t2"));
+});
+
+test("a shell at its prompt is quiet; a running command shows in mono with its time; a full-screen program by name", async () => {
+  const world = { spaces: [[space("s", "nixos"), git("nixos")]],
+    panes: [shell("p1", "s", `${HOME}/nixos`),
+      shell("p2", "s", `${HOME}/nixos`, { program: { shell: false, key: "nix", name: "nix" }, title: "nix build .#herdr-js" }),
+      shell("p3", "s", `${HOME}/nixos`, { program: { shell: false, key: "nvim", name: "nvim" }, title: "nvim README.md", scroll: null })] };
+  const { view, cx } = await start(world);
+  const tree = view.render(cx);
+  assert.equal(texts(find(tree, "pane-p1"))[0], "zsh");
+  assert.equal(icons(find(tree, "pane-p1")).includes("mods/space-tree/timer.svg"), false);
+  assert.equal(texts(find(tree, "pane-p2"))[0], "nix build .#herdr-js");
+  assert.ok(icons(find(tree, "pane-p2")).includes("mods/space-tree/timer.svg"));
+  assert.equal(texts(find(tree, "pane-p3"))[0], "nvim");
+  assert.equal(icons(find(tree, "pane-p3")).includes("mods/space-tree/timer.svg"), false);
+});
+
+test("a pane somebody named shows that name, whatever runs in it", async () => {
+  const world = { spaces: [[space("s", "nixos"), git("nixos")]],
+    panes: [shell("p1", "s", `${HOME}/nixos`, { name: "server", program: { shell: false, key: "bun", name: "bun" }, title: "bun dev" })] };
+  const { view, cx } = await start(world);
+  assert.equal(texts(find(view.render(cx), "pane-p1"))[0], "server");
+});
+
+test("a kept-warm agent says how long its cache has left on its folder line", async () => {
+  const until = String(Math.floor(Date.now() / 1000) + 52 * 60 + 30);
+  const world = { ...placesWorld(), terminals: [{ address: "t1", state: "live", labels: { "agent.keep_warm": "1", "agent.cache_until": until } }] };
+  const { view, cx } = await start(world);
+  const row = find(view.render(cx), "ag-t1");
+  assert.ok(texts(row).includes("Cache 52m"));
+  assert.ok(icons(row).includes("mods/space-tree/warm.svg"));
+});
+
+test("dragging a space reorders it within its machine", async () => {
+  const { view, cx } = await start(repoWorld());
+  assert.deepEqual(drag(view, cx, "space-wt2", "space-main"), [["space.move", { id: "wt2", index: 1 }]]);
+  assert.deepEqual(drag(view, cx, "space-main", "space-wt1"), [["space.move", { id: "solar", index: 1 }], ["space.move", { id: "wt1", index: 2 }]]);
+});
+
+// --- Sub-agents ---
 
 test("a sub-agent that needs you counts through its parent, and is drawn under it", async () => {
   const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
@@ -174,8 +322,7 @@ test("a click on a sub-agent opens its own peek dialog over its terminal", async
   const { view, cx } = await start(world);
   calls.length = 0;
   find(view.render(cx), "sub-t9").on.on_click({}, cx);
-  const opened = calls.filter(([n]) => n === "openOverlay").map(([, spec]) => spec);
-  assert.deepEqual(opened, [{
+  assert.deepEqual(opened(), [{
     kind: "dialog", width: 820, height: 520,
     layout: { type: "column", children: [
       { type: "block", size: { px: 30 }, content: { mod: "agent-peek", props: { terminal: "t9" } } },
@@ -185,103 +332,37 @@ test("a click on a sub-agent opens its own peek dialog over its terminal", async
   assert.deepEqual(ran(), [], "no pane.focus: it finds only the layout's own blocks");
 });
 
-test("a kept-warm sub-agent's row has the flame", async () => {
+test("a sub-agent working where its parent does has no address lines; one elsewhere has its own", async () => {
   const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
     terminals: [{ address: "t1", labels: {} },
-      { address: "t9", parent: "t1", state: "live", labels: { "agent.keep_warm": "1" }, name: "warm" },
-      { address: "t8", parent: "t1", state: "live", labels: {}, name: "cold" }] };
-  const { view, cx } = await start(world);
-  const flames = (id) => JSON.stringify(find(view.render(cx), id)).includes("flame.svg");
-  assert.equal(flames("sub-t9"), true);
-  assert.equal(flames("sub-t8"), false);
-});
-
-test("dragging a folder moves all its spaces, within the machine", async () => {
-  const { view, cx } = await start(repoWorld());
-  assert.deepEqual(drag(view, cx, "space-games", "folder-main"), [
-    ["space.move", { id: "games", index: 1 }],
-    ["space.move", { id: "wt1", index: 3 }],
-    ["space.move", { id: "wt2", index: 4 }],
-  ]);
-});
-
-test("dragging a worktree reorders it within its folder; the main checkout doesn't take a drop", async () => {
-  const { view, cx } = await start(repoWorld());
-  assert.deepEqual(drag(view, cx, "space-wt2", "space-wt1"), [
-    ["space.move", { id: "wt2", index: 2 }],
-    ["space.move", { id: "wt1", index: 3 }],
-  ]);
-  assert.deepEqual(drag(view, cx, "space-wt2", "space-main"), []);
-  assert.deepEqual(drag(view, cx, "space-wt2", "space-solar"), []);
-});
-
-test("an agent shows its tab only when its space has several", async () => {
-  const world = { spaces: [[space("one", "one"), null], [space("two", "two", { tabs: [{ id: "a" }, { id: "b" }] }), null]],
-    agents: [agent("t1", "one", "idle", { tab_name: "1" }), agent("t2", "two", "idle", { tab_name: "2" })] };
+      { address: "t8", parent: "t1", state: "live", cwd: `${HOME}/wt/a`, labels: {}, name: "here" },
+      { address: "t9", parent: "t1", state: "live", cwd: `${HOME}/herdr`, labels: {}, name: "away" }],
+    git: { [`${HOME}/herdr`]: git("herdr", "fix-x") } };
   const { view, cx } = await start(world);
   const tree = view.render(cx);
-  assert.equal(find(tree, "tab-t1"), null);
-  // A tab icon and the number, not "T2", which reads like the address t2.
-  const tab = find(tree, "tab-t2");
-  assert.deepEqual(tab.kids.map((k) => k.arg ?? k.kids), ["mods/space-tree/tab.svg", ["2"]]);
+  assert.equal(find(tree, "co-sub-t8"), null);
+  assert.deepEqual(texts(find(tree, "co-sub-t9")), ["fix-x"]);
 });
 
-// Space "main" (nixos at ~/nixos) with three agents: one in its own checkout,
-// one in another repo, one in a worktree of nixos.
-const placesWorld = (extra = {}) => ({
-  ...repoWorld(),
-  panes: [
-    { pane: "p-t1", terminal: "t1", tab: "tab-main", cwd: `${HOME}/nixos/sub`, app: "codex" },
-    { pane: "p-t2", terminal: "t2", tab: "tab-main", cwd: `${HOME}/herdr`, app: "codex" },
-    { pane: "p-t3", terminal: "t3", tab: "tab-main", cwd: `${HOME}/wt/peek`, app: "codex" },
-  ],
-  git: {
-    [`${HOME}/nixos/sub`]: git("nixos"),
-    [`${HOME}/herdr`]: git("herdr", "fix-x"),
-    [`${HOME}/wt/peek`]: git("nixos", "feat/peek", true, `${HOME}/wt/peek`),
-  },
-  agents: [agent("t1", "main"), agent("t2", "main"), agent("t3", "main")],
-  ...extra,
+test("a kept-warm sub-agent's row has the warm mark", async () => {
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
+    terminals: [{ address: "t1", labels: {} },
+      { address: "t9", parent: "t1", state: "live", cwd: `${HOME}/wt/a`, labels: { "agent.keep_warm": "1" }, name: "warm" },
+      { address: "t8", parent: "t1", state: "live", cwd: `${HOME}/wt/a`, labels: {}, name: "cold" }] };
+  const { view, cx } = await start(world);
+  assert.ok(icons(find(view.render(cx), "sub-t9")).includes("mods/space-tree/warm.svg"));
+  assert.equal(icons(find(view.render(cx), "sub-t8")).includes("mods/space-tree/warm.svg"), false);
 });
 
-test("an agent row shows its pane's branch label only when the pane works elsewhere than its space", async () => {
-  const { view, cx } = await start(placesWorld());
-  const tree = view.render(cx);
-  assert.equal(find(tree, "bl-t1"), null);
-  assert.ok(find(find(tree, "ag-t2"), "bl-t2"));
-  assert.ok(find(find(tree, "ag-t3"), "bl-t3"));
-});
-
-test("the branch is the row's second line: the repo's name and branch for another repo, the branch for a worktree", async () => {
-  const { view, cx } = await start(placesWorld());
-  const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
-  const tree = view.render(cx);
-  const row = find(tree, "ag-t2");
-  // The name keeps the first line to itself.
-  assert.deepEqual(row.kids.map((k) => k.key), [null, "bl-t2"]);
-  assert.deepEqual(texts(find(tree, "bl-t2")), ["herdr", "·", "fix-x"]);
-  assert.deepEqual(texts(find(tree, "bl-t3")), ["feat/peek"]);
-});
-
-test("a click on the second line copies the branch and doesn't focus the pane", async () => {
-  const { view, cx } = await start({ ...placesWorld(), mock: { exec: async () => ({ code: 0, stdout: "", stderr: "" }), window: () => ({ active: false, platform: "linux" }) } });
-  let stopped = false;
+test("a sub-agent kept as a pane is drawn once, under its parent", async () => {
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working"), agent("t9", "wt1", "idle")],
+    terminals: [{ address: "t1", state: "live", labels: {} }, { address: "t9", parent: "t1", state: "live", cwd: `${HOME}/wt/a`, labels: {}, name: "kept" }] };
+  const { view, cx } = await start(world);
   calls.length = 0;
-  find(view.render(cx), "bl-t2").on.on_click({}, { ...cx, stop_propagation: () => { stopped = true; } });
-  assert.equal(stopped, true);
-  assert.equal(ran().length, 0);
-});
-
-test("an agent that needs you shows what it asks on the second line, not its branch", async () => {
-  const world = placesWorld();
-  world.agents[1] = agent("t2", "main", "blocked");
-  world.terminals = [{ address: "t2", state: "live", labels: { "agent.ask": "Bash: git rebase" } }];
-  const { view, cx } = await start(world);
-  const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
   const tree = view.render(cx);
-  assert.equal(find(tree, "bl-t2"), null);
-  assert.ok(texts(find(tree, "ag-t2")).includes("Bash: git rebase"));
-  assert.equal(find(tree, "ag-t2").tip.split("\n")[1], "herdr · fix-x", "the branch is in the tooltip, under the name");
+  assert.equal(find(tree, "ag-t9"), null);
+  assert.ok(find(tree, "sub-t9"));
+  assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")[1], ["t1"], "nor listed twice in the agents' order");
 });
 
 test("a right-clicked row has no tooltip until the pointer leaves it", async () => {
@@ -297,51 +378,6 @@ test("a right-clicked row has no tooltip until the pointer leaves it", async () 
   assert.equal(tipped(), true);
 });
 
-test("an agent row has no label while its pane's git is unknown", async () => {
-  const world = placesWorld();
-  delete world.git[`${HOME}/herdr`];
-  const { view, cx } = await start(world);
-  assert.equal(find(view.render(cx), "bl-t2"), null);
-});
-
-test("a checkout row counts the other checkouts its panes work in, each once, and lists them", async () => {
-  const world = placesWorld();
-  world.panes.push({ pane: "p-t4", terminal: "t4", tab: "tab-main", cwd: `${HOME}/herdr`, app: null });
-  const { view, cx } = await start(world);
-  const chip = find(view.render(cx), "also-main");
-  assert.deepEqual(chip.kids, ["+2"]);
-  assert.equal(chip.tip, "herdr · fix-x\nworktree · feat/peek");
-  assert.equal(find(view.render(cx), "also-wt1"), null);
-});
-
-test("a single row has the +N chip too, and none when every pane is at home", async () => {
-  const first = { pane: "p-s", terminal: "ts", tab: "tab-solar", cwd: `${HOME}/solar`, app: null };
-  const world = { ...repoWorld(), panes: [first, { pane: "p-h", terminal: "th", tab: "tab-solar", cwd: `${HOME}/herdr`, app: null }],
-    git: { [`${HOME}/herdr`]: git("herdr", "fix-x") } };
-  const { view, cx } = await start(world);
-  assert.deepEqual(find(view.render(cx), "also-solar").kids, ["+1"]);
-  const home = await start({ ...repoWorld(), panes: [first, { ...first, pane: "p-2", cwd: `${HOME}/solar/src` }],
-    git: { [`${HOME}/solar/src`]: git("solar") } });
-  assert.equal(find(home.view.render(home.cx), "also-solar"), null);
-});
-
-test("a pin marks the pinned checkout's row, and a pinned single row, with the folder in its tooltip", async () => {
-  const none = await start(repoWorld());
-  assert.equal(find(none.view.render(none.cx), "pin-wt1"), null);
-  const { view, cx } = await start({ ...repoWorld(), homes: { wt1: `${HOME}/wt/a`, solar: `${HOME}/solar` } });
-  const tree = view.render(cx);
-  assert.equal(find(find(tree, "space-wt1"), "pin-wt1").tip, `Home pinned: ${HOME}/wt/a`);
-  assert.equal(find(find(tree, "space-wt2"), "pin-wt2"), null);
-  assert.equal(find(find(tree, "folder-main"), "pin-main"), null);
-  assert.equal(find(find(tree, "space-solar"), "pin-solar").tip, `Home pinned: ${HOME}/solar`);
-});
-
-test("a folded folder row shows the pin of a checkout inside it", async () => {
-  const { view, cx } = await start({ ...repoWorld(), homes: { wt1: `${HOME}/wt/a` } });
-  press(view, cx, "folder-main");
-  assert.equal(find(find(view.render(cx), "folder-main"), "pin-main").tip, `Home pinned: ${HOME}/wt/a`);
-});
-
 test("the rail shows a dot only on a space that is working, needs you or is done", async () => {
   const world = { spaces: ["working", "blocked", "done", "idle", null].map((s, i) => [space(`s${i}`, `f${i}`, { status: s }), null]),
     mock: { layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 44 } }] }) } };
@@ -351,58 +387,43 @@ test("the rail shows a dot only on a space that is working, needs you or is done
   assert.deepEqual(dots, [1, 1, 1, 0, 0]);
 });
 
-test("a pinned space keeps its folder group whatever its first pane does", async () => {
-  // wt1's first pane went to solar: by the live rule wt1 joins solar's folder.
-  const moved = { ...repoWorld(), panes: [{ pane: "p-w", terminal: "tw", tab: "tab-wt1", cwd: `${HOME}/solar`, app: null }] };
-  const live = await start(moved);
-  assert.equal(drawn(live.view, live.cx, "folder-solar"), true);
-  const pinned = await start({ ...moved, homes: { wt1: `${HOME}/wt/a` } });
-  assert.equal(drawn(pinned.view, pinned.cx, "folder-solar"), false);
-  assert.equal(drawn(pinned.view, pinned.cx, "space-wt1"), true);
+test("the machine row: its drawing, name, OS, spaces and connection", async () => {
+  const { view, cx } = await start(repoWorld());
+  const row = find(view.render(cx), "machine-local");
+  assert.ok(icons(row).includes("mods/space-tree/um890-pro.svg"));
+  const words = texts(row);
+  for (const w of ["BrightFalls", "NixOS", "5 spaces", "This computer"]) assert.ok(words.includes(w), `${w} in ${words.join("|")}`);
 });
 
-test("a pinned home that git says is gone falls back to the live rule", async () => {
-  const moved = { ...repoWorld(), panes: [{ pane: "p-w", terminal: "tw", tab: "tab-wt1", cwd: `${HOME}/solar`, app: null }],
-    homes: { wt1: `${HOME}/gone` }, git: { [`${HOME}/gone`]: null } };
-  const { view, cx } = await start(moved);
-  assert.equal(drawn(view, cx, "folder-solar"), true);
-});
+// --- Git, per place ---
 
-test("pinned homes of closed spaces are dropped", async () => {
-  const { view, cx } = await start({ ...repoWorld(), homes: { main: `${HOME}/nixos`, closed: "/x" } });
-  calls.length = 0;
-  view.render(cx);
-  assert.deepEqual(calls.filter(([n, k]) => n === "setShared" && k === "space.homes").map(([, , v]) => v), [{ main: `${HOME}/nixos` }]);
-});
-
-test("git is looked at for each pane's place too, once per place", async () => {
+test("git is looked at once for each place a terminal works", async () => {
   const world = placesWorld();
-  world.panes.push({ pane: "p-t4", terminal: "t4", tab: "tab-main", cwd: `${HOME}/herdr`, app: null });
-  const { view } = await start(world);
+  world.panes.push(shell("p4", "main", `${HOME}/herdr`));
+  const { view, panes } = await start(world);
   view.git = {};
-  const due = view.due(Date.now(), world.spaces.map(([s]) => s), world.panes);
-  for (const f of [`${HOME}/nixos/sub`, `${HOME}/herdr`, `${HOME}/wt/peek`]) assert.ok(due.has(key(f)), f);
-  // The four spaces besides main, and main's three pane places (its own is its first pane's).
-  assert.equal(due.size, 7);
+  view.terms = new Map();
+  const due = view.due(Date.now(), panes, view.places(panes));
+  assert.deepEqual([...due].sort(), [`${HOME}/herdr`, `${HOME}/nixos/sub`, `${HOME}/wt/peek`].map(key).sort());
 });
 
-test("a pane's turn ending looks again at its own place and its space's", async () => {
+test("a pane's turn ending looks again at its place and the others in its repo", async () => {
   const world = placesWorld();
-  const { view } = await start(world);
-  const sp = world.spaces.map(([s]) => s);
-  const busy = world.panes.map((p) => (p.pane === "p-t2" ? { ...p, status: "working" } : { ...p, program: { shell: true } }));
-  view.due(Date.now(), sp, busy);
-  const idle = world.panes.map((p) => ({ ...p, program: { shell: true } }));
-  const due = view.due(Date.now(), sp, idle);
-  assert.ok(due.has(key(`${HOME}/herdr`)));
+  world.panes.push(shell("p4", "main", `${HOME}/nixos`));
+  world.git[`${HOME}/nixos`] = git("nixos");
+  const { view, panes } = await start(world);
+  view.terms = new Map();
+  const busy = panes.map((p) => (p.pane === "p-t1" ? { ...p, status: "working" } : { ...p, program: { shell: true } }));
+  view.due(Date.now(), busy, view.places(busy));
+  const idle = panes.map((p) => ({ ...p, program: { shell: true } }));
+  const due = view.due(Date.now(), idle, view.places(idle));
   assert.ok(due.has(key(`${HOME}/nixos/sub`)));
-  assert.equal(due.has(key(`${HOME}/solar`)), false);
+  assert.ok(due.has(key(`${HOME}/nixos`)), "the same repo's other place");
+  assert.equal(due.has(key(`${HOME}/herdr`)), false);
 });
 
 // --- Quit and Close ---
 
-const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
-const opened = () => calls.filter(([n]) => n === "openOverlay").map(([, spec]) => spec);
 // One agent, t1 in wt1, a Codex in a terminal of its own (`labels` on it).
 const oneAgent = (status = "idle", labels = {}, extra = {}) => ({ ...repoWorld(), agents: [agent("t1", "wt1", status)],
   terminals: [{ address: "t1", name: "lead", state: "live", labels, report: { app: "codex" } }], ...extra });

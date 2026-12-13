@@ -5,9 +5,9 @@ import { find } from "gpui-kit";
 import Spaces from "../../mods/space-tree/main.js";
 
 // Every "+" that makes a space, in both sidebar widths, for this computer and
-// another machine, whichever machine's space has focus. A per-machine "+" must
-// always name its machine: left out, herdr makes the space on the focused
-// space's machine. "" is this computer.
+// another machine, whichever machine's space has focus. Each opens the New
+// space dialog for a machine, and the dialog names it to space.new: left out,
+// herdr makes the space on the focused space's machine. "" is this computer.
 
 const REMOTE = "nexus";
 
@@ -43,6 +43,7 @@ function setup({ on, focus, width = 260, state = "connected", folded = [], remot
     terminals: () => [],
     focused: () => null,
     setAgentOrder: () => {},
+    openOverlay: () => {},
   });
 }
 
@@ -56,14 +57,14 @@ async function start() {
   return { view, cx };
 }
 
-// What clicking `id` asked herdr for: the space.new runs, as their arguments.
+// What clicking `id` opened: the New space dialogs, as the machine each is for.
 function click(view, cx, id, hover) {
   if (hover) find(view.render(), `machine-${hover}`).on.on_hover(true, cx);
   const el = find(view.render(), id);
   assert.ok(el, `${id} is drawn`);
   calls.length = 0;
   el.on.on_click({}, cx);
-  return calls.filter(([name]) => name === "run").map(([, cmd, args]) => [cmd, args]);
+  return calls.filter(([name, spec]) => name === "openOverlay" && spec.props?.newspace).map(([, spec]) => spec.props.newspace.machine);
 }
 
 const drawn = (view, id, hover) => {
@@ -72,7 +73,6 @@ const drawn = (view, id, hover) => {
 };
 
 const KEYS = { [null]: "local", [REMOTE]: REMOTE };
-const ARGS = { [null]: { machine: "" }, [REMOTE]: { machine: REMOTE } };
 
 beforeEach(() => mock({}));
 
@@ -85,28 +85,29 @@ for (const focus of [null, REMOTE]) {
     test(`card "+" for ${key}, ${focused} focused`, async () => {
       setup({ on: [null, REMOTE], focus });
       const { view, cx } = await start();
-      assert.deepEqual(click(view, cx, `machine-add-${key}`, key), [["space.new", ARGS[target]]]);
+      assert.deepEqual(click(view, cx, `machine-add-${key}`, key), [target]);
     });
 
     test(`card "New space there" for an empty ${key}, ${focused} focused`, async () => {
       setup({ on: [other], focus });
       const { view, cx } = await start();
-      assert.deepEqual(click(view, cx, `machine-new-${key}`), [["space.new", ARGS[target]]]);
+      assert.deepEqual(click(view, cx, `machine-new-${key}`), [target]);
     });
 
     test(`rail "+" row for an empty ${key}, ${focused} focused`, async () => {
       setup({ on: [other], focus, width: 60 });
       const { view, cx } = await start();
-      assert.deepEqual(click(view, cx, `machine-new-${key}`), [["space.new", ARGS[target]]]);
+      assert.deepEqual(click(view, cx, `machine-new-${key}`), [target]);
     });
   }
 
-  // The toolbar's "+" belongs to no machine: herdr picks the focused one.
+  // The toolbar's "+" belongs to no machine: it makes the space on the
+  // focused space's.
   for (const width of [260, 60]) {
-    test(`toolbar "+" at ${width} px names no machine, ${focused} focused`, async () => {
+    test(`toolbar "+" at ${width} px is for the focused space's machine, ${focused} focused`, async () => {
       setup({ on: [null, REMOTE], focus, width });
       const { view, cx } = await start();
-      assert.deepEqual(click(view, cx, "space-new"), [["space.new", undefined]]);
+      assert.deepEqual(click(view, cx, "space-new"), [focus]);
     });
   }
 }
@@ -141,7 +142,7 @@ test("an empty machine that isn't connected still offers 'New space there', nami
   for (const width of [260, 60]) {
     setup({ on: [null], focus: null, width, state: "asleep" });
     const { view, cx } = await start();
-    assert.deepEqual(click(view, cx, `machine-new-${REMOTE}`), [["space.new", { machine: REMOTE }]], `${width} px`);
+    assert.deepEqual(click(view, cx, `machine-new-${REMOTE}`), [REMOTE], `${width} px`);
   }
 });
 
@@ -159,4 +160,48 @@ test("the rail with no other machine has no machine headers", async () => {
   const { view } = await start();
   assert.equal(drawn(view, "machine-add-local"), false);
   assert.equal(drawn(view, "machine-local"), false);
+});
+
+// The dialog itself: `machine` its props say, the name typed, the folder as
+// its machine resolves it (`exec` answers with `folder`, null for none).
+async function dialog(machine, name, folder) {
+  setup({ on: [null], focus: null });
+  mock({
+    props: () => ({ newspace: { machine, start: "~/x" }, overlay: "ov" }),
+    exec: async () => (folder ? { code: 0, stdout: `${folder}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "" }),
+    run: () => {},
+    closeOverlay: () => {},
+  });
+  const tasks = [];
+  const cx = { spawn: (fn) => tasks.push(fn(cx)), notify() {} };
+  const view = new Spaces();
+  view.init({}, cx);
+  // The stub's inputs keep no text: stand-ins that do.
+  view.name = { value: () => name };
+  view.folder = { value: () => "~/x" };
+  view.create(cx);
+  await Promise.all(tasks);
+  return view;
+}
+
+for (const machine of [null, REMOTE]) {
+  test(`the dialog for ${KEYS[machine]} makes the space there, named, in the folder it resolved`, async () => {
+    await dialog(machine, "herdr", "/home/u/x");
+    const asked = calls.filter(([n]) => n === "exec").map(([, cmd, args, opts]) => [cmd, args[3], opts.on]);
+    assert.deepEqual(asked, [["sh", "~/x", machine]]);
+    assert.deepEqual(calls.filter(([n]) => n === "run").map(([, ...a]) => a),
+      [["space.new", { name: "herdr", folder: "/home/u/x", machine: machine ?? "" }]]);
+    assert.ok(calls.some(([n, ov]) => n === "closeOverlay" && ov === "ov"));
+  });
+}
+
+test("the dialog makes nothing without a name", async () => {
+  await dialog(null, "  ", "/home/u/x");
+  assert.equal(calls.filter(([n]) => n === "exec" || n === "run").length, 0);
+});
+
+test("a folder its machine doesn't have: no space, the dialog stays and says so", async () => {
+  const view = await dialog(REMOTE, "herdr", null);
+  assert.equal(calls.filter(([n]) => n === "run" || n === "closeOverlay").length, 0);
+  assert.equal(view.error, "No such folder on Nexus");
 });

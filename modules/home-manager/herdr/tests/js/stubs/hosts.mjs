@@ -3,6 +3,6 @@
 
 export const SELF = "brightfalls";
 export const HOSTS = {
-  brightfalls: { label: "BrightFalls", device: "desktop", os: "NixOS" },
-  nexus: { label: "Nexus", device: "server", os: "NixOS" },
+  brightfalls: { label: "BrightFalls", device: "desktop", drawing: "um890-pro", os: "NixOS" },
+  nexus: { label: "Nexus", device: "server", drawing: "poweredge-r720xd", os: "NixOS" },
 };

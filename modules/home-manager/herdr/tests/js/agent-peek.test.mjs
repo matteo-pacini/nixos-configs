@@ -39,6 +39,7 @@ function start({ term = kid(), terms = [], panes = [], exec } = {}) {
   return { view, cx, timers, tick };
 }
 const text = (el) => (el.kids ?? []).filter((c) => typeof c === "string").join("");
+const icons = (el) => (el?.kind === "svg" ? [el.arg] : (el?.kids ?? []).flatMap(icons));
 const asked = () => calls.filter(([n]) => n === "run" || n === "closeOverlay" || n === "hc").map(([n, ...a]) => [n, ...a]);
 
 test("a Claude Code sub-agent's bar has the switch, '+N' and all", () => {
@@ -88,12 +89,13 @@ test("the state reads as the tree's: done is idle, error needs you", () => {
   const state = (status) => {
     const { view, cx } = start({ term: kid({}, { status }) });
     const tree = view.render(cx);
-    const mark = find(tree, "peek-state").kids[0];
-    return [text(find(tree, "peek-word")), mark.kind === "svg" ? mark.arg : text(mark)];
+    const icon = icons(find(tree, "peek-state"))[0] ?? null;
+    return [text(find(tree, "peek-word")), icon];
   };
-  assert.deepEqual(state("done"), ["idle", ""]);
-  assert.deepEqual(state("error"), ["needs you", "!"]);
-  assert.deepEqual(state("working"), ["working", "mods/workspace-chrome/spinner.svg"]);
+  // Idle is a hollow ring, drawn without an icon.
+  assert.deepEqual(state("done"), ["idle", null]);
+  assert.deepEqual(state("error"), ["needs you", "mods/space-tree/ask.svg"]);
+  assert.deepEqual(state("working"), ["working", "mods/space-tree/working.svg"]);
 });
 
 test("the bar redraws every 30 s for the countdown", () => {
@@ -112,9 +114,8 @@ async function git(_cmd, args, { cwd }) {
   return { code: 1, stdout: "", stderr: "" };
 }
 const allText = (el) => (typeof el === "string" ? el : (el?.kids ?? []).map(allText).join(""));
-const icons = (el) => (el?.kind === "svg" ? [el.arg] : (el?.kids ?? []).flatMap(icons));
 
-test("a pane-less sub-agent is measured against its parent's space", async () => {
+test("a pane-less sub-agent in a linked worktree: the compare icon, whatever its parent's pane", async () => {
   forget();
   const { view, cx, tick } = start({ term: kid({}, { cwd: "/r/app-peek" }), exec: git,
     panes: [{ pane: "p1", terminal: "t1", tab: "tab1", cwd: "/r/app" }] });
@@ -124,11 +125,13 @@ test("a pane-less sub-agent is measured against its parent's space", async () =>
   assert.deepEqual(icons(label), ["mods/workspace-chrome/git-compare.svg"]);
 });
 
-test("with no space up its chain, the label is the quiet one", async () => {
+test("a pane-less sub-agent in a main checkout: the branch icon", async () => {
   forget();
-  const { view, cx, tick } = start({ term: kid({}, { cwd: "/r/app-peek" }), exec: git });
+  const { view, cx, tick } = start({ term: kid({}, { cwd: "/r/app" }), exec: git });
   await tick();
-  assert.deepEqual(icons(find(view.render(cx), "peek-branch")), ["mods/workspace-chrome/git-branch.svg"]);
+  const label = find(view.render(cx), "peek-branch");
+  assert.equal(allText(label), "master");
+  assert.deepEqual(icons(label), ["mods/workspace-chrome/git-branch.svg"]);
 });
 
 test("no label outside a repo", async () => {

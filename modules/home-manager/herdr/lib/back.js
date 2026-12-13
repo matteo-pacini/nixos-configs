@@ -1,6 +1,6 @@
-// Going back to a repo's default branch: what the space menu's item and the
+// Going back to a repo's default branch: what the pane menu's item and the
 // back-to-master dialog ask git, and what they make of the answers. Each probe
-// is one `sh -c`, so a remote space costs one round trip. No drawing here, so
+// is one `sh -c`, so a remote pane costs one round trip. No drawing here, so
 // Node tests can load it.
 
 import { exec } from "herdr";
@@ -150,7 +150,7 @@ export function parseStatus(text) {
 export const needsYou = (space) => space.status === "blocked" || (space.tabs ?? []).some((t) => t.status === "blocked");
 export const working = (space) => (space.tabs ?? []).some((t) => t.working_since != null);
 
-/** The space menu's item from MENU_PROBE's fields and the space: null when
+/** The pane menu's item from MENU_PROBE's fields and the pane's space: null when
  *  hidden (not git, a linked worktree, already on the default branch), else
  *  { label, hint } with hint "" when it can run. */
 export function backItem(f, space) {

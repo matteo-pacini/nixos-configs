@@ -45,7 +45,7 @@ decide what this machine's app draws, not which labels its agents set.
 | `claude.name` (the name a person gave the session, by `/rename` or Rename; absent otherwise) | `claude-statusline.sh` | `lib/name.js` |
 | `claude.auto_title` (the title Claude Code made up for a session nobody named; absent once named) | `claude-statusline.sh` | `space-tree` (the row's tooltip) |
 | `claude.title` | `claude-title.sh` (Claude hooks) | `claude-title.sh` |
-| `agent.dir`, `agent.worktree`, `agent.worktree_branch` (the session's working folder, and the worktree it entered: `workspace.current_dir`, `worktree.path`, `worktree.branch`) | `claude-statusline.sh`, only when one of them changed | `lib/place.js` `paneCwd` (`pane-header`, `agent-peek`, `space-tree`, `space-menu`, `status-bar`); `lib/context.js` |
+| `agent.dir`, `agent.worktree`, `agent.worktree_branch` (the session's working folder, and the worktree it entered: `workspace.current_dir`, `worktree.path`, `worktree.branch`) | `claude-statusline.sh`, only when one of them changed | `lib/place.js` `paneCwd` (`pane-header`, `agent-peek`, `space-tree`, `pane-menu`, `status-bar`); `lib/context.js` |
 
 Codex's hooks call `herdr-codex-labels` and `herdr-agent-ask`, and Claude
 Code's call `herdr-agent-ask`, by their path in the Home Manager profile,
@@ -180,8 +180,9 @@ last turn or the last refresh, the mod asks a one-word question with
 `$.model.fork`. A fork repeats the conversation's last request, so it reads
 the conversation's prompt cache, which renews it; nothing joins the
 conversation, nothing is typed into the terminal and the agent's status
-doesn't change. Each refresh re-reads the whole context at the cached rate
-and counts toward the plan's usage, for as long as the switch is on: each
+doesn't change. Each refresh re-reads the whole context at the cached rate,
+also writes the last answer to the cache (a few hundred to a few thousand
+tokens), and counts toward the plan's usage, for as long as the switch is on: each
 kept-warm sub-agent ("+N") refreshes on its own, so a finished sub-agent left
 running costs a refresh every 25 idle minutes until it ends. Only
 the person turns it off, by the switch or by quitting the session.
@@ -280,14 +281,17 @@ symlinks, and activation copies each enabled mod into
 - **`lib/hosts.js` isn't in the repo.** It is generated per machine from
   `lib/ssh-mesh.nix` (repo root) and added to each installed `lib/`. It
   exports `SELF` (this machine's mesh principal), `HOSTS` (every mesh host
-  by principal: label, device, OS). `space-tree` draws `HOSTS`. A new mesh host needs an entry in
-  `lib/host-kinds.nix`, which an assertion in `workbench.nix` enforces.
+  by principal: label, device, drawing, OS). `space-tree` draws `HOSTS`, each
+  machine as `mods/space-tree/<drawing>.svg`, a line drawing of that machine
+  in one color (the app tints an SVG as a mask). A new mesh host needs an
+  entry in `lib/host-kinds.nix`, which an assertion in `workbench.nix`
+  enforces, and a drawing.
 - **Back to the default branch** (`lib/back.js`, `mods/back-to-master`):
-  `space-menu`'s item opens the dialog on the folder the menu probed, the
-  space's place (`lib/place.js` `place`: its pinned home, else the first
-  pane's folder, the one Claude Code reports for a Claude Code pane). Its
-  probes and the run are each one
-  `sh -c`, so a remote space costs one round trip per step. The run (save,
+  `pane-menu`'s item opens the dialog on the folder the menu probed, where
+  the pane works (`lib/place.js` `paneCwd`: for a Claude Code pane, the
+  folder it reports). The same menu has New, Open and Remove worktree on
+  that folder. Its probes and the run are each one
+  `sh -c`, so a remote pane costs one round trip per step. The run (save,
   switch, fast-forward, delete) must stay one exec: Esc closes the dialog
   even while it runs, and that ends the dialog's tasks but not an exec
   already started.
@@ -304,59 +308,70 @@ symlinks, and activation copies each enabled mod into
 
 ## The sidebar tree
 
-`space-tree` is the sidebar's one list. `lib/tree.js` decides its shape and
-`mods/space-tree/main.js` draws it:
+`space-tree` is the sidebar's one list. A space is a named category of
+terminals, tied to no folder: each terminal in it works wherever it is, and
+its row says where. `mods/space-tree/main.js` draws the tree (`lib/tree.js`
+has what isn't drawing):
 
-- **Machine**: every mesh host, this computer first.
-- **Folder**: one git repo on that machine (its checkouts share a git common
-  dir). A space outside git, or a repo with one space open, is a single row
-  that is the space itself.
-- **Checkout**: a space, called by its branch. The main checkout leads and is
-  dim on master/main; a linked worktree has the compare icon. A name somebody
-  gave the space shows before the branch, unless the branch or the repo
-  already says it.
-- **Agent**: under its space, in tab and pane order, its sub-agents under it.
-  A click on a sub-agent opens it in its own peek dialog (`agent-peek`).
-  One that needs you or has finished is boxed where it stands; the header
-  counts both, and a click on a count goes to the next one, opening whatever
-  it was folded into. In a space with several tabs, an agent row shows a tab
-  icon and its tab's name. Its tooltip is off from a right-click until the
-  pointer leaves the row, so it can't come up over the row's menu.
+- **Machine**: every mesh host, this computer first, 60 high: a 36 px drawing
+  of the machine (in `accent` for this computer), its name and fold chevron,
+  its OS and how many spaces, and its connection on the right (this
+  computer, connected, connecting, loading layout, asleep, unreachable,
+  needs login). On hover a + opens the New space dialog for it; folded, the
+  most urgent state inside shows top right. A machine that is away keeps its
+  spaces, dimmed, without terminals.
+- **Space**: its fold chevron, its color, its name and how many terminals.
+  A click shows it, a right-click opens `space-menu` (Rename, Close); spaces
+  drag within their machine (`lib/tree.js` turns a drop into `space.move`
+  calls).
+- **Terminal**: under its space, in tab and pane order: an agent, a shell or
+  a full-screen program, each a row of up to four lines:
+  1. its program's icon, its name, and on the right its age and state (an
+     agent), or how long a command has run (a shell running one, the
+     command in mono). A shell at its prompt is quiet; shells have no agent
+     state. A pane somebody named (Rename in `pane-menu`, `pane.rename`)
+     shows that name.
+  2. where it works: the repo's name and the path within the checkout
+     (`nixos-configs/modules/herdr`), or outside git the path from home;
+     inner folders give way first. A kept-warm agent's cache time is on the
+     right.
+  3. in a repo, under an elbow: main checkout (branch icon) or linked
+     worktree (compare icon in `ansi5`), the branch (`accent`, dim for
+     master/main in a main checkout, `@` and the commit when detached), and
+     on the right the branch's pull request and its running or failed
+     checks; passed ones say nothing. A click copies the branch.
+  4. needing you, what it asks: the tool's name, then the command in mono.
 
-With the sidebar narrowed to its rail, each space is its number (its Alt+N
-key) and, while it is working, needs you or is done, a dot in that state's
-color. A menu whose first item ends an agent (a sub-agent's Quit and Close)
-opens with nothing selected, so Enter can't end it by accident; ↓ and ↑ start
-the selection.
+  An agent that needs you or has finished is boxed where it stands; the
+  header counts both, and a click on a count goes to the next one, opening
+  whatever it was folded into. Its sub-agents hang under it with connectors,
+  their address lines only where they work elsewhere than it; a click opens
+  one in its own peek dialog (`agent-peek`). A row's tooltip is off from a
+  right-click until the pointer leaves it, so it can't come up over the
+  row's menu.
 
-Where a space is, and so which folder it sits in, is `lib/place.js`'s
-`place()`, the one rule `space-tree`, `space-menu` and the pane headers share:
-the space's pinned home, else its first pane with a folder in tab order, else
-the folder it was made in. Without a pin, a space follows that first pane: a
-`cd` there moves the whole space to another folder. "Pin this checkout as the
-space's home" in the space menu stores the space's current place in
-`shared("space.homes")` (per computer, like the avatar colors), and the
-checkout row of that space shows a pin (a folded folder row shows it for
-the checkouts inside, a single row for itself). A pinned folder that is gone
-(a removed worktree) falls back to the live rule; "Unpin" removes it.
+Pull requests are asked of `gh` one branch at a time, for branches in view
+other than master/main, in repos whose origin is on GitHub: a new branch at
+once, then every 10 minutes, or every minute while a check runs and the
+window is in front (`lib/pr.js` `nextDelay`).
 
-A pane works where its program is, which can be elsewhere than its space
-(see [Where a pane works](#where-a-pane-works)). An agent row whose pane is in
-a linked worktree of the space's repo, or in another repo, gets a second
-line under its name with where it works: the compare icon and the branch
-for a worktree, the repo's name and the branch for another repo. A click on
-it copies the branch. One that needs you shows what it asks there instead,
-and the branch goes in its tooltip. One in the space's own checkout has one
-line. A checkout row whose space has panes in other checkouts ends in "+N",
-and its tooltip names them.
+The header's + and a machine's + open the **New space** dialog: a name
+(required) and the folder its first terminal starts in, at first the focused
+terminal's when that is on the same machine, else home. On this computer
+Browse opens the system's folder picker; on another machine the folder is
+typed. The folder is resolved on the space's machine (`~` allowed) before
+the space is made, and one that isn't there keeps the dialog open, saying so.
 
-Machines and folders fold; folded, they show the most urgent state inside.
-A folder drags within its machine (all its spaces move together) and a
-worktree within its folder; `lib/tree.js` turns a drop into `space.move`
-calls. A machine that is away keeps the rows it had, dimmed, without agents.
+With the sidebar narrowed to its rail, each machine is its drawing in a
+32 px target (with its OS under it when another machine shares the drawing)
+and each space its number (its Alt+N key) with, while it is working, needs
+you or is done, a dot in that state's color. A menu whose first item ends an
+agent (a sub-agent's Quit and Close) opens with nothing selected, so Enter
+can't end it by accident; ↓ and ↑ start the selection.
+
 The mod also draws its own overlays, told apart by their props: the agent
-menu, a sub-agent's menu, the folder menu, the Rename agent dialog and the
-Quit and Close dialog ([Quit and Close](#quit-and-close)).
+menu, a sub-agent's menu, the Rename agent dialog, the New space dialog and
+the Quit and Close dialog ([Quit and Close](#quit-and-close)).
 
 ## Where a pane works
 
@@ -367,19 +382,17 @@ tool or a worktree it entered never shows there. Its status line reports both
 
 - **Pane header.** After the name and before the folder, a branch label says
   where the pane works (`lib/ui.js` `branchLabel`): quiet (muted, branch icon)
-  in the space's own checkout; the compare icon in `ansi5`, the branch in
-  `accent` and an `ansi5` edge in a linked worktree of the space's repo; the
-  repo's name, then the branch, with an `ansi3` edge in another repo. Ahead
-  and behind follow (`ansi2`, `ansi3`); a detached HEAD shows `@` and the
-  short commit, dim. Outside a repo there is no label. The folder shrinks
+  in a main checkout, the branch in `accent` unless it is master/main; the
+  compare icon in `ansi5`, the branch in `accent` and an `ansi5` edge in a
+  linked worktree. Its tooltip names the repo. Ahead and behind follow
+  (`ansi2`, `ansi3`); a detached HEAD shows `@` and the short commit, dim. Outside a repo there is no label. The folder shrinks
   first; a click on the label copies the branch. The sub-agent peek bar
   (`agent-peek`) shows the same label.
 - **Status bar.** It follows the focused pane: its address, then the pull
   request of that pane's branch and its checks, or "no PR for <branch>". The
   branch and ahead/behind are on the pane's label, so the bar doesn't repeat
   them. A pane outside a repo shows neither.
-- **Copy herdr context** names the agent's own folder and branch, not its
-  space's.
+- **Copy herdr context** names the agent's own folder and branch.
 - **Git costs.** Each mod asks git once per place however many panes share
   it, when the place is new, when a command or turn there ended, and every
   30 s (60 s in the sidebar) while the window is in front.
@@ -394,6 +407,7 @@ snapshot is kept as shipped; `layout.nix` makes every change at build time:
 - `nixpkgs-prs` appended to `work-body`, when enabled;
 - `space-tree` in place of the `spaces` block's mod, and the `agents` block
   removed from `sidebar-lists`: the tree draws the agents under their spaces;
+- the `sidebar` 340 px wide, the width `space-tree`'s terminal rows are drawn for;
 - `status-bar` in place of the `status` block's `workspace-status`.
 
 Activation installs the result as `layouts/workbench.json`, first saving a

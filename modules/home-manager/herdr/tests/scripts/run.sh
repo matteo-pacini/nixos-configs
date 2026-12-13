@@ -16,7 +16,10 @@ cat >"$work/bin/hc" <<EOF
 printf '%s\n' "\$@" >>"\$HC_LOG"
 EOF
 chmod +x "$work/bin/hc"
-export PATH="$work/bin:$PATH" HC_LOG="$work/hc.log"
+# claude-statusline.sh keeps state under $XDG_RUNTIME_DIR: a fresh one per run,
+# so no run sees another's state or touches the real one.
+mkdir "$work/run"
+export PATH="$work/bin:$PATH" HC_LOG="$work/hc.log" XDG_RUNTIME_DIR="$work/run"
 
 failed=0
 check() { # name expected actual
@@ -75,6 +78,11 @@ check "agent-ask: a file" "$(printf '%s\n' 'agent.ask=Write: /tmp/x' 'agent.ask_
   "$(ask PermissionRequest Write '{"file_path":"/tmp/x"}')"
 check "agent-ask: any other event clears both" "$(printf '%s\n' 'agent.ask=' 'agent.ask_detail=')" \
   "$(ask PostToolUse Bash '{"command":"ls"}')"
+# Interrupt input after Esc at a permission prompt, as Claude Code 2.1.337's
+# hook types spell it: no tool.
+check "agent-ask: a denied prompt's interrupt clears both" "$(printf '%s\n' 'agent.ask=' 'agent.ask_detail=')" \
+  "$(: >"$HC_LOG"; echo '{"session_id":"s1","hook_event_name":"Interrupt","source":"user","reason":"permission_denied","via":"terminal"}' |
+    HC_TERMINAL_ID=t2 bash -euo pipefail "$scripts/agent-ask.sh"; sed -n '3,4p' "$HC_LOG")"
 
 # ---- codex-hooks.jq ----
 # The commands as agent-labels.nix passes them, in an invented profile.
@@ -171,6 +179,10 @@ echo '{"type":"ai-title","aiTitle":"Single word reply","sessionId":"s5"}' >"$wor
 check "claude-statusline: an unnamed session's transcript" "claude.name= claude.auto_title=Single word reply" \
   "$(SESSION=s5 named "Single word reply" "$work/unnamed.jsonl")"
 check "claude-statusline: no name, neither label" "claude.name= claude.auto_title=" "$(named "" "$tr")"
+# One NUL byte anywhere makes grep take the whole transcript for binary.
+printf '{"type":"user","message":{"role":"user","content":"a\0b"}}\n{"type":"custom-title","customTitle":"nul safe","sessionId":"s6"}\n' >"$work/nul.jsonl"
+check "claude-statusline: a given name in a transcript with a NUL byte" "claude.name=nul safe claude.auto_title=" \
+  "$(SESSION=s6 named "nul safe" "$work/nul.jsonl")"
 # The answer is kept for the session and name: the transcript isn't read again.
 check "claude-statusline: the same name again, transcript gone" "claude.name=new sunshine claude.auto_title=" \
   "$(named "new sunshine" "$tr" >/dev/null; named "new sunshine" "$work/none.jsonl")"

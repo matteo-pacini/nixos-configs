@@ -23,14 +23,14 @@ let
     /** This machine's mesh principal: its SSH alias on the other hosts. */
     export const SELF = ${builtins.toJSON mesh.hosts.${meshHost}.principal};
 
-    /** Every mesh host, by principal: { label, device, os }. */
+    /** Every mesh host, by principal: { label, device, drawing, os }. */
     export const HOSTS = ${
       builtins.toJSON (
         lib.mapAttrs' (
           name: h:
           lib.nameValuePair h.principal {
             label = name;
-            inherit (hostKinds.${name}) device;
+            inherit (hostKinds.${name}) device drawing;
             os = if hostKinds.${name}.darwin then "macOS" else "NixOS";
           }
         ) mesh.hosts

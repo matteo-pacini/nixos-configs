@@ -1,5 +1,8 @@
 // The terminal right-click menu of the workbench layout (its `terminal_menu`):
-// the shipped `menu` mod's pane items, plus Rename for an agent; for a
+// the shipped `menu` mod's pane items, plus Rename (an agent's through
+// lib/name.js, any other pane's with pane.rename); where the pane works in a
+// git checkout, New, Open and Remove worktree and Back to the default branch
+// (the back-to-master dialog), acting on that checkout; for a
 // Claude Code, Codex or opencode, Copy herdr context, whose second menu picks
 // how much of herdr to tell it about (lib/context.js), and Quit, with Close
 // pane asking first in space-tree's dialog as Quit does; and splits that open a
@@ -11,6 +14,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, terminals, panes, knownAgents, shared, setShared, notify, exec, agents, spaces, machines } from "herdr";
+import { MENU_PROBE, sh, fields, backItem } from "./lib/back.js";
+import { paneCwd } from "./lib/place.js";
 import { APPS, typeAtPrompt } from "./lib/agents.js";
 import { LEVELS, contextPrompt, copy, others } from "./lib/context.js";
 import { isClaude, renameValue, openRename } from "./lib/name.js";
@@ -24,8 +29,9 @@ const ROW = 31;
 const machineOf = (address) => (address?.includes("/") ? address.split("/")[0] : null);
 
 // An item is { label, icon, hint?, disabled?, act }; `icon` is a
-// workspace-chrome name or a path; `sep` draws a line above it.
-function paneItems(target) {
+// workspace-chrome name or a path; `sep` draws a line above it. `probe`:
+// MENU_PROBE's fields for the pane's folder, null until known.
+function paneItems(target, probe) {
   const all = terminals();
   const term = all.find((t) => t.address === target.terminal);
   const pane = panes().find((p) => p.pane === target.pane);
@@ -33,6 +39,12 @@ function paneItems(target) {
   const toProgram = term?.labels?.["herdr.right-click"] === "program";
   const agent = Boolean(term && APPS[pane?.app]);
   const blocked = pane?.status === "blocked";
+  const space = spaces().find((s) => (s.tabs ?? []).some((c) => c.id === pane?.tab));
+  const folder = pane ? paneCwd(pane, term?.labels) : null;
+  const git = probe?.git === "yes" && space && folder;
+  const worktree = (label, action, size) => ({ label, icon: "git-branch",
+    act: () => openOverlay({ mod: "worktree", kind: "dialog", ...size, props: { space: space.id, action, folder } }) });
+  const back = git ? backItem(probe, space) : null;
   const split = (direction) => ({
     label: direction === "right" ? "Split right" : "Split down",
     icon: "panel-right",
@@ -42,7 +54,7 @@ function paneItems(target) {
   return [
     ...(term && (pane?.app || pane?.program?.agent)
       ? [{ label: "Rename", icon: "square-pen", act: () => openRename(term.address, renameValue(pane, term), isClaude(pane)) }]
-      : []),
+      : pane ? [{ label: "Rename", icon: "square-pen", act: () => run("pane.rename", { pane: target.pane }) }] : []),
     ...(term && APPS[pane?.app]
       ? [{ label: "Copy herdr context", icon: "layers", hint: "▸", act: () => openOverlay({ mod: "pane-menu", kind: "popup", width: 220,
           height: LEVELS.length * ROW + 10, props: { context: { terminal: term.address, pane: target.pane } } }) }]
@@ -56,6 +68,14 @@ function paneItems(target) {
           : { label: "Send right-clicks to pane", icon: "terminal", act: () => run("terminal.right_click", { terminal: term.address, to: "program" }) }]
       : []),
     ...(parent ? [{ label: `Send back to ${parent.name || parent.address}`, icon: "terminal", act: () => run("terminal.park", { terminal: term.address }) }] : []),
+    ...(git
+      ? [{ ...worktree("New worktree", "new", { width: 440, height: 260 }), sep: true },
+        worktree("Open worktree", "open", { width: 560, height: 480 }),
+        ...(probe.linked === "1" ? [worktree("Remove worktree", "remove", { width: 440, height: 260 })] : []),
+        ...(back ? [{ label: back.label, icon: "mods/back-to-master/back.svg", disabled: Boolean(back.hint), hint: back.hint,
+          act: () => openOverlay({ mod: "back-to-master", kind: "dialog", modal: true, width: 440, height: 400,
+            props: { space: space.id, folder, branch: probe.branch || probe.short } }) }] : [])]
+      : []),
     ...(agent
       ? [{ label: "Quit", icon: "mods/space-tree/log-out.svg", sep: true, disabled: blocked, hint: blocked ? "needs you" : quitHint(pane.app),
           act: () => openEnd("quit", term.address) }]
@@ -141,6 +161,19 @@ export default class PaneMenu extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     const split = props()?.split;
+    const target = props()?.target;
+    const pane = target && panes().find((p) => p.pane === target.pane);
+    if (pane?.terminal) {
+      const folder = paneCwd(pane, terminals().find((k) => k.address === pane.terminal)?.labels);
+      this.probe = null;
+      cx.spawn(async (cx) => {
+        try {
+          const r = await sh(MENU_PROBE, folder, machineOf(pane.terminal));
+          if (r.code === 0) this.probe = fields(r.stdout);
+        } catch {}
+        cx.notify();
+      });
+    }
     if (!split) return;
     const machine = machineOf(panes().find((p) => p.pane === split.pane)?.terminal);
     const where = machine ?? "";
@@ -157,7 +190,7 @@ export default class PaneMenu extends View {
   items() {
     const p = props() ?? {};
     if (p.context) return contextItems(p.context);
-    return p.split ? splitItems(p.split, (this.agents ?? []).filter((a) => a.installed)) : paneItems(p.target ?? {});
+    return p.split ? splitItems(p.split, (this.agents ?? []).filter((a) => a.installed)) : paneItems(p.target ?? {}, this.probe);
   }
 
   // An act that returns a promise keeps the menu open until it settles:

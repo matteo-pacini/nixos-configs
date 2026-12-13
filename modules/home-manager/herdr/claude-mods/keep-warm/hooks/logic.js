@@ -50,9 +50,11 @@ export function verdict(reply) {
   const read = usage.cache_read_input_tokens ?? 0;
   const written = usage.cache_creation_input_tokens ?? 0;
   const plain = usage.input_tokens ?? 0;
-  // A ping on a warm cache writes nothing. The system prompt is cached apart
-  // from the conversation and stays warm, so a cold ping still reads that much.
-  return written * 10 > read + written + plain ? "cold" : "warm";
+  // A ping on a warm cache reads the conversation and writes the main thread's
+  // last answer again, far less than it read. A cold one writes the
+  // conversation again and reads only the system prompt, which is cached apart
+  // and stays warm, so it writes more than it reads.
+  return written + plain > read ? "cold" : "warm";
 }
 
 /** The ping log, under the home directory: one JSON object a line. */

@@ -6,7 +6,8 @@ import Pane from "../../mods/pane-header/main.js";
 import { forget } from "../../mods/pane-header/lib/placegit.js";
 
 // The branch label in a pane's header: what it says in each place a pane can
-// work, measured against its space's place, and that headers share git.
+// work (a main checkout, a linked worktree, detached, outside git), and that
+// headers share git.
 
 const H = "/home/u";
 // Checkouts git knows, by folder: the repo's common dir, the branch (null:
@@ -95,7 +96,7 @@ beforeEach(() => {
 
 const anchor = pane("p1", `${H}/r/app`);
 
-test("the space's own checkout: the quiet label with the branch icon", async () => {
+test("a main checkout: the quiet label with the branch icon", async () => {
   const { label, dir, view } = await header([anchor], "p1");
   assert.equal(text(label), "master↑2");
   assert.deepEqual(icons(label), ["mods/workspace-chrome/git-branch.svg"]);
@@ -103,15 +104,17 @@ test("the space's own checkout: the quiet label with the branch icon", async () 
   assert.ok(view.cx.notified > 0);
 });
 
-test("a linked worktree of the space's repo", async () => {
+test("a linked worktree: the compare icon", async () => {
   const { label } = await header([anchor, pane("p2", `${H}/r/app-peek`)], "p2");
   assert.equal(text(label), "feat/peek↓1");
   assert.deepEqual(icons(label), ["mods/workspace-chrome/git-compare.svg"]);
 });
 
-test("another repo: its name, then the branch", async () => {
+test("another repo: the branch on the label, the repo's name in its tooltip", async () => {
   const { label } = await header([anchor, pane("p3", `${H}/r/herdr`)], "p3");
-  assert.equal(text(label), "herdr·fix-x");
+  assert.equal(text(label), "fix-x");
+  assert.deepEqual(icons(label), ["mods/workspace-chrome/git-branch.svg"]);
+  assert.match(label.tip, /^herdr · fix-x\n/);
 });
 
 test("a detached checkout shows the short commit", async () => {
@@ -128,7 +131,7 @@ test("outside a repo: no label, the folder alone", async () => {
 test("a Claude Code pane is labelled where its status line says it works", async () => {
   const claude = pane("p6", `${H}/r/app`, { app: "claude-code", program: { agent: true, name: "Claude Code" } });
   const { label, dir } = await header([anchor, claude], "p6", { t6: { "agent.dir": `${H}/r/herdr` } });
-  assert.equal(text(label), "herdr·fix-x");
+  assert.equal(text(label), "fix-x");
   assert.equal(dir, "~/r/herdr");
 });
 

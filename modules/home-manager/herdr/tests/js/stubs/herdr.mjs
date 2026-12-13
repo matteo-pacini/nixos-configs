@@ -43,3 +43,4 @@ export const props = stub("props");
 export const home = stub("home");
 export const keys = stub("keys");
 export const knownAgents = stub("knownAgents");
+export const pickFolder = stub("pickFolder");

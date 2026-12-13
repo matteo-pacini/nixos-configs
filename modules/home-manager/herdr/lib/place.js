@@ -1,12 +1,8 @@
-// Where a space is, and where each of its panes works: the one rule
-// space-tree, space-menu, status-bar, pane-header and agent-peek share.
-// No drawing here, so Node tests can load it.
+// Where each pane works: the one rule space-tree, status-bar, pane-header and
+// agent-peek share. A space is tied to no folder; each of its panes works
+// where it is. No drawing here, so Node tests can load it.
 
-import { relation } from "./pr.js";
-
-/** The shared() key of the pinned homes: { [space id]: folder }. Per app
- *  home: another computer's window keeps its own. */
-export const HOMES = "space.homes";
+import { plain } from "./git.js";
 
 /** Labels Claude Code's status line sets (scripts/claude-statusline.sh):
  *  the agent's working folder (`workspace.current_dir`), and the worktree it
@@ -25,53 +21,50 @@ export function paneCwd(p, labels) {
   return p?.cwd || null;
 }
 
-/** Where `space` is by the live rule: its first pane with a folder, in tab
- *  order, else the folder it was made in. `ps`: panes(); `labelsOf(terminal)`
- *  gives a terminal's labels (paneCwd). */
-export function livePlace(space, ps, labelsOf = () => null) {
-  const tabs = new Set((space.tabs ?? []).map((c) => c.id));
-  for (const p of ps) {
-    if (!tabs.has(p.tab)) continue;
-    const cwd = paneCwd(p, p.terminal ? labelsOf(p.terminal) : null);
-    if (cwd) return cwd;
-  }
-  return space.folder || null;
-}
-
-/** Where `space` is: its pinned home (`homes`, shared(HOMES)) unless
- *  `gone(folder)` says that folder is no longer there, else the live rule. */
-export function place(space, ps, homes, gone = () => false, labelsOf = () => null) {
-  const pin = homes?.[space.id];
-  return pin && !gone(pin) ? pin : livePlace(space, ps, labelsOf);
-}
-
 /** The key one place's git is kept under: JSON [machine (null: this
  *  computer), folder]. */
 export const placeKey = (on, cwd) => JSON.stringify([on ?? null, cwd]);
 
 /** What a pane's branch label says, from `g` (the pane's lib/git.js info,
- *  null outside git) and `a` (its space's: null outside git, undefined until
- *  known). null: no label. Else { kind: "same" | "worktree" | "repo",
- *  repo (the repo's name), branch (null: detached), sha (short commit,
- *  for a detached one), ahead, behind }. */
-export function badge(g, a) {
+ *  null outside git). null: no label. Else { kind: "main" | "worktree",
+ *  quiet (master/main in a main checkout), repo (the repo's name), branch
+ *  (null: detached), sha (short commit, for a detached one), ahead, behind }. */
+export function badge(g) {
   if (!g) return null;
-  const kind = a === undefined ? "same" : relation(g, a);
-  return { kind, repo: g.name, branch: g.branch, sha: g.oid ? g.oid.slice(0, 7) : null, ahead: g.ahead, behind: g.behind };
+  return {
+    kind: g.linked ? "worktree" : "main",
+    quiet: !g.linked && plain(g.branch),
+    repo: g.name,
+    branch: g.branch,
+    sha: g.oid ? g.oid.slice(0, 7) : null,
+    ahead: g.ahead,
+    behind: g.behind,
+  };
 }
 
-/** The other checkouts a space's panes work in: `a` is the space's git info,
- *  `gs` its panes' (null outside git). Each checkout once, in `gs`' order,
- *  as badge()s; the space's own checkout and folders outside git are left
- *  out. */
-export function elsewhere(a, gs) {
-  const seen = new Set(), out = [];
-  for (const g of gs) {
-    if (!g || (a && relation(g, a) === "same")) continue;
-    const k = `${g.repo}\0${g.top}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(badge(g, a ?? null));
+// A home folder on any of the machines: Linux's and macOS's, and root's.
+const HOME = /^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/|$)/;
+
+/** How a row names the folder `cwd`: inside a repo (`g`, its lib/git.js
+ *  info), the repo's name and the path within its checkout
+ *  ("nixos-configs/modules/herdr"); outside one, the path from its home
+ *  ("~", "~/notes"), else the whole path. null when `cwd` is. */
+export function folderName(cwd, g) {
+  if (!cwd) return null;
+  const path = cwd.replace(/\/+$/, "") || "/";
+  if (g?.top && (path === g.top || path.startsWith(`${g.top}/`))) return `${g.name}${path.slice(g.top.length)}`;
+  const home = path.match(HOME)?.[1];
+  return home ? `~${path.slice(home.length)}` : path;
+}
+
+/** `name` (a folderName()) shortened to fit about `max` characters: its
+ *  inner folders give way first ("repo/…/last"), then the end is cut. */
+export function shortFolder(name, max) {
+  if (!name || name.length <= max) return name;
+  const parts = name.split("/");
+  if (parts.length > 2) {
+    const short = `${parts[0]}/…/${parts[parts.length - 1]}`;
+    if (short.length <= max) return short;
   }
-  return out;
+  return `${name.slice(0, Math.max(1, max - 1))}…`;
 }

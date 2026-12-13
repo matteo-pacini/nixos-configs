@@ -4,8 +4,8 @@
 #
 #   import ./layout.nix { inherit lib; } { nixpkgsPrs = false; }
 #
-# The adjustments find nodes by id (`main`, `work-body`, `sidebar-lists`,
-# `spaces`, `agents`, `status`); if a re-snapshot renames one, the matching
+# The adjustments find nodes by id (`main`, `work-body`, `sidebar`,
+# `sidebar-lists`, `spaces`, `agents`, `status`); if a re-snapshot renames one, the matching
 # adjustment silently stops applying; tests/layout.nix (the herdr-layout check)
 # fails on that.
 { lib }:
@@ -28,6 +28,13 @@ let
       lib.recursiveUpdate node { content.pane.header.content.mod = "pane-header"; }
     else if node.id or null == "status" then
       lib.recursiveUpdate node { content.mod = "status-bar"; }
+    else if node.id or null == "sidebar" then
+      # space-tree's terminal rows are drawn for a 340 px sidebar.
+      node
+      // {
+        size.px = 340;
+        children = map adjust node.children;
+      }
     else if node.id or null == "work-body" then
       node // { children = map adjust node.children ++ sideBlocks; }
     else if node.id or null == "sidebar-lists" then
