@@ -24,6 +24,19 @@ let
     @ci remote_ip ${ciPool}
     respond @ci 403
   '';
+
+  # Key exchange for vhosts with a client that lacks ML-KEM: the hybrid for
+  # every client that has it, P-384 for the rest. P-384 rather than X25519 or
+  # P-256: CNSA approves no smaller elliptic curve, and NSA's December 2026
+  # advisory says to drop weaker curves from key exchange. P-384 is still
+  # classical; only ML-KEM protects recorded traffic from a quantum computer.
+  # A client that offers neither group fails the handshake, so check every
+  # client of a vhost before giving it this.
+  p384Fallback = ''
+    tls {
+      curves x25519mlkem768 secp384r1
+    }
+  '';
 in
 {
   services.caddy = {
@@ -46,12 +59,18 @@ in
     # records only at the _acme-challenge.<vhost> names it lists: add a
     # new vhost's name there, or its DNS-01 challenge fails.
     #
-    # key_type is the certificates' key for every site and both issuers
-    # (Let's Encrypt, ZeroSSL fallback). The ACME account key stays P-256:
-    # certmagic hard-codes it.
+    # key_type is the certificates' key for every site. The ACME account key
+    # stays P-256: certmagic hard-codes it.
+    #
+    # cert_issuer acme is Let's Encrypt alone, without Caddy's ZeroSSL
+    # fallback: ZeroSSL's ECC chain goes through a P-256 intermediate
+    # (ZeroSSL ECC DV SSL CA 2), and Chrome stops trusting P-256 CA keys on
+    # 2027-03-15. An outage at Let's Encrypt delays a renewal rather than
+    # switching CA.
     globalConfig = ''
       acme_dns route53
       key_type p384
+      cert_issuer acme
     '';
 
     email = "m+acme@matteopacini.me";
@@ -65,12 +84,14 @@ in
         extraConfig = ''
           ${securityHeaders}
 
-          # Default curves, not ML-KEM-only: jellyfin-mpv-shim playback (mpv's
+          # P-384 fallback, not ML-KEM-only: jellyfin-mpv-shim playback (mpv's
           # ffmpeg on nixpkgs GnuTLS, built without leancrypto) has no
           # X25519MLKEM768, and the Shield's Android TV app (OkHttp on Android
           # 11's Conscrypt) likely has none. Unblocked by GnuTLS with leancrypto
           # or ffmpeg on OpenSSL >= 3.5, and the app bundling Conscrypt >= 2.7.
           # WAIT-FOR manual: none (checked 2026-12-04)
+
+          ${p384Fallback}
 
           ${privateOnly}
 
@@ -91,10 +112,12 @@ in
         extraConfig = ''
           ${securityHeaders}
 
-          # Default curves, not ML-KEM-only: pimsync 0.7.0 (desk calendar sync)
+          # P-384 fallback, not ML-KEM-only: pimsync 0.7.0 (desk calendar sync)
           # uses rustls' ring provider, which has no X25519MLKEM768. Unblocked
           # by a pimsync release on the aws-lc-rs provider.
           # WAIT-FOR manual: none (checked 2026-12-04)
+
+          ${p384Fallback}
 
           ${privateOnly}
 
@@ -145,12 +168,14 @@ in
         extraConfig = ''
           ${securityHeaders}
 
-          # Default curves, not ML-KEM-only: the HA companion app on Android and
+          # P-384 fallback, not ML-KEM-only: the HA companion app on Android and
           # Wear OS (OkHttp on the platform Conscrypt) likely has no
           # X25519MLKEM768, and Apple devices below OS 26 have none. Unblocked
           # by the app bundling Conscrypt >= 2.7 or the platform enabling it,
           # and every Apple device on 26.
           # WAIT-FOR manual: none (checked 2026-12-04)
+
+          ${p384Fallback}
 
           ${privateOnly}
 
@@ -171,9 +196,12 @@ in
         extraConfig = ''
           ${securityHeaders}
 
-          # Default curves, not ML-KEM-only: /usr/bin/curl on the Macs (LibreSSL
-          # 3.3.6) offers only X25519. Unblocked by nixpkgs curl on their PATH.
+          # P-384 fallback, not ML-KEM-only: /usr/bin/curl on the Macs (LibreSSL
+          # 3.3.6) has no X25519MLKEM768. Unblocked by nixpkgs curl on their
+          # PATH.
           # WAIT-FOR manual: none (checked 2026-12-04)
+
+          ${p384Fallback}
 
           # Read-only window onto VictoriaMetrics, whose own listener is
           # loopback-only.
@@ -223,11 +251,13 @@ in
             Strict-Transport-Security "max-age=31536000; includeSubDomains"
           }
 
-          # Default curves, not ML-KEM-only: Paperless Mobile (Flutter; its Dart
+          # P-384 fallback, not ML-KEM-only: Paperless Mobile (Flutter; its Dart
           # BoringSSL predates ML-KEM by default) and /usr/bin/curl on the Macs
           # (LibreSSL 3.3.6) have no X25519MLKEM768. Unblocked by a Paperless
           # Mobile release on Dart >= 3.14 and nixpkgs curl on the Macs' PATH.
           # WAIT-FOR manual: none (checked 2026-12-04)
+
+          ${p384Fallback}
 
           # LAN and tailnet. The name CNAMEs to nexus-ts, a 100.x address
           # nothing off-tailnet can route, and this source-IP gate is what
@@ -257,11 +287,13 @@ in
         extraConfig = ''
           ${securityHeaders}
 
-          # Default curves, not ML-KEM-only: the Immich Android app (OkHttp on the
+          # P-384 fallback, not ML-KEM-only: the Immich Android app (OkHttp on the
           # platform Conscrypt) gets X25519MLKEM768 only behind an Android flag
           # whose rollout is unknown. Unblocked by that flag reaching devices or
           # Immich bundling Conscrypt >= 2.7.
           # WAIT-FOR manual: none (checked 2026-12-04)
+
+          ${p384Fallback}
 
           # LAN-only: no public A record exists, and this gates by source IP
           # (LAN + tailnet) so a forwarded :443 could not reach it either.
