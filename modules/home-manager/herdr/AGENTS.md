@@ -20,16 +20,17 @@ The **Herdr** design canvas is the visual reference:
   - Sidebar tree (`space-tree`);
   - Pane headers (`pane-header`);
   - Menus and dialogs.
-- Its **Sidebar tree** page holds every row of `space-tree` in every state,
-  what each row does, and the tree as built.
+- Its **Sidebar tree** page holds every row of `space-tree` in every state
+  (terminal rows, machine rows), the New space dialog, what each row does,
+  and the tree as built.
 - Its **Side panels** page holds `nixpkgs-prs`.
 - Its **Back to master** page holds the pane menu's item and the
   `back-to-master` dialog in every state.
 - Its **PR and CI status** page holds the status bar (`status-bar`) with
-  the focused terminal's branch, PR and checks, and the two-line sidebar
-  rows, as built.
+  the focused terminal's branch, PR and checks, and the PR on the sidebar
+  rows' checkout line, as built.
 - Its **Keep cache warm** page holds the pane header's switch in every
-  state, the agents list's marker and the failure notification, as built.
+  state, the sidebar rows' warm mark and the failure notification, as built.
 - A feature or mod with many states gets its own page or section like
   these, not a corner of a Design system artboard.
 
