@@ -69,6 +69,12 @@ test("paneName: a shell keeps its program, anything else its title", () => {
   assert.equal(paneName({ pane: "p1" }, undefined), "shell");
 });
 
+test("paneName: a name somebody gave the pane wins over its program and title", () => {
+  const shell = { pane: "p1", terminal: "t2", name: "server", title: "bun dev", program: { name: "zsh", shell: true } };
+  assert.equal(paneName(shell, undefined), "server");
+  assert.equal(paneName({ ...shell, program: { name: "bun" } }, undefined), "server");
+});
+
 test("renameValue: the label; for Claude Code, else the session's name", () => {
   assert.equal(renameValue(claude(), term({ "agent.name": "herdr-cleanup" })), "herdr-cleanup");
   assert.equal(renameValue(claude(), term({ "claude.name": "new-sunshine" })), "new-sunshine");

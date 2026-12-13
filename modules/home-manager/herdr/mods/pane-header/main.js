@@ -19,7 +19,7 @@ import { icon, warmSwitch, branchLabel } from "./lib/ui.js";
 import { warmth, branch } from "./lib/warm.js";
 import { paneName } from "./lib/name.js";
 import { badge } from "./lib/place.js";
-import { Watch, known, places, spaceOf } from "./lib/placegit.js";
+import { Watch, known, places } from "./lib/placegit.js";
 
 function folder(cwd) {
   if (!cwd) return "";
@@ -37,7 +37,7 @@ export default class Pane extends View {
       const p = this.me();
       if (!p) return;
       const busy = Boolean(p.terminal) && (p.status === "working" || !(p.program?.shell || p.program?.agent));
-      this.watch.tick(cx, places(p, spaceOf(p.tab)), busy);
+      this.watch.tick(cx, places(p), busy);
     });
   }
 
@@ -75,8 +75,8 @@ export default class Pane extends View {
     const { app, running, latest, outdated, session } = agentVersion(p.app, p.terminal, term?.labels, cx);
     const busy = st === "working" || st === "blocked";
     const warm = p.app === "claude-code" && term ? warmth(term.labels, st, Date.now(), branch(terminals(), p.terminal)) : null;
-    const { here, home: spaceHome } = places(p, spaceOf(p.tab));
-    const b = badge(known(here), known(spaceHome));
+    const { here } = places(p);
+    const b = badge(known(here));
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()

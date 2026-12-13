@@ -52,11 +52,12 @@ export function agentName(a, term) {
   return own || clean(a.title) || a.program?.name || a.address;
 }
 
-/** What pane-header calls pane `p` (a panes() entry): an agent's name as
- *  agentName gives it; a shell's program; else the terminal's title. */
+/** What pane-header and space-tree call pane `p` (a panes() entry): an
+ *  agent's name as agentName gives it; else the name somebody gave the pane
+ *  (pane.rename), else a shell's program, else the terminal's title. */
 export function paneName(p, term) {
   if (p.app || p.program?.agent) return agentName({ ...p, address: p.terminal }, term);
-  return (p.program?.shell && p.program.name) || p.title || p.program?.name || "shell";
+  return p.name || (p.program?.shell && p.program.name) || p.title || p.program?.name || "shell";
 }
 
 /** The name the Rename dialog starts from for `a` (an agents() or panes()

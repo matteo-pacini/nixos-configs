@@ -2,9 +2,9 @@
 // code is shared by every copy of a mod, so N headers on one place cause one
 // git run. No drawing here, so Node tests can load it.
 
-import { panes, spaces, terminals, shared, window } from "herdr";
+import { terminals, window } from "herdr";
 import { gitInfo } from "./git.js";
-import { HOMES, paneCwd, place, placeKey } from "./place.js";
+import { paneCwd, placeKey } from "./place.js";
 
 // How often a place is looked at again while the window is in front: commits
 // and pushes from outside a pane's turn move ahead/behind.
@@ -44,54 +44,44 @@ export const forget = () => cache.clear();
 
 const labelsOf = (address) => terminals().find((k) => k.address === address)?.labels ?? null;
 
-/** The space whose tabs hold `tab`, or null. */
-export const spaceOf = (tab) => (tab == null ? null : spaces().find((s) => (s.tabs ?? []).some((c) => c.id === tab)) ?? null);
-
-/** The places behind a branch label, each { on, cwd } or null: `here`, where
- *  pane `p` (a panes() entry, or { app, cwd, terminal } for a terminal
- *  without one) works by paneCwd(), and `home`, where `space` is by
- *  lib/place.js place(). `on` is the space's machine, else the one in the
+/** The place behind a branch label: `here`, where pane `p` (a panes() entry,
+ *  or { app, cwd, terminal } for a terminal without one) works by paneCwd(),
+ *  as { on, cwd }, or null when nothing says. `on` is the machine in the
  *  terminal's address. */
-export function places(p, space) {
-  const on = space ? space.machine ?? null : p.terminal?.includes("/") ? p.terminal.split("/")[0] : null;
+export function places(p) {
+  const on = p.terminal?.includes("/") ? p.terminal.split("/")[0] : null;
   const cwd = paneCwd(p, p.terminal ? labelsOf(p.terminal) : null);
-  const gone = (dir) => known({ on, cwd: dir }) === null;
-  const home = space && place(space, panes(), shared(HOMES), gone, labelsOf);
-  return { here: cwd ? { on, cwd } : null, home: home ? { on, cwd: home } : null };
+  return { here: cwd ? { on, cwd } : null };
 }
 
 /** Keeps one view's branch label fresh. Call tick() from a timer with the
  *  label's places() and whether its pane is busy (a turn, or a program other
  *  than a shell or an agent in front). It looks again at a place never
- *  looked at, at `here` when the pane stops being busy, and at one older than
- *  30 s while the window is in front; and calls cx.notify() when what the
- *  label would show changes. */
+ *  looked at, when the pane stops being busy, and when older than 30 s while
+ *  the window is in front; and calls cx.notify() when what the label would
+ *  show changes. */
 export class Watch {
   busy = false;
   shown = null;
 
-  tick(cx, { here, home }, busy) {
+  tick(cx, { here }, busy) {
     const ended = this.busy && !busy;
     this.busy = busy;
     const now = Date.now(), active = window()?.active;
-    for (const pl of [here, home]) {
-      if (!pl) continue;
-      const at = cache.get(placeKey(pl.on, pl.cwd))?.at ?? 0;
-      if (!at || (pl === here && ended) || (active && now - at > FALLBACK)) {
+    if (here) {
+      const at = cache.get(placeKey(here.on, here.cwd))?.at ?? 0;
+      if (!at || ended || (active && now - at > FALLBACK)) {
         cx.spawn(async (cx) => {
-          await look(pl);
-          this.sync(cx, here, home);
+          await look(here);
+          this.sync(cx, here);
         });
       }
     }
-    this.sync(cx, here, home);
+    this.sync(cx, here);
   }
 
-  sync(cx, here, home) {
-    // undefined and null draw differently for the space (badge()), and
-    // JSON would turn both into null.
-    const a = known(home);
-    const s = JSON.stringify([here, home, known(here), a === undefined ? "?" : a]);
+  sync(cx, here) {
+    const s = JSON.stringify([here, known(here) ?? null]);
     if (s !== this.shown) {
       this.shown = s;
       cx.notify();

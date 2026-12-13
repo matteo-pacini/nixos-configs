@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mock, calls } from "herdr";
-import { parse, check, counts, tooltip, checksUrl, onGitHub, lookup, nextDelay, relation, FIELDS } from "../../lib/pr.js";
+import { parse, check, counts, tooltip, checksUrl, onGitHub, lookup, nextDelay, FIELDS } from "../../lib/pr.js";
 
 // Real `gh pr view --json FIELDS` output from this repo's PRs.
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
@@ -107,15 +107,6 @@ test("next look: a minute while checks run and the window is in front, else ten"
   assert.equal(nextDelay(running, false), 600_000);
   assert.equal(nextDelay(parse(fixture("pr-466")), true), 600_000);
   assert.equal(nextDelay(null, true), 600_000);
-});
-
-test("relation: same checkout from a subfolder, another worktree, another repo", () => {
-  const space = { repo: '[null,"/h/r/.git"]', top: "/h/r" };
-  assert.equal(relation({ ...space }, space), "same");
-  assert.equal(relation({ repo: space.repo, top: "/h/.herdr/worktrees/r/x" }, space), "worktree");
-  assert.equal(relation({ repo: '[null,"/h/nixpkgs/.git"]', top: "/h/nixpkgs" }, space), "repo");
-  assert.equal(relation({ ...space }, null), "repo");
-  assert.equal(relation(null, space), "same");
 });
 
 test("head is the PR's last commit, for back-to-master's merged check", () => {

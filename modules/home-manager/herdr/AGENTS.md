@@ -23,7 +23,7 @@ The **Herdr** design canvas is the visual reference:
 - Its **Sidebar tree** page holds every row of `space-tree` in every state,
   what each row does, and the tree as built.
 - Its **Side panels** page holds `nixpkgs-prs`.
-- Its **Back to master** page holds the space menu's item and the
+- Its **Back to master** page holds the pane menu's item and the
   `back-to-master` dialog in every state.
 - Its **PR and CI status** page holds the status bar (`status-bar`) with
   the focused terminal's branch, PR and checks, and the two-line sidebar
@@ -68,22 +68,24 @@ Rules the mods follow, and new ones should too:
   - `blocked` is an error or "needs you";
   - `working`, `done` and `idle` are agent states only;
   - branch names are mono in `accent`.
-- **Quiet by default.** A space, folder or machine row shows a status marker
-  only while something is going on (working spinner) or needs you (blocked
-  or done dot), and only when folded: open, its agents say it. An idle agent
-  is a hollow ring.
+- **Quiet by default.** A space or machine row shows a status marker only
+  while something is going on (working spinner) or needs you (blocked or
+  done dot), and only when folded: open, its agents say it. An idle agent is
+  a hollow ring; a shell at its prompt shows nothing.
 - **Attention in place.** An agent that needs you or has finished is boxed
   on its own row, in that state's color (fill `+14`, border `+40`). Nothing
   is pinned or listed twice.
 - **Sizes.**
-  - Folder row: 28 high, radius 6. Checkout and agent rows: 26 high; an
-    agent row with a second line (where it works, away from its space) is
-    40 high.
+  - Machine row: 60 high, radius 8, a 36 px drawing of the machine. Space
+    row: 36 high, radius 8. A terminal row: padding 9/10 with its icon in a
+    33 px gutter, radius 8; its lines (name 20, folder 17, checkout 17,
+    question 18) are dropped when they have nothing to say. The sidebar is
+    340 px wide.
   - Menu item: 31 high (44 with a sub line), px 8, gap 9, radius 7, in a
     popup with p 5.
   - Dialog: p 18, title 15/600, buttons 32 high with radius 8. The primary
     button is `solid`; the secondary is `raised` with an `input` border.
-  - Icons: 14 in menus, 12 in rows.
+  - Icons: 14 in menus and for a row's program and state, 12 for the rest of a row.
   - Fonts: UI is the settings' UI font (Geist); branches and paths are mono.
 - **Copy:** plain words, sentence case, no exclamation marks. A disabled item
   says why in its hint ("needs you", "asleep").

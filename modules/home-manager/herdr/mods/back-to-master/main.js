@@ -1,7 +1,8 @@
-// The dialog the space menu's "Back to <default branch>" opens: fetches, says
+// The dialog the pane menu's "Back to <default branch>" opens: fetches, says
 // what going back does to this checkout, then saves the work, switches,
 // fast-forwards and deletes the branch in one exec (lib/back.js RUN).
-// Props: { space, folder (the checkout it acts on), overlay }.
+// Props: { space (the pane's), folder (the checkout it acts on), branch
+// (its branch when the menu probed it, for the stash message), overlay }.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -31,7 +32,7 @@ export default class BackToMaster extends View {
     this.mode = "stash";
     this.del = false;
     this.keep = true;
-    this.input = InputState.new({ value: "", placeholder: `herdr: ${this.space?.branch ?? "HEAD"}` });
+    this.input = InputState.new({ value: "", placeholder: `herdr: ${props()?.branch ?? this.space?.branch ?? "HEAD"}` });
     this.handle = cx.focus_handle();
     this.handle.focus();
     cx.spawn(async (cx) => this.load(cx, true));

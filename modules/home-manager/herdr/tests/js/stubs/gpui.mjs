@@ -50,7 +50,25 @@ export const v_flex = () => element("v_flex");
 export const h_flex = () => element("h_flex");
 export const svg = (path) => element("svg", path);
 export const image = (path) => element("image", path);
-export const InputState = { new: () => element("input-state") };
+// A text field's state: keeps its text and its handlers. `type(text, cx)`
+// and `submit(cx)` are for tests: they act as a person typing and pressing
+// Enter would.
+export const InputState = {
+  new: ({ value = "" } = {}) => {
+    const handlers = {};
+    let text = value;
+    return {
+      value: () => text,
+      set_value: (next) => { text = next; },
+      set_selected_range() {},
+      focus() {},
+      blur() {},
+      on: (event, fn) => { handlers[event] = fn; return true; },
+      type(next, cx) { text = next; handlers.change?.({}, cx); },
+      submit(cx) { handlers.submit?.({}, cx); },
+    };
+  },
+};
 export const Input = { new: () => element("input") };
 export const ScrollHandle = { new: () => ({ scroll_to_item() {} }) };
 

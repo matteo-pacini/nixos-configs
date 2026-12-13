@@ -8,15 +8,15 @@
 // Derived from herdr-app's shipped `peek` mod, whose bar this one replaces
 // for the sidebar: a layout can't replace Herdr's own.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, run, theme, props, closeOverlay } from "herdr";
-import { icon, warmSwitch, branchLabel } from "./lib/ui.js";
+import { icon, warmSwitch, branchLabel, stateMark } from "./lib/ui.js";
 import { warmth, branch } from "./lib/warm.js";
 import { NAME } from "./lib/name.js";
 import { kidStatus } from "./lib/end.js";
 import { badge } from "./lib/place.js";
-import { Watch, known, places, spaceOf } from "./lib/placegit.js";
+import { Watch, known, places } from "./lib/placegit.js";
 
 const WORDS = { working: "working", blocked: "needs you", idle: "idle" };
 
@@ -25,27 +25,11 @@ function stateOf(k) {
   return k ? kidStatus(k, new Map(agents().map((a) => [a.address, a.status]))) : null;
 }
 
-// The state's mark, drawn as space-tree's rows draw it; blank for none.
-function mark(t, st) {
-  if (st === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
-  if (st === "blocked") return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-  if (st === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
-  return div().size(7).mx(3).flex_none();
-}
-
-// The places behind the terminal's branch label (lib/placegit.js places()):
-// its pane, else the terminal itself; the space of the nearest pane up its
-// parent chain, else none, which draws the label as the space's own.
-function where(all, k) {
-  const ps = panes();
-  const own = ps.find((p) => p.terminal === k.address);
-  let pane = own;
-  // Bounded: a parent chain is not trusted to end.
-  for (let x = k, n = 0; !pane && x?.parent && n < 32; n++) {
-    x = all.find((y) => y.address === x.parent);
-    pane = x && ps.find((p) => p.terminal === x.address);
-  }
-  return places(own ?? { app: k.report?.app, cwd: k.cwd, terminal: k.address }, spaceOf(pane?.tab));
+// The place behind the terminal's branch label (lib/placegit.js places()):
+// its pane, else the terminal itself.
+function where(k) {
+  const own = panes().find((p) => p.terminal === k.address);
+  return places(own ?? { app: k.report?.app, cwd: k.cwd, terminal: k.address });
 }
 
 export default class AgentPeek extends View {
@@ -59,7 +43,7 @@ export default class AgentPeek extends View {
       const all = terminals();
       const k = all.find((x) => x.address === terminal);
       if (!k) return;
-      this.watch.tick(cx, where(all, k), stateOf(k) === "working");
+      this.watch.tick(cx, where(k), stateOf(k) === "working");
     });
   }
 
@@ -89,8 +73,7 @@ export default class AgentPeek extends View {
     const parent = k?.parent ? all.find((p) => p.address === k.parent) : null;
     const home = panes().find((p) => p.terminal === terminal);
     const warm = k?.report?.app === "claude-code" ? warmth(k.labels, st, Date.now(), branch(all, terminal)) : null;
-    const pl = k ? where(all, k) : {};
-    const b = badge(known(pl.here), known(pl.home));
+    const b = badge(known(k ? where(k).here : null));
     return h_flex()
       .size_full()
       .px(12)
@@ -101,7 +84,7 @@ export default class AgentPeek extends View {
       .border_color(t.border)
       .text_size(12)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
-      .child(h_flex().id("peek-state").w(14).flex_none().items_center().justify_center().child(mark(t, st)))
+      .child(h_flex().id("peek-state").w(14).flex_none().items_center().justify_center().child(stateMark(t, st)))
       .when(Boolean(pic), (el) => el.child(pic))
       .child(div().truncate().font_semibold().text_color(t.foreground).child(k?.labels?.[NAME] || k?.name || k?.template || k?.program?.name || terminal || ""))
       .when(Boolean(b), (el) => el.child(branchLabel(t, "peek-branch", b)))
