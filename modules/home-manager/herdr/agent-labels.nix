@@ -23,18 +23,6 @@ let
     text = builtins.readFile ./scripts/claude-statusline.sh;
   };
 
-  # The statusLine command with claudeLimitsFile on: records the plan-limit
-  # reading, then runs claude-statusline unchanged.
-  claudeLimits = pkgs.writeShellApplication {
-    name = "claude-statusline-limits";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.jq
-      claudeStatusLine
-    ];
-    text = builtins.readFile ./scripts/claude-limits.sh;
-  };
-
   # The same labels for Codex, from its hooks. The hook calls it by its path
   # in the profile (codexHookLabels), not as a store path: Codex skips a hook
   # until it's trusted (/hooks), and keys that trust on the hook's definition,
@@ -70,28 +58,14 @@ let
   codexHookAsk = lib.escapeShellArg "${config.home.profileDirectory}/bin/herdr-agent-ask";
 in
 {
-  options.custom.herdr.workbench.claudeLimitsFile.enable = lib.mkEnableOption ''
-    recording Claude Code's plan-limit reading (the weekly and 5-hour
-    `rate_limits` its status line receives) in
-    `$XDG_RUNTIME_DIR/desk/claude-limits.json`, for a desktop shell to show.
-    Needs the workbench
-  '';
-
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        assertions = lib.optional cfg.workbench.claudeLimitsFile.enable {
-          assertion = cfg.workbench.enable;
-          message = "custom.herdr.workbench.claudeLimitsFile needs custom.herdr.workbench.";
-        };
-
         home.packages = [ agentAsk ];
 
         custom.claude-code.extraSettings.statusLine = {
           type = "command";
-          command = lib.getExe (
-            if cfg.workbench.claudeLimitsFile.enable then claudeLimits else claudeStatusLine
-          );
+          command = lib.getExe claudeStatusLine;
           padding = 0;
           refreshInterval = 10;
         };

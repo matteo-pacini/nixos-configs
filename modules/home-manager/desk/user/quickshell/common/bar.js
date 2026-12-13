@@ -15,7 +15,6 @@ const ITEMS = {
     calendar: { name: "Calendar", chord: ["Super", "C"], ipc: "calendar", left: "calendar", right: null, wheel: null },
     recording: { name: "Recording", chord: ["Super", "R"], ipc: "recording", left: "panel", right: "buffer on/off", wheel: null },
     weather: { name: "Weather", chord: ["Super", "H"], ipc: "weather", left: "panel", right: null, wheel: null },
-    tokens: { name: "Tokens", chord: ["Super", "U"], ipc: "tokens", left: "panel", right: null, wheel: null },
     fleet: { name: "Fleet", chord: ["Super", "G"], ipc: "fleet", left: "panel", right: null, wheel: null },
     office: { name: "Office", chord: ["Super", "O"], ipc: "office", left: "panel", right: "light on/off", wheel: null },
     system: { name: "System", chord: ["Super", "Y"], ipc: "system", left: "panel", right: null, wheel: null },

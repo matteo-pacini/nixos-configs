@@ -213,7 +213,6 @@ let
         ${lib.concatMapStrings (p: "${fakes}/bin/desk-vm-place ${p}\n") (
           lib.intersectLists [
             "calendar"
-            "limits"
             "recording"
           ] panels
         )}

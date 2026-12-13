@@ -700,39 +700,6 @@ pkgs.lib.fix (self: {
     touch $out
   '';
 
-  # desk-tokens (the token panel's helper): its pure functions, then the
-  # built helper against invented transcripts in temporary trees, with the
-  # clock fixed and the time zone set per case.
-  tokens-helper =
-    pkgs.runCommand "tokens-helper-tests"
-      {
-        nativeBuildInputs = [ pkgs.python3 ];
-        TZDIR = "${pkgs.tzdata}/share/zoneinfo";
-      }
-      ''
-        mkdir work
-        python3 -I ${./tokens/test-desk-tokens.py} \
-          ${pkgs.lib.getExe (pkgs.callPackage ../desk-tokens.nix { })} \
-          ${../desk-tokens.py} ${../desk-tokens-prices.json} "$PWD/work"
-        touch $out
-      '';
-
-  # The token panel's library (quickshell/tokens/tokens.js) against invented
-  # desk-tokens answers in tokens-panel/fixtures/; the times it asserts are
-  # New York's, and some cases cross its daylight-saving change.
-  tokens-panel =
-    pkgs.runCommand "tokens-panel-tests"
-      {
-        nativeBuildInputs = [ pkgs.nodejs ];
-        TZDIR = "${pkgs.tzdata}/share/zoneinfo";
-      }
-      ''
-        # Set here: the builder's setup sets TZ=UTC over the derivation's own.
-        export TZ=America/New_York
-        node ${./tokens-panel}/test-tokens-panel.js ${../user/quickshell/tokens}
-        touch $out
-      '';
-
   # desk-weather (the weather panel's helper): its pure functions against
   # weather/fixtures/ and PNG tiles built in the test, then the helper built
   # with testing = true (requests to a local server, timers scaled) against a

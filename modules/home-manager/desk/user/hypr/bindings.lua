@@ -160,7 +160,6 @@ end
 -- Super+F is Fullscreen.
 bind("Session", "SUPER + G", "Fleet", hl.dsp.exec_cmd("qs ipc call fleet toggle"))
 bind("Session", "SUPER + V", "Tailscale", hl.dsp.exec_cmd("qs ipc call tailscale toggle"))
-bind("Session", "SUPER + U", "Tokens", hl.dsp.exec_cmd("qs ipc call tokens toggle"))
 if panels.weather then
     bind("Session", "SUPER + H", "Weather", hl.dsp.exec_cmd("qs ipc call weather toggle"))
 end

@@ -45,15 +45,6 @@ fleet long
 fleet refusals
 fleet wrong
 
-tokens full every page answered
-tokens partial part read, an empty today, a DST week
-
-limits normal place
-limits evidence place
-limits five-hour place
-limits no-evidence place
-limits no-windows place
-
 tailscale running
 tailscale peers
 tailscale overlay:all

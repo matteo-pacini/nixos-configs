@@ -21,9 +21,7 @@ live as deployed), Tailscale panel (Super+V:
 this computer and every device in the tailnet, read-only), Wi-Fi in the
 network panel (radio, scan, join, forget, the password modal, the bar mark;
 the radio off at every boot through `wifi-radio-off-at-boot` in
-`hosts/BrightFalls/networking.nix`), token panel (Super+U: Claude Code
-usage through `desk-tokens` and the plan limits from the status line's file,
-read-only), weather panel (Super+H: sky, figures, warnings, hours, days, air
+`hosts/BrightFalls/networking.nix`), weather panel (Super+H: sky, figures, warnings, hours, days, air
 quality and the outdoor sensor's battery and link row, and the radar page
 on M, through `desk-weather`).
 
@@ -72,11 +70,9 @@ after the real shell refuses the call is expected only, as no one has
 looked.
 
 **To do at the next deploy:**
-- The plan-limit writer (`modules/home-manager/herdr/scripts/claude-limits.sh`)
-  changes only at the switch. After it, each window in
-  `$XDG_RUNTIME_DIR/desk/claude-limits.json` has `evidence_at` and `kind`.
-  Until then the token panel's weekly row says `as of` the old writer's last
-  rewrite.
+- The token panel is gone: delete its index, `~/.local/state/desk/tokens/`.
+  Super+U stays bound to a missing IPC target until the next `hyprctl
+  reload` (then `hyprctl configerrors`).
 - Weather: nothing to undo by hand (there is no stand-in). After the switch
   `desk-weather` is on PATH and reads the `shared/weather` secret; the
   bar's weather item should show the outdoor temperature within a minute or
@@ -85,10 +81,9 @@ looked.
 - maicord's binds (Super+Ctrl+M, Super+Ctrl+D): one `hyprctl reload`, then
   `hyprctl configerrors`, if the running Hyprland has not loaded them.
 
-From the token panel's deploy, done or not by now, no report says:
-- One `hyprctl reload` (then `hyprctl configerrors`) for Super+O, Super+G,
-  Super+V and Super+U, if the running Hyprland has not loaded them; the
-  cheat sheet lists "Tokens" in the Session group once it has.
+From earlier deploys, done or not by now, no report says:
+- One `hyprctl reload` (then `hyprctl configerrors`) for Super+O, Super+G
+  and Super+V, if the running Hyprland has not loaded them.
 - `~/.config/mako/` is left over from before the shell was the notification
   daemon; delete it.
 - `systemctl --user restart quickshell`, if the shell has not started since
@@ -220,32 +215,17 @@ From the token panel's deploy, done or not by now, no report says:
   Quickshell has open crash reports around toggling the radio and access
   points coming and going; whether 0.3.2 has them fixed is not confirmed,
   so the first W is also the first test of those.
-- Token panel: seen for real by an agent, with the real helper on a scratch
-  index (the first read's progress, every page from real answers, no helper
-  after closing) and the bar item on the real bar with a scratch limits
-  file. Simulated with a stand-in helper and keys over a temporary IPC
-  target: every page state, every key and the keys that must do nothing,
-  long names eliding, the helper missing, stopped and recovering, the limits
-  watch (directory and file created after the shell started, replaced by
-  rename), no helper process after every close, the figures at API
-  prices on every page (unpriced and partly unpriced, the widest figures, S
-  in both orders) and every page from a helper without cost fields. Never
-  done: real key presses and clicks, the window with real keyboard focus,
-  Super+U in a reloaded session, the limits file written by a real Claude
-  Code session, the figures from the real helper's answers.
 - The sweep's fixes (2026-11-17): live and loading cleanly (the agent's
   check of the log). Seen for real by the user at the keyboard, 2026-11-17,
   and nothing wider: M held in the audio panel mutes once; R in the session
   menu arms once, then Esc; Super+K over the open system panel closes the
-  panel; the network footer's Enter and Esc labels; the token panel's `as
-  of` time and the line after R. Expected only, from the code and the
+  panel; the network footer's Enter and Esc labels. Expected only, from the code and the
   checks: the OSD's Bluetooth glyph from the state; outside names drawn
   as plain text (bar, OSD, notification cards, the calendar, network,
   audio, office, system, Bluetooth, launcher and polkit panels, the speed
   test); the one notification sender (`common/notify.js`) in the Bluetooth,
   no-signal and reminder notifications; the office panel with no sockets;
-  the token helper's stderr in the log, its back-off and a close before it
-  started; reminders sent once; slow sensors read at most every 10 s; the
+  reminders sent once; slow sensors read at most every 10 s; the
   logind watch restarted after it ends; the fleet spinner; a held key
   acting once except the moving keys in the other panels and modals; the
   other centred modals closing the drop-downs; the speed test reading the
@@ -449,8 +429,6 @@ to change once the bug is fixed):
   as far as read (line numbers as logged by the deployed files):
   `@calendar/CalendarPanel.qml[23:5]: Unable to assign [undefined] to
   QDateTime` on a reload (`now` binds to a `SystemClock` declared after it,
-  and is set again at the clock's first tick); `@Tokens.qml[536:17]: Unable
-  to assign [undefined] to QString` (a cell's `text: modelData[0]`, cause not
-  established); `@audio/NoSignal.qml[88:-1]: TypeError: Cannot read property
+  and is set again at the clock's first tick); `@audio/NoSignal.qml[88:-1]: TypeError: Cannot read property
   'properties' of null` at start (now line 92, `statusPath` reading a null
   `node`, cause not established).

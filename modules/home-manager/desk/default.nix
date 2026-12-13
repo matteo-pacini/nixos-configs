@@ -811,8 +811,6 @@ in
     # The weather panel's radar map draws this outline (README.md, "Weather
     # panel").
     xdg.dataFile."desk/weather/coast.json".source = pkgs.callPackage ./weather-coast.nix { };
-    # The shell's token panel and bar item read the file this writes.
-    custom.herdr.workbench.claudeLimitsFile.enable = true;
     # A change to quickshell/ or desk/ (the palette the shell reads) sets the
     # flag, and the shell is asked for one reload after every link is in place:
     # Quickshell does not notice a retargeted link. No Hyprland reload: it would
@@ -882,7 +880,6 @@ in
           self = config.custom.host.name;
           inherit (cfg.fleet) repo;
         })
-        (callPackage ./desk-tokens.nix { })
       ]
       ++ lib.optional cfg.panels.weather (
         callPackage ./desk-weather.nix { configFile = secretPath cfg.secrets.weather; }

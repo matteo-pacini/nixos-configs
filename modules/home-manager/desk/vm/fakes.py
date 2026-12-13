@@ -25,7 +25,7 @@ would arrive; a fake started later begins with it.
 Three names are commands for desk-vm, not for the shell:
   desk-vm-place <panel> [<name>]   in the guest: writes the data file the
                                    shell reads itself (calendar export,
-                                   plan-limit file, the recorder's state),
+                                   the recorder's state),
                                    times moved to now, or
                                    sets up the audio panel's microphones
                                    and noise filter in its PipeWire;
@@ -298,54 +298,6 @@ def desk_fleet():
     emit({"event": "exit"})
 
 
-# ---- tokens (desk-tokens) ---------------------------------------------------
-
-TOKEN_SETS = {
-    "full": {"overview": "overview-full", "projects:today": "projects-today", "projects:7d": "projects-7d",
-             "projects:30d": "projects-30d-not-ready", "project": "project-alpha-7d", "days": "days"},
-    "partial": {"overview": "overview-partial", "projects:today": "projects-today-empty",
-                "projects:7d": "projects-7d", "projects:30d": "projects-30d-not-ready",
-                "project": "project-alpha-7d", "days": "days-dst"},
-}
-
-
-def token_answer(name):
-    with open(f"{TESTS}/tokens-panel/fixtures/{name}.json") as f:
-        return json.load(f)
-
-
-def desk_tokens():
-    def progress():
-        o = token_answer(TOKEN_SETS[control("tokens")]["overview"])
-        p = o.get("progress") or {"state": "done", "files_read": 3, "files_total": 3, "bytes_read": 1, "bytes_total": 1,
-                                  "ready": {"today": True, "7d": True, "14d": True, "30d": True, "all": True}}
-        emit(dict(p, event="progress", now=o.get("now")))
-
-    progress()
-    watch("tokens", lambda name: progress())
-
-    def handle(line):
-        try:
-            r = json.loads(line)
-        except ValueError:
-            emit({"event": "bad-input"})
-            return
-        req = r.get("req")
-        s = TOKEN_SETS[control("tokens")]
-        if req == "refresh":
-            emit({"answer": "refresh", "id": r.get("id")})
-            progress()
-            return
-        key = f"projects:{r.get('period')}" if req == "projects" else req
-        if key not in s:
-            emit({"event": "bad-input"})
-            return
-        a = token_answer(s[key])
-        a["id"] = r.get("id")
-        emit(a)
-    stdin_lines(handle)
-
-
 # ---- tailscale --------------------------------------------------------------
 
 def tailscale():
@@ -505,20 +457,6 @@ def place_calendar(name):
     put(path, text)
 
 
-def place_limits(name):
-    with open(f"{TESTS}/tokens-panel/fixtures/limits-{name}.json") as f:
-        d = json.load(f)
-    delta = int(time.time()) - 60 - d["written_at"]
-
-    def mv(x):
-        if isinstance(x, dict):
-            return {k: v + delta if k in ("written_at", "resets_at", "evidence_at") and isinstance(v, int) else mv(v)
-                    for k, v in x.items()}
-        return x
-    # The path tokens/TokensShared.qml reads.
-    put(os.path.join(os.environ["XDG_RUNTIME_DIR"], "desk/claude-limits.json"), json.dumps(mv(d)) + "\n")
-
-
 # Invented microphones in the guest's real PipeWire, each a test tone
 # (audiotestsrc, which lib/desk-vm.nix maps; a null sink made a source has
 # no ports, so WirePlumber would not take it as the default):
@@ -637,7 +575,7 @@ def place_recording(name):
                          stderr=subprocess.DEVNULL)
 
 
-PLACE = {"calendar": place_calendar, "limits": place_limits, "audio": place_audio, "recording": place_recording}
+PLACE = {"calendar": place_calendar, "audio": place_audio, "recording": place_recording}
 
 
 def kind(panel, name):
@@ -654,7 +592,7 @@ def kind(panel, name):
 
 def desk_vm_place():
     if len(ARGS) not in (1, 2) or ARGS[0] not in PLACE:
-        print("usage: desk-vm-place calendar|limits|audio|recording [<name>]", file=sys.stderr)
+        print("usage: desk-vm-place calendar|audio|recording [<name>]", file=sys.stderr)
         sys.exit(2)
     panel = ARGS[0]
     name = ARGS[1] if len(ARGS) == 2 else control(panel)
@@ -697,7 +635,7 @@ def desk_vm_fixtures():
 
 FAKES = {
     "desk-weather": desk_weather, "desk-mqtt": desk_mqtt, "desk-fleet": desk_fleet,
-    "desk-tokens": desk_tokens, "tailscale": tailscale, "nmcli": nmcli, "ip": ip,
+    "tailscale": tailscale, "nmcli": nmcli, "ip": ip,
     "desk-bt-agent": desk_bt_agent, "desk-power": desk_power,
     "cfspeedtest": speed, "speedtest": speed,
     "desk-vm-place": desk_vm_place, "desk-vm-notify": desk_vm_notify, "desk-vm-fixtures": desk_vm_fixtures,
