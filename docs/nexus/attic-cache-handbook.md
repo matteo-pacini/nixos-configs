@@ -1,24 +1,28 @@
 # Nexus Attic Cache Handbook
 
-Self-hosted Nix binary cache (attic), replacing the former Fly.io +
-Cloudflare R2 deployment. Migrated 2026-06-09/10 (PRs #282–#287).
+Self-hosted Nix binary cache, replacing the former Fly.io + Cloudflare R2
+deployment. Migrated 2026-06-09/10 (PRs #282–#287). The server is
+Atticus (a fork of attic, flake input `atticus`), which upgraded attic's
+database in place; clients still use attic-client.
 
 ## Quick Reference
 
 | Item | Value |
 |------|-------|
-| Public URL | `https://cache.matteopacini.me` |
-| Cache name | `main` (single cache, all hosts + CI) |
+| Private URL | `https://cache.matteopacini.me` (tailnet and LAN) |
+| Cache name | `main` (all hosts + CI); also `work` |
 | Cache visibility | private (token required for pull and push) |
 | Signing key | `main:qAfi80bao6jxVrLVIuX07sthJscb2CcFBboYsEBxdG4=` |
-| NAR/chunk storage | `/diskpool/attic` (owner `atticd:atticd`) |
+| Public URL | `https://atticus.matteopacini.me` (caches `atticus`, `atticus-pr`; see [The Public Cache](#the-public-cache-atticusmatteopacinime)) |
+| NAR/chunk storage | `/mnt/disk8/atticus` (owner `atticd:atticd`; see [Storage on disk8](#storage-on-disk8)) |
 | Metadata DB | PostgreSQL, database `atticd`, socket peer auth |
-| atticd listen | `127.0.0.1:8080` (Caddy-only) |
+| atticusd listen | `127.0.0.1:8080` (Caddy-only; unit `atticd.service`) |
 | Server config | `hosts/Nexus/services/attic.nix` |
 | Client wiring | `custom.nix-core.atticCache` (NixOS + Darwin modules) |
-| Server JWT secret | agenix `nexus/attic-env` |
+| Server JWT secret | agenix `nexus/attic-env` (RS256, deprecated by Atticus) |
+| Cache key encryption key | agenix `nexus/atticus-kek` (see [Cache Key Encryption Key](#cache-key-encryption-key)) |
 | Client tokens (netrc) | agenix `<host>/attic-netrc`, one per adopter host |
-| Admin CLI (server) | `atticd-atticadm` (on Nexus) |
+| Admin CLI (server) | `atticusd-atticusadm` (on Nexus; `atticd-atticadm` still works, with a warning) |
 | Push helper (clients) | `attic-push-closure <cache> <store-path>...` |
 
 ## Architecture Overview
@@ -35,8 +39,8 @@ flowchart LR
     CI -->|"attic push main"| C
 
     subgraph nexus [Nexus]
-        C[Caddy :443<br/>cache.matteopacini.me] -->|reverse proxy| A[atticd :8080<br/>127.0.0.1 only]
-        A --> S[("/diskpool/attic<br/>zstd chunks")]
+        C[Caddy :443<br/>cache.matteopacini.me] -->|reverse proxy| A[atticusd :8080<br/>127.0.0.1 only]
+        A --> S[("/mnt/disk8/atticus<br/>zstd chunks")]
         A --> P[("PostgreSQL<br/>atticd db")]
     end
 ```
@@ -53,8 +57,8 @@ Key properties:
   clients the LAN IP; CI joins the tailnet as `tag:ci` and pins the
   domain to that address in `/etc/hosts`; Nexus itself pins the domain to loopback (see
   [Gotchas](#gotchas)).
-- **Chunking is tuned for fewer, larger files** on the mergerfs pool
-  (1 MB NAR threshold, 64 KB–1 MB chunks) rather than maximum dedup.
+- **Chunking is tuned for fewer, larger files** (1 MB NAR threshold,
+  64 KB–1 MB chunks) rather than maximum dedup.
 
 ## How Clients Are Wired
 
@@ -137,16 +141,18 @@ On Nexus:
 
 ```bash
 # interactive / personal (every permission on every cache)
-sudo atticd-atticadm make-token --sub matteo --validity 79y \
+sudo atticusd-atticusadm make-token --sub matteo --validity 79y \
   --pull '*' --push '*' --delete '*' --create-cache '*' \
   --configure-cache '*' --configure-cache-retention '*' --destroy-cache '*'
 
 # CI (scoped: cannot create or reconfigure caches)
-sudo atticd-atticadm make-token --sub github-actions --validity 1y \
+sudo atticusd-atticusadm make-token --sub github-actions --validity 1y \
   --pull main --push main
 ```
 
-`--validity` cannot reach past 2106-02-07: atticd's JWT library holds
+`make-token` records each token in the database (`list-tokens`).
+
+`--validity` cannot reach past 2106-02-07: the server's JWT library holds
 `exp` as 32-bit whole seconds (coarsetime's 32.32 fixed point) and
 silently clamps anything later. `79y` lands in 2105.
 
@@ -164,9 +170,12 @@ silently clamps anything later. `79y` lands in 2105.
 
 ### Rotating the server signing key
 
-atticd has no per-token revocation: a leaked token stays valid until
-its `exp`. The only way to cut it off is a new RS256 key in
-`nexus/attic-env`, which invalidates **all** tokens at once.
+Tokens minted by Atticus can be revoked one at a time
+(`sudo atticusd-atticusadm revoke-token --jti <first 8 characters>`, from
+`list-tokens`). Tokens minted by attic before the switch carry no ID:
+revoke them per subject (`revoke-token --sub <sub>`) or all at once.
+Running servers apply a revocation within about 10 s. A new RS256 key
+in `nexus/attic-env` still invalidates **all** tokens at once:
 
 1. On Nexus, write the new key to tmpfs (the root filesystem is not
    encrypted), in a root-only directory:
@@ -178,12 +187,12 @@ its `exp`. The only way to cut it off is a new RS256 key in
    ```
 
 2. Mint the replacement tokens against it before it is live, with the
-   `atticd-atticadm` wrapper's own `systemd-run` and that file as
+   `atticusd-atticusadm` wrapper's own `systemd-run` and that file as
    `EnvironmentFile=`. Without `--pty`, each token goes to a root-only
    file instead of the terminal:
 
    ```bash
-   shim=$(grep -o '/nix/store/[^ ]*-atticadm' "$(command -v atticd-atticadm)")
+   shim=$(grep -o '/nix/store/[^ ]*-atticusadm' "$(command -v atticusd-atticusadm)")
    sudo systemd-run --quiet --pipe --wait --collect \
      --service-type=exec \
      --property=EnvironmentFile=/run/attic-rotate/attic-env \
@@ -197,7 +206,7 @@ its `exp`. The only way to cut it off is a new RS256 key in
    `<host>/attic-netrc` (as in [Rotating the token](#rotating-the-token)),
    deploy Nexus, then remove the plaintext:
    `sudo sh -c 'shred -u /run/attic-rotate/*' && sudo rmdir /run/attic-rotate`.
-4. atticd reads the key only when it starts, and a switch that changes
+4. atticusd reads the key only when it starts, and a switch that changes
    only the secret does not restart it: `sudo systemctl restart atticd`
    after the switch (or wait for the next boot). From then on the new
    tokens work and the old ones get 401s.
@@ -292,7 +301,7 @@ throwaway directory:
 
 ```bash
 export XDG_CONFIG_HOME=$(mktemp -d)
-TOKEN=$(sudo atticd-atticadm make-token --sub admin --validity 1h \
+TOKEN=$(sudo atticusd-atticusadm make-token --sub admin --validity 1h \
   --pull main --configure-cache main --configure-cache-retention main)
 nix run nixpkgs#attic-client -- login nexus https://cache.matteopacini.me "$TOKEN"
 
@@ -343,7 +352,7 @@ flowchart TD
 ### Checking cache size
 
 ```bash
-du -sh /diskpool/attic        # actual disk usage (compressed, deduped)
+du -sh /mnt/disk8/atticus     # actual disk usage (compressed, deduped)
 
 sudo -u postgres psql atticd -c \
   "SELECT count(*) AS chunks,
@@ -406,27 +415,414 @@ grep -v "<token fragment>" ~/.zsh_history > ~/.zsh_history.tmp \
 
 Other synced machines pick up the atuin tombstones on their next sync.
 
+## The Public Cache (atticus.matteopacini.me)
+
+The same atticusd also serves two caches to the internet, for the
+Atticus project's CI:
+
+| Cache | Visibility | Pushed by | Retention |
+|-------|------------|-----------|-----------|
+| `atticus` | public (anyone pulls) | Atticus CI on `main` only (`ATTICUS_PUSH_TOKEN`) | 6 months |
+| `atticus-pr` | private | Atticus CI for its own PR branches (`ATTICUS_PR_PUSH_TOKEN`) | 14 days |
+
+`main` and `work` are unchanged and stay off the internet: the public
+vhost forwards only the paths of `atticus` and `atticus-pr`, and the
+private name `cache.matteopacini.me` still CNAMEs to `nexus-ts`.
+
+```mermaid
+flowchart LR
+    I[internet<br/>GitHub runners, users] -->|"public.matteopacini.me<br/>WAN TCP 443"| R[router<br/>port forward]
+    R -->|"Nexus:8443"| P
+    L[LAN clients] -->|"split DNS<br/>Nexus:443"| Q
+    subgraph nexus [Nexus]
+        P[Caddy :8443<br/>atticus. only] --> A[atticusd :8080]
+        Q[Caddy :443<br/>every vhost] --> A
+    end
+```
+
+### Endpoint
+
+- **Two listeners, one vhost.** `atticus.matteopacini.me` is served on
+  :443, with every other vhost, for the LAN, and on `publicPort` (8443,
+  `caddy.nix`), alone, for the internet. The router forwards WAN TCP 443
+  to Nexus:8443, so the internet can only ever reach this one vhost; the
+  private vhosts' source-IP gates are a second line, not the first.
+- **TLS.** TLS 1.3 with X25519MLKEM768 only, as on `cache.`: a client
+  without ML-KEM (curl on OpenSSL < 3.5, old Nix) fails the handshake.
+  The 8443 listener speaks HTTP/1.1 and HTTP/2 only, so UDP 443 is
+  neither forwarded nor needed.
+- **Paths.** Only `/atticus/*`, `/atticus-pr/*`,
+  `/_api/v1/cache-config/{atticus,atticus-pr}`,
+  `/_api/v1/get-missing-paths` and `/_api/v1/upload-path`; anything else
+  gets 403. Administer the caches through `cache.matteopacini.me`.
+- **Pushes over the internet.** atticusd checks every token's scopes
+  per cache; the CI tokens can push and pull their own cache only.
+- **Rate limit.** 2500 requests per 5 s per client address (IPv6 per
+  /64), then 429: far above a runner substituting 25 narinfos at a
+  time, and a cap on one address hammering the disk.
+- **Body size.** 8 GB per request, as on `cache.`.
+- **Host names.** `api-endpoint` is unset and `allowed-hosts` lists
+  both names, so a client is told to push to the name it used: private
+  hosts keep pushing to `cache.`, CI to `atticus.`.
+
+### DNS and the router
+
+| Name | Public DNS | Router's local DNS (LAN) | Nexus (`/etc/hosts`) |
+|------|------------|--------------------------|----------------------|
+| `cache.matteopacini.me` | CNAME `nexus-ts` (tailnet IP), unchanged | wildcard → Nexus's LAN IP, unchanged | 127.0.0.1 |
+| `atticus.matteopacini.me` | CNAME `public.matteopacini.me`, created once by hand | wildcard → Nexus's LAN IP, no change needed | 127.0.0.1 |
+| `public.matteopacini.me` | A → WAN IPv4, kept by `services.r53-ddns` (`ddns.nix`, every 15 min, TTL 300) | forward to public DNS (see below) | public DNS (Nexus resolves through 1.1.1.1) |
+
+- **Split horizon.** The router (a UniFi gateway, not in this repo)
+  answers `*.matteopacini.me` on the LAN with Nexus's LAN IP. That
+  already sends LAN clients for `atticus.` straight to Nexus:443, with
+  no hairpin NAT, and keeps `cache.` as it is. Nexus itself resolves
+  through 1.1.1.1, so `attic.nix` pins both cache names to loopback.
+- **`public.` on the LAN.** The wildcard also answers `public.` with
+  Nexus's LAN IP. Nothing depends on that (r53-ddns only writes the
+  record, from Nexus, which doesn't use the router's DNS), but a LAN
+  check of the DDNS record would read the wrong address. In the
+  router's DNS records, add a **Forward Domain** record for exactly
+  `public.matteopacini.me` to a public resolver (e.g. `1.1.1.1`), so it
+  is answered from Route53. Without that, check it with
+  `dig @1.1.1.1` instead.
+- **The CNAME is a one-time user step,** not config: it never changes,
+  and creating it from Nexus would need a long-lived credential on the
+  internet-facing host allowed to write CNAMEs. Run it once, with your
+  own AWS credentials:
+
+  ```bash
+  aws route53 change-resource-record-sets --hosted-zone-id Z2W1U3HFCO6M27 \
+    --change-batch '{"Changes":[{"Action":"CREATE","ResourceRecordSet":{"Name":"atticus.matteopacini.me","Type":"CNAME","TTL":300,"ResourceRecords":[{"Value":"public.matteopacini.me"}]}}]}'
+  ```
+
+- **Port forward** (router UI): WAN **TCP** 443 → Nexus's LAN IP, port
+  **8443**. No UDP, no other port. The router must keep the client's
+  source address (a plain DNAT forward does), or fail2ban and the rate
+  limit would see the router for every client.
+- **IPv4 only.** r53-ddns runs with IPv6 denied, so it publishes no
+  AAAA: a AAAA would be Nexus's own address, which reaches :443 rather
+  than the forwarded 8443.
+
+### IAM
+
+Two IAM users, so neither process holds the other's rights:
+
+- **DDNS user** (new; `nexus/ddns-route53-env`, `AWS_ACCESS_KEY_ID` and
+  `AWS_SECRET_ACCESS_KEY`). r53-ddns 1.3.0 calls only
+  `ChangeResourceRecordSets` (one UPSERT per run), never
+  `ListResourceRecordSets` or `GetChange`, so this is its whole policy:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "UpsertPublicA",
+        "Effect": "Allow",
+        "Action": "route53:ChangeResourceRecordSets",
+        "Resource": "arn:aws:route53:::hostedzone/Z2W1U3HFCO6M27",
+        "Condition": {
+          "ForAllValues:StringEquals": {
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames": ["public.matteopacini.me"],
+            "route53:ChangeResourceRecordSetsRecordTypes": ["A"],
+            "route53:ChangeResourceRecordSetsActions": ["UPSERT"]
+          },
+          "Null": {
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames": "false",
+            "route53:ChangeResourceRecordSetsRecordTypes": "false",
+            "route53:ChangeResourceRecordSetsActions": "false"
+          }
+        }
+      }
+    ]
+  }
+  ```
+
+  `ForAllValues` alone would also match a request without the key; the
+  `Null` block requires each key to be present.
+- **Router user** (existing, `nexus/route53-env`, policy
+  `router-route53-min`; Caddy's DNS-01 and `tailscale-r53`): add
+  `_acme-challenge.atticus.matteopacini.me` to the record names its TXT
+  statement allows, or the certificate for `atticus.` can't be issued.
+
+Create the DDNS user's key and encrypt it from the repository root, on
+tmpfs, without echoing the secret:
+
+```bash
+cd secrets
+read -r KEY_ID; read -rs SECRET
+printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' "$KEY_ID" "$SECRET" \
+  | AGE_PQC_REQUIRED=YES TMPDIR=/run/user/$(id -u) agenix -e nexus/ddns-route53-env.age
+unset KEY_ID SECRET
+age-inspect nexus/ddns-route53-env.age   # "This file uses post-quantum encryption."
+```
+
+### Creating the caches and the CI tokens
+
+On Nexus, after the deploy, through the private name:
+
+```bash
+export XDG_CONFIG_HOME=$(mktemp -d)
+TOKEN=$(sudo atticusd-atticusadm make-token --sub admin --validity 1h \
+  --create-cache atticus --create-cache atticus-pr \
+  --configure-cache atticus --configure-cache atticus-pr \
+  --configure-cache-retention atticus --configure-cache-retention atticus-pr \
+  --pull atticus --pull atticus-pr)
+nix run nixpkgs#attic-client -- login nexus https://cache.matteopacini.me "$TOKEN"
+nix run nixpkgs#attic-client -- cache create atticus --public
+nix run nixpkgs#attic-client -- cache create atticus-pr
+nix run nixpkgs#attic-client -- cache configure atticus --retention-period "6 months"
+nix run nixpkgs#attic-client -- cache configure atticus-pr --retention-period "14 days"
+nix run nixpkgs#attic-client -- cache info atticus      # Public Key: atticus:…
+nix run nixpkgs#attic-client -- cache info atticus-pr   # Public Key: atticus-pr:…
+rm -rf "$XDG_CONFIG_HOME"; unset XDG_CONFIG_HOME TOKEN
+```
+
+The CI tokens (each printed once: paste it into GitHub, step 1 and 2
+below, and clear the terminal):
+
+```bash
+sudo atticusd-atticusadm make-token --sub ci-main --validity 90d --push atticus --pull atticus
+sudo atticusd-atticusadm make-token --sub ci-pr --validity 90d --push atticus-pr --pull atticus-pr
+```
+
+They expire after 90 days: mint and replace them before then.
+Revocation: `sudo atticusd-atticusadm list-tokens`, then
+`revoke-token --jti <first 8 characters>` for one token or
+`revoke-token --sub ci-pr` for every token of a subject; running
+servers apply it within about 10 s.
+
+In the Atticus repository's settings, in this order:
+
+1. Environment **`atticus-main`**: deployment branches, selected
+   branches, one rule `main` (never `refs/pull/*`); no required
+   reviewers. Its **environment secret** `ATTICUS_PUSH_TOKEN` = the
+   `ci-main` token. Never also a repository secret of that name.
+2. **Repository secret** `ATTICUS_PR_PUSH_TOKEN` = the `ci-pr` token
+   (not a Dependabot secret).
+3. **Repository variables** `ATTICUS_CACHE_PUBKEY` (`atticus:…`) and
+   `ATTICUS_PR_CACHE_PUBKEY` (`atticus-pr:…`; only CI trusts it).
+4. **Last**, `ATTICUS_CACHE_URL` = `https://atticus.matteopacini.me`:
+   it switches CI on.
+
+### Verifying
+
+OpenSSL ≥ 3.5 for the ML-KEM group (`nix shell nixpkgs#openssl.bin`).
+
+From outside (a phone hotspot, or any host off the LAN and tailnet):
+
+```bash
+dig +short atticus.matteopacini.me @1.1.1.1      # public.matteopacini.me. then the WAN IP
+openssl s_client -connect atticus.matteopacini.me:443 -servername atticus.matteopacini.me \
+  -groups X25519MLKEM768 -brief </dev/null       # TLSv1.3, group X25519MLKEM768
+openssl s_client -connect atticus.matteopacini.me:443 -servername atticus.matteopacini.me \
+  -groups X25519 -brief </dev/null               # must fail: alert handshake failure (40)
+curl -sS https://atticus.matteopacini.me/atticus/nix-cache-info                     # StoreDir: /nix/store …
+curl -s -o /dev/null -w '%{http_code}\n' https://atticus.matteopacini.me/main/nix-cache-info   # 403
+curl -s --resolve home.matteopacini.me:443:"$(dig +short public.matteopacini.me @1.1.1.1)" \
+  https://home.matteopacini.me/ | head -c 200; echo   # empty or a TLS error, never Home Assistant
+curl -sS -m 5 https://cache.matteopacini.me/ || echo unreachable                    # unreachable (tailnet only)
+```
+
+From the LAN:
+
+```bash
+dig +short atticus.matteopacini.me     # Nexus's LAN IP (router wildcard)
+dig +short cache.matteopacini.me       # Nexus's LAN IP, as before
+dig +short public.matteopacini.me      # the WAN IP, with the Forward Domain record
+curl -sS https://atticus.matteopacini.me/atticus/nix-cache-info
+```
+
+From the tailnet, off the LAN:
+
+```bash
+dig +short cache.matteopacini.me       # nexus-ts. then a 100.x address
+sudo nix store info --store https://cache.matteopacini.me/main    # via the netrc
+curl -sS https://atticus.matteopacini.me/atticus/nix-cache-info   # over the internet
+```
+
+On Nexus: `journalctl -u r53-ddns -b` ("Pushed 1 records to AWS"),
+`curl -sS https://atticus.matteopacini.me/atticus/nix-cache-info`
+(loopback pin).
+
+## Cache Key Encryption Key
+
+atticusd seals every cache's signing key in the database with
+AES-256-GCM under a key derived from a 32-byte key encryption key
+(KEK). Without the KEK a server whose keys are sealed answers every
+narinfo with 500, so it is as critical as the database backup.
+
+- **Where it lives.** `secrets/nexus/atticus-kek.age`, encrypted to
+  Nexus's post-quantum `ageKey` only. agenix decrypts it to
+  `/run/agenix/nexus/atticus-kek` (tmpfs); atticusd and
+  `atticusd-atticusadm` get it as the systemd credential
+  `atticus-cache-kek` (`cacheKekFile`), never through the Nix store.
+- **Backups never hold it.** The restic jobs back up `/diskpool/…` and
+  the `pg_dumpall` output only; `/run` is not in any of them. Dumps
+  hold the sealed keys; on restore, the KEK comes from agenix. Dumps
+  from before `cache-keys encrypt` still hold the keys unsealed and age
+  out under the backup retention.
+- **Missing file.** Until the file exists, evaluating Nexus fails with
+  an assertion that names the command below, so nothing deploys
+  without it.
+
+Create it (any machine with the repository; no identity needed),
+writing the plaintext only to tmpfs:
+
+```bash
+cd secrets
+openssl rand -base64 32 | AGE_PQC_REQUIRED=YES TMPDIR=/run/user/$(id -u) agenix -e nexus/atticus-kek.age
+age-inspect nexus/atticus-kek.age      # "This file uses post-quantum encryption."
+```
+
+Seal the existing keys once, after the deploy:
+
+```bash
+sudo atticusd-atticusadm cache-keys status          # main, work: plaintext
+sudo atticusd-atticusadm cache-keys encrypt --dry-run
+sudo atticusd-atticusadm cache-keys encrypt
+sudo -u postgres psql atticd -c 'VACUUM FULL cache;'   # drop the old plaintext tuples
+sudo atticusd-atticusadm cache-keys status          # all sealed under the current key
+sudo systemctl restart atticd
+sudo nix store verify --store https://cache.matteopacini.me/main /run/current-system
+```
+
+If `cache-keys status` exits non-zero or narinfos fail with 500, the
+server can't open a key: check `systemctl show atticd -p LoadCredential`
+and that `/run/agenix/nexus/atticus-kek` exists.
+
+## Storage on disk8
+
+NARs and chunks live in `/mnt/disk8/atticus`, written directly to one
+LUKS branch rather than through `/diskpool`:
+
+- `RequiresMountsFor` on `atticd.service`: without disk8 mounted,
+  atticusd does not start (instead of creating an empty store on `/`).
+- disk8 stays an ordinary read-write pool branch: other pool data may
+  land on it, and mergerfs' `minfreespace` does not limit atticusd's
+  direct writes. Retention and GC bound the cache; watch
+  `df -h /mnt/disk8`, and if it runs low shorten `atticus-pr`'s
+  retention first. Never run `mergerfs.balance` on the pool (it would
+  move the cache off disk8); `-E '*/atticus/*'` if it is ever needed.
+- `hd-idle.nix` keeps disk8 spinning (`alwaysOnMappers`, resolved from
+  `/dev/mapper/disk8` at start; the log names its by-id alias). A
+  failed lookup stops hd-idle, which then spins nothing down.
+- SnapRAID excludes `/atticus/` (`snapraid.nix`): the cache churns all
+  day and is rebuilt by pushing again. Losing disk8 loses the cache's
+  files (the database rows and signing keys survive); its other data is
+  restored from parity as usual.
+- PostgreSQL stays on the root SSD, reached over `/run/postgresql`
+  only; atticusd needs no other path and no outbound network.
+
+### One-time move from `/diskpool/attic`
+
+Done once, as root, in tmux, **before** deploying the change that moves
+`storage.path`, because atticusd serves `/mnt/disk8/atticus` from its
+first start. Nothing is deleted until the last step.
+
+1. **Prechecks** (read-only):
+
+   ```bash
+   du -sb /diskpool/attic ; du -sb /mnt/disk*/attic 2>/dev/null
+   find /diskpool/attic -type f | wc -l
+   df -B1 --output=target,avail /mnt/disk8
+   # duplicates across branches: must print nothing
+   find /mnt/disk*/attic -type f -printf '%P\n' 2>/dev/null | sort | uniq -d | head
+   ```
+
+   disk8's free space plus its own share of `attic` (hardlinked below)
+   must cover the rest of the tree plus about 1 TB of headroom. If not,
+   pick another branch and change `storagePath` (`attic.nix`) and
+   `alwaysOnMappers` (`hd-idle.nix`).
+2. **Database dump**, kept off-box too (the upgrade is one-way):
+   `sudo -u postgres pg_dump -Fc atticd > /root/atticd-pre-atticus.dump`.
+3. **Quiesce:**
+
+   ```bash
+   systemctl stop backup.timer snapraid-scrub.timer
+   systemctl is-active backup-job.service snapraid-scrub.service   # inactive
+   systemctl stop atticd.service
+   ```
+
+4. **Copy**, branch by branch, straight to disk:
+
+   ```bash
+   install -d -o atticd -g atticd -m 0750 /mnt/disk8/atticus
+   cp -al /mnt/disk8/attic/. /mnt/disk8/atticus/      # disk8's share: hardlinks
+   for n in 0 1 2 3 4 5 6 7 9; do
+     [ -d /mnt/disk$n/attic ] || continue
+     rsync -aHAXS --info=progress2 /mnt/disk$n/attic/ /mnt/disk8/atticus/
+   done
+   ```
+
+   If step 1 found duplicates, copy the merged view instead:
+   `rsync -aHAXS --info=progress2 /diskpool/attic/ /mnt/disk8/atticus/`.
+5. **Verify** (read-only):
+
+   ```bash
+   find /diskpool/attic -type f | wc -l ; find /mnt/disk8/atticus -type f | wc -l   # equal
+   du -sb --apparent-size /diskpool/attic /mnt/disk8/atticus                        # equal
+   cat /mnt/disk8/atticus/VERSION                                                    # 1
+   rsync -aHAXn --checksum --itemize-changes /diskpool/attic/ /mnt/disk8/atticus/ | head   # empty
+   ```
+
+6. **Deploy** the change. atticusd starts on `/mnt/disk8/atticus` and
+   applies its database migrations (about 30 s). Check:
+
+   ```bash
+   journalctl -u atticd -b --no-pager | tail
+   journalctl -u hd-idle -b | grep keeping          # keeping …/by-id/… spun up
+   grep -n atticus /etc/snapraid.conf               # exclude /atticus/
+   sudo nix store verify --store https://cache.matteopacini.me/main /run/current-system
+   sudo attic-push-closure main /run/current-system
+   find /mnt/disk8/atticus -newer /mnt/disk8/atticus/VERSION -type f | head
+   ```
+
+7. **Re-arm:** `systemctl start backup.timer snapraid-scrub.timer`.
+8. **Clean up** after a few days of soak:
+
+   ```bash
+   systemctl stop backup.timer
+   rm -rf /mnt/disk[0-9]/attic                       # every branch, disk8's hardlinks too
+   snapraid diff | tail                              # removed ≈ the old file count
+   systemctl start backup.timer
+   ```
+
+   Then drop the `/diskpool/attic` tmpfiles rule from `attic.nix`.
+
+**Rollback** (before step 8): stop `atticd`; restore the database
+(`sudo -u postgres dropdb atticd && sudo -u postgres createdb -O atticd atticd && sudo -u postgres pg_restore -d atticd /root/atticd-pre-atticus.dump`,
+about 80 s); revert the change and deploy. The old tree is untouched;
+chunks pushed since are orphans on disk8.
+
 ## Gotchas
 
 - **Self-resolution**: Nexus would resolve the cache domain via public
-  DNS to its own tailnet address, tying its substituter to tailscaled.
-  `networking.hosts."127.0.0.1"` in `attic.nix` pins it to loopback.
-  LAN clients are covered by the router's split DNS instead.
-- **fail2ban**: the cache vhost is exempted from the `caddy-botsearch`
-  jail (`fail2ban.nix`) — narinfo 404s are normal cache misses, and the
-  jail would ban a legitimate client after two of them. The
-  `caddy-http-auth` jail still applies: a client hammering with an
-  expired token gets banned (`sudo fail2ban-client unban <ip>`).
-- **Caddy body cap**: 8 GB per request on the cache vhost — generous
+  DNS to its own tailnet address, tying its substituter to tailscaled,
+  and `atticus.` to the WAN address. `networking.hosts."127.0.0.1"` in
+  `attic.nix` pins both to loopback. LAN clients are covered by the
+  router's split DNS instead.
+- **fail2ban**: both cache vhosts are exempted from the
+  `caddy-botsearch` jail (`fail2ban.nix`) — narinfo 404s are normal
+  cache misses, and the jail would ban a legitimate client after two of
+  them. The `caddy-http-auth` jail still applies, on 443 and the public
+  8443: a client hammering with an expired token, or probing paths
+  outside the public allowlist (403), gets banned
+  (`sudo fail2ban-client unban <ip>`). GitHub runners share addresses,
+  so a CI token that expires can get a runner address banned.
+- **Caddy body cap**: 8 GB per request on both cache vhosts — generous
   for the largest NARs while bounding what an attacker can stream.
 - **`attic use` considered harmful**: it recreates the per-user
   overrides described above. Use `attic login` (token only) and let the
   system config handle substitution.
 - **Backups**: the `atticd` PostgreSQL database is included in
-  `pg_dumpall` (metadata only, small). `/diskpool/attic` chunk data is
+  `pg_dumpall` (metadata and the sealed signing keys, small; never the
+  KEK). `/mnt/disk8/atticus` chunk data is
   deliberately **not** backed up to B2 — cache contents are
   re-creatable, and backing them up would reinstate the storage costs
-  this migration removed. SnapRAID parity still covers the disks.
+  this migration removed. SnapRAID excludes it too (see
+  [Storage on disk8](#storage-on-disk8)).
 
 ## Changelog
 
@@ -440,3 +836,4 @@ Other synced machines pick up the atuin tombstones on their next sync.
 | 2026-06-10 | Push script generalized to `attic-push-closure`, defined once in `modules/shared/` (#287) |
 | 2026-06-13 | `pr-build.yml` pushes the PR candidate toplevel to `main` so post-merge master builds are cache hits (#304) |
 | 2026-07-16 | `attic-push-closure` takes the cache name as its first argument (was hardcoded to `main`) |
+| 2026-12 | Server switched to Atticus (flake input `atticus`, module imported directly); storage moved to `/mnt/disk8/atticus`; cache key encryption key; public vhost `atticus.matteopacini.me` on its own port with DDNS `public.matteopacini.me`; caches `atticus` and `atticus-pr` |
