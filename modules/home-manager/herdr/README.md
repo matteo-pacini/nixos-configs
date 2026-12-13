@@ -180,8 +180,9 @@ last turn or the last refresh, the mod asks a one-word question with
 `$.model.fork`. A fork repeats the conversation's last request, so it reads
 the conversation's prompt cache, which renews it; nothing joins the
 conversation, nothing is typed into the terminal and the agent's status
-doesn't change. Each refresh re-reads the whole context at the cached rate
-and counts toward the plan's usage, for as long as the switch is on: each
+doesn't change. Each refresh re-reads the whole context at the cached rate,
+also writes the last answer to the cache (a few hundred to a few thousand
+tokens), and counts toward the plan's usage, for as long as the switch is on: each
 kept-warm sub-agent ("+N") refreshes on its own, so a finished sub-agent left
 running costs a refresh every 25 idle minutes until it ends. Only
 the person turns it off, by the switch or by quitting the session.

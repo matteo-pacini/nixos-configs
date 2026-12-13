@@ -112,11 +112,12 @@ in
           }
         ];
         # agent.ask: set when a prompt shows, cleared by the
-        # rest. A denied prompt fires none of them.
+        # rest. A denied prompt that ends the turn fires Interrupt, not Stop.
         PermissionRequest = agentAskHook;
         PostToolUse = agentAskHook;
         UserPromptSubmit = agentAskHook ++ claudeTitleHook;
         Stop = agentAskHook;
+        Interrupt = agentAskHook;
       };
       # Every Claude Code session loads the mods, which act only in a herdr-core
       # terminal: keep-warm pings in one whose switch is on, subagents labels

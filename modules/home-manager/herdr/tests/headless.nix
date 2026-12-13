@@ -18,6 +18,7 @@ let
       "PermissionRequest"
       "PostToolUse"
       "Stop"
+      "Interrupt"
       "UserPromptSubmit"
       "SessionStart"
       "SessionEnd"

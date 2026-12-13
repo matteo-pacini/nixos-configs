@@ -110,7 +110,11 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A sub-agent's turn ends here too (agentId set), while the main turn may
+  // go on.
   on('turn.complete', async ($, e, next) => {
+    if (e.agentId !== undefined) return next(e)
+
     isBusy = false
     lastActivityAt = await $.clock.now()
     await reset?.()

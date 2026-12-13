@@ -126,6 +126,17 @@ test("register: an end with the label already empty writes nothing; a /clear kee
   assert.equal(state.cancelled, false);
 });
 
+test("register: a /resume empties the label and keeps the poll: the process goes on", async () => {
+  const { fire, hcCalls, state } = engine();
+  await fire("session.start", { isInteractive: true });
+  state.agents = [agent("a", "running", 1)];
+  await fire("agent.spawn");
+  hcCalls.length = 0;
+  await fire("session.end", { reason: "resume" });
+  assert.deepEqual(hcCalls, [label("")]);
+  assert.equal(state.cancelled, false);
+});
+
 test("register: outside a herdr-core terminal it calls nothing", async () => {
   for (const [env, isInteractive] of [[{}, true], [{ HC_TERMINAL_ID: "" }, true], [{ HC_TERMINAL_ID: "t56" }, false]]) {
     const { fire, hcCalls, state } = engine({ env });

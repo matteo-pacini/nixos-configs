@@ -52,12 +52,19 @@ test("verdict: a ping that read the conversation from the cache", () => {
   assert.equal(verdict(reply(71755, 0)), "warm");
   assert.equal(verdict(reply(253005, 0)), "warm");
   assert.equal(verdict(reply(68888, 27, 45)), "warm", "a few tokens written after the last turn");
+  assert.equal(verdict(reply(31074, 9000)), "warm", "less written than read, though a cold conversation shorter than the system prompt looks the same");
+});
+
+// As Claude Code 2.1.337 reports them: every fork writes the main thread's
+// last answer to the cache again.
+test("verdict: a 2.1.337 ping that wrote the last answer again is warm; one that wrote the conversation is cold", () => {
+  assert.equal(verdict(reply(84352, 4648)), "warm");
+  assert.equal(verdict(reply(31700, 539000)), "cold");
 });
 
 test("verdict: a ping that found the cache gone wrote the conversation again", () => {
   assert.equal(verdict(reply(31074, 50904)), "cold");
   assert.equal(verdict(reply(32907, 219882)), "cold");
-  assert.equal(verdict(reply(31074, 9000)), "cold", "a short conversation under a long system prompt");
   assert.equal(verdict(reply(0, 80000)), "cold");
 });
 
@@ -114,6 +121,18 @@ test("register: a turn clears the failure label though this session never stoppe
   await fire("prompt.submit");
   await fire("turn.complete");
   assert.deepEqual(hcCalls, [CLEAR]);
+});
+
+test("register: a sub-agent's end leaves the main turn busy", async () => {
+  let forks = 0;
+  const { fire, tick, hcCalls } = engine({ labels: on(120), fork: async () => { forks += 1; return reply(253005, 0); } });
+  await fire("session.start", { isInteractive: true });
+  hcCalls.length = 0;
+  await fire("prompt.submit");
+  await fire("turn.complete", { agentId: "a7f3c2", turnId: "u1", reason: "answer", answer: "done", isAborted: false, durationMs: 900 });
+  assert.deepEqual(hcCalls, [], "no reset");
+  await tick(NOW + 2 * PING_EVERY_MS);
+  assert.equal(forks, 0, "no ping mid-turn");
 });
 
 test("register: outside a herdr-core terminal it calls nothing", async () => {

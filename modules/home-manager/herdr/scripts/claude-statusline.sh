@@ -53,7 +53,8 @@ EOF
   # named. A given name (/rename, or claude-title.sh's sessionTitle) is the
   # transcript's last custom-title; a made-up one never is. The answer is kept
   # in "$state.name" for this session and name, so the transcript is read
-  # only when either changes.
+  # only when either changes. grep -a: one NUL byte in the transcript would
+  # make grep take it for binary and print no line.
   given=""
   if [ -n "$name" ]; then
     key="$session"$'\037'"$name"
@@ -61,7 +62,7 @@ EOF
     if [ "${known%$'\037'*}" = "$key" ]; then
       given=${known##*$'\037'}
     else
-      last=$(grep -F '"type":"custom-title"' "$transcript" 2>/dev/null | tail -n 1 | jq -r '.customTitle // ""' 2>/dev/null || true)
+      last=$(grep -aF '"type":"custom-title"' "$transcript" 2>/dev/null | tail -n 1 | jq -r '.customTitle // ""' 2>/dev/null || true)
       if [ "$last" = "$name" ]; then given=1; fi
       { mkdir -p "${state%/*}" && printf '%s' "$key"$'\037'"$given" >"$state.name"; } 2>/dev/null || true
     fi
