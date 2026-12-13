@@ -39,11 +39,13 @@
         };
       };
 
+      # 8443: Caddy's public listener (caddy.nix), where the router forwards
+      # the internet's HTTPS. A ban must cover it, not just 443.
       caddy-http-auth = {
         settings = {
           enabled = true;
           filter = "caddy-http-auth";
-          port = "http,https";
+          port = "http,https,8443";
           logpath = "/var/log/caddy/access.log";
           backend = "auto"; # Required for file-based monitoring
           maxretry = 5;
@@ -54,7 +56,7 @@
         settings = {
           enabled = true;
           filter = "caddy-botsearch";
-          port = "http,https";
+          port = "http,https,8443";
           logpath = "/var/log/caddy/access.log";
           backend = "auto"; # Required for file-based monitoring
           maxretry = 2;
@@ -111,9 +113,9 @@
 
   # Custom filter for Caddy bot search attempts (JSON format)
   # Matches 404 (Not Found) and 400 (Bad Request) responses
-  # Ignores services with dedicated auth jails, and the binary cache:
-  # 404s on narinfo lookups are normal operation (cache misses), not
-  # bot probing.
+  # Ignores services with dedicated auth jails, and the binary caches
+  # (cache, atticus): 404s on narinfo lookups are normal operation (cache
+  # misses), not bot probing.
   # photos is a single-page app: it probes for optional assets and API
   # endpoints on every load, so a handful of 404s is normal operation. With
   # maxretry = 2 that was enough to ban a legitimate user mid-session.
@@ -124,7 +126,7 @@
     [Definition]
     failregex = "client_ip":"<HOST>"(?:.*)"status":(?:404|400)
     datepattern = "ts":{Epoch}
-    ignoreregex = "host":"(?:home|jellyfin|nextcloud|cache|photos|metrics)\.matteopacini\.me"
+    ignoreregex = "host":"(?:home|jellyfin|nextcloud|cache|atticus|photos|metrics)\.matteopacini\.me"
   '';
 
   # Custom filter for Nextcloud authentication failures

@@ -36,11 +36,19 @@ in
 
   "nexus/attic-env.age".publicKeys = [ nexusPq ];
   "nexus/attic-netrc.age".publicKeys = [ nexusPq ];
+  # atticusd's cache key encryption key: 32 random bytes, base64. Nexus alone,
+  # the only host that serves the cache, and never an ssh recipient: Nexus
+  # decrypts with AGE_PQC_REQUIRED=YES (hosts/Nexus/default.nix). Created as in
+  # docs/nexus/attic-cache-handbook.md, "Cache key encryption key".
+  "nexus/atticus-kek.age".publicKeys = [ nexusPq ];
   # Telegram bot credentials for Nexus's alerts (telegram-notify, smartd).
   "nexus/janitor.env.age".publicKeys = [ nexusPq ];
   "nexus/restic-env.age".publicKeys = [ nexusPq ];
   "nexus/restic-password.age".publicKeys = [ nexusPq ];
   "nexus/route53-env.age".publicKeys = [ nexusPq ];
+  # The DDNS IAM user's access key (services/ddns.nix): a user of its own, so
+  # neither it nor Caddy's router user holds the other's rights.
+  "nexus/ddns-route53-env.age".publicKeys = [ nexusPq ];
   "nexus/fpnas-sync-key.age".publicKeys = [ nexusPq ];
   "nexus/zigbee2mqtt.env.age".publicKeys = [ nexusPq ];
   "nexus/fuel-finder.age".publicKeys = [ nexusPq ];

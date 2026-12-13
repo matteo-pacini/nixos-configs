@@ -29,6 +29,7 @@
       # so no inbound port 80 is required for certificate validation.
       allowedTCPPorts = [
         443 # HTTPS (Caddy reverse proxy for all services)
+        8443 # HTTPS, the public cache only: the router forwards WAN 443 here (caddy.nix)
       ]
       ++ config.services.openssh.ports
       ++ lib.optionals config.services.nzbhydra2.enable [ 5076 ]

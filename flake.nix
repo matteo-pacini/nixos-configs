@@ -59,6 +59,15 @@
     # process, and an older glibc leaves it with no GPU adapter.
     hex.inputs.nixpkgs.follows = "nixpkgs";
     hex.inputs.home-manager.follows = "home-manager";
+    # Nexus's binary cache server. Pinned so `nix flake update` leaves it
+    # alone: a new atticusd may migrate the cache's database one way, so bump
+    # it by hand after reading what changed.
+    # TODO: re-pin to the release tag v2026.12.13 once it exists; this is
+    # atticus main at 15d8fe80 until then.
+    atticus.url = "github:matteo-pacini/atticus/15d8fe804fa1f5ce6894033cf7dba0cf8085190b";
+    atticus.inputs.nixpkgs.follows = "nixpkgs";
+    # Only used by atticus's own checks; following avoids a second nixpkgs in the lock.
+    atticus.inputs.nixpkgs-stable.follows = "nixpkgs";
     # NightSprings (Aurora NixOS). No nixpkgs follows: the host is built on
     # Aurora's own pin, which its binary cache matches. Pinned to a
     # channel-testing commit so `nix flake update` leaves it alone: it carries
@@ -88,6 +97,9 @@
       nixosConfigurations."Nexus" = mkHost {
         name = "Nexus";
         system = "x86_64-linux";
+        # Only the module: atticus's nixosModules.atticusd also applies its
+        # overlay, which replaces nixpkgs' attic-client (attic-push-closure).
+        extraModules = [ "${inputs.atticus}/nixos/atticusd.nix" ];
       };
       nixosConfigurations."CauldronLake" = mkHost {
         name = "CauldronLake";

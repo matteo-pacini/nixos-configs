@@ -5,6 +5,11 @@ let
   # which matters for the enterprise He10s.
   idleSeconds = 1800;
 
+  # LUKS mappers whose disk must never spin down: disk8 holds atticusd's
+  # storage (services/attic.nix), read on demand, and a ~10 s wake would
+  # stall every cache client. Resolved at start, like the rest of the set.
+  alwaysOnMappers = [ "disk8" ];
+
   # hd-idle has no NixOS module (package only, v1.22), so hand-roll the unit.
   #
   # The disk set is enumerated at start rather than hardcoded: Nexus swaps
@@ -33,10 +38,34 @@ let
     # -i 0 default: never spin down anything not explicitly listed below.
     args=(-i 0)
 
+    # Kernel names (sdX) of the disks behind alwaysOnMappers. LUKS sits on a
+    # partition, so take the partition's parent. Exit rather than guess: a
+    # missed exclusion would park the cache's disk, and while this unit is
+    # down nothing is spun down at all.
+    keep=()
+    for m in ${toString alwaysOnMappers}; do
+      dm=$(basename "$(readlink -f "/dev/mapper/$m")")
+      found=0
+      for s in /sys/block/"$dm"/slaves/*; do
+        [ -e "$s" ] || continue
+        s=''${s##*/}
+        if [ -e "/sys/class/block/$s/partition" ]; then
+          s=$(basename "$(dirname "$(readlink -f "/sys/class/block/$s")")")
+        fi
+        keep+=("$s")
+        found=1
+      done
+      [ "$found" = 1 ] || { echo "hd-idle: no backing disk for /dev/mapper/$m" >&2; exit 1; }
+    done
+
     for dev in /sys/block/sd*; do
       name=''${dev##*/}
       [ -r "$dev/queue/rotational" ] || continue
       [ "$(cat "$dev/queue/rotational")" = 1 ] || continue
+      skip=0
+      for k in "''${keep[@]}"; do
+        [ "$k" = "$name" ] && skip=1
+      done
 
       id=""
       ctype="scsi"
@@ -62,6 +91,12 @@ let
         done
       fi
       [ -n "$id" ] || id="/dev/$name"
+
+      # After the by-id lookup, so the log names the disk's stable alias.
+      if [ "$skip" = 1 ]; then
+        echo "hd-idle: keeping $id spun up"
+        continue
+      fi
 
       pc=()
       if [ "$ctype" = scsi ]; then

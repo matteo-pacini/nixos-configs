@@ -24,6 +24,11 @@ let
     @ci remote_ip ${ciPool}
     respond @ci 403
   '';
+
+  # The one port the router forwards from the internet (WAN TCP 443 to this
+  # port). Only atticus.matteopacini.me is served on it, so no source-IP gate
+  # stands between the internet and the private vhosts: they are not there.
+  publicPort = 8443;
 in
 {
   services.caddy = {
@@ -31,9 +36,13 @@ in
 
     # Caddy built with the Route53 DNS provider so ACME can solve the
     # DNS-01 challenge instead of HTTP-01 — no inbound port 80 needed.
+    # And caddy-ratelimit, for the public cache vhost.
     package = pkgs.caddy.withPlugins {
-      plugins = [ "github.com/caddy-dns/route53@v1.6.2" ];
-      hash = "sha256-cd6f3A2BdmOmi8excEfqT0bghmF40tI6zlABQmw/eqw=";
+      plugins = [
+        "github.com/caddy-dns/route53@v1.6.2"
+        "github.com/mholt/caddy-ratelimit@v0.1.1-0.20260612195517-5625512f24f6"
+      ];
+      hash = "sha256-CBe3wOR6Go+Dmy1CzceCzL+tmGildFY35AmebkxFXk8=";
     };
 
     # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY for the Route53 plugin.
@@ -49,9 +58,17 @@ in
     # key_type is the certificates' key for every site and both issuers
     # (Let's Encrypt, ZeroSSL fallback). The ACME account key stays P-256:
     # certmagic hard-codes it.
+    #
+    # The public listener speaks HTTP/1.1 and HTTP/2 only: HTTP/3's 0-RTT
+    # requests carry no verified client address yet, so the rate limiter
+    # would count them all in one bucket, and the router forwards TCP only.
     globalConfig = ''
       acme_dns route53
       key_type p384
+
+      servers :${toString publicPort} {
+        protocols h1 h2
+      }
     '';
 
     email = "m+acme@matteopacini.me";
@@ -134,6 +151,63 @@ in
           }
 
           reverse_proxy 127.0.0.1:8080
+        '';
+      };
+
+      # The public binary cache: the caches atticus and atticus-pr of the same
+      # atticusd as cache.matteopacini.me. The internet reaches it through
+      # publicPort; LAN clients reach it on :443 through the router's split
+      # DNS. atticusd checks every token's scopes, so pushes from CI over the
+      # internet are allowed.
+      "atticus.matteopacini.me" = {
+        serverAliases = [ "atticus.matteopacini.me:${toString publicPort}" ];
+        logFormat = ''
+          output file /var/log/caddy/access.log
+          format json
+        '';
+        extraConfig = ''
+          ${securityHeaders}
+
+          # ML-KEM-only key exchange, so TLS 1.3 only: every client is Nix
+          # (curl on OpenSSL >= 3.5) or an atticus client (rustls with
+          # aws-lc-rs), and a client without X25519MLKEM768 is refused.
+          tls {
+            protocols tls1.3
+            curves x25519mlkem768
+          }
+
+          # Above the largest NARs (CUDA, kernels: a few GB), as on the cache
+          # vhost. Caddy streams the body to atticusd either way.
+          request_body {
+            max_size 8GB
+          }
+
+          # In order, top to bottom (see metrics.matteopacini.me).
+          route {
+            # Per client address, IPv6 by /64; over the limit, 429 with
+            # Retry-After. Nix looks narinfos up 25 at a time (http-connections)
+            # and a push is one PUT per path, so a runner at 100 ms stays well
+            # under 500 a second. The limiter keeps 24 bytes per event in the
+            # window for each client: 60 KB at most.
+            rate_limit {
+              zone atticus {
+                key {remote_host}
+                ipv6_prefix 64
+                events 2500
+                window 5s
+              }
+            }
+
+            # Only what substituting from and pushing to the public caches
+            # needs. Cache administration goes through cache.matteopacini.me;
+            # the other caches stay off the internet whatever a token allows.
+            # upload-path and get-missing-paths name their cache in the body
+            # or a header, where atticusd checks the token against it.
+            @cache path /atticus/* /atticus-pr/* /_api/v1/cache-config/atticus /_api/v1/cache-config/atticus-pr /_api/v1/get-missing-paths /_api/v1/upload-path
+            reverse_proxy @cache 127.0.0.1:8080
+
+            respond 403
+          }
         '';
       };
 

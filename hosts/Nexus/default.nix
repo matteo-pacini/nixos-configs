@@ -21,6 +21,15 @@
     ./secrets.nix
   ];
 
+  # agenix decrypts at activation with age in post-quantum-only mode, which
+  # refuses a file that has any classical recipient (an ssh key). The repo
+  # already holds Nexus's secrets to that: repo-secrets requires Nexus's
+  # post-quantum ageKey on each and no ssh recipient beside it. This catches
+  # a file encrypted by hand outside secrets/secrets.nix.
+  age.ageBin = "${pkgs.writeShellScript "age-pqc-required" ''
+    AGE_PQC_REQUIRED=YES exec ${pkgs.age}/bin/age "$@"
+  ''}";
+
   custom.kernel.enable = true;
   custom.nix-index.enable = true;
 

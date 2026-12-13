@@ -11,10 +11,14 @@
   age.secrets."nexus/disk9".file = ../../secrets/nexus/disk9.age;
   age.secrets."nexus/attic-env".file = ../../secrets/nexus/attic-env.age;
   age.secrets."nexus/attic-netrc".file = ../../secrets/nexus/attic-netrc.age;
+  # Read by atticd as a systemd credential (services/attic.nix), so root:root
+  # 0400 is enough.
+  age.secrets."nexus/atticus-kek".file = ../../secrets/nexus/atticus-kek.age;
   age.secrets."nexus/janitor.env".file = ../../secrets/nexus/janitor.env.age;
   age.secrets."nexus/restic-env".file = ../../secrets/nexus/restic-env.age;
   age.secrets."nexus/restic-password".file = ../../secrets/nexus/restic-password.age;
   age.secrets."nexus/route53-env".file = ../../secrets/nexus/route53-env.age;
+  age.secrets."nexus/ddns-route53-env".file = ../../secrets/nexus/ddns-route53-env.age;
   age.secrets."nexus/fuel-finder".file = ../../secrets/nexus/fuel-finder.age;
   age.secrets."nexus/fuel-finder-station".file = ../../secrets/nexus/fuel-finder-station.age;
   age.secrets."nexus/fpnas-sync-key" = {

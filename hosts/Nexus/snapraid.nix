@@ -36,6 +36,11 @@ in
       # anyway. Also omitted from the immich restic repo for the same reason.
       "/immich/thumbs/"
       "/immich/encoded-video/"
+      # atticusd's chunks (/mnt/disk8/atticus, services/attic.nix): pushes and
+      # GC rewrite and delete them around the clock, which leaves parity holes
+      # for every other disk between syncs, and a lost cache is rebuilt by
+      # pushing again. Rooted, so it matches only that tree, not /attic/.
+      "/atticus/"
     ];
     touchBeforeSync = true;
     scrub = {

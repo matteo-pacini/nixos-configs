@@ -13,6 +13,7 @@
     ./radarr.nix
     ./sonarr.nix
     ./bazarr.nix
+    ./ddns.nix
     ./caddy.nix
     ./fail2ban.nix
     ./tailscale.nix
