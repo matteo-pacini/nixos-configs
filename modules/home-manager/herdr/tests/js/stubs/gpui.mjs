@@ -1,6 +1,6 @@
 // Stand-in for herdr-app's "gpui-kit" and "gpui-base": builds a plain tree a
-// test can search and click, and paints nothing. Every style call is a no-op
-// that returns the element, except:
+// test can search and click, and paints nothing. Every call returns the
+// element and records:
 //   id(x)            -> el.key
 //   child / children -> el.kids
 //   tooltip(text)    -> el.tip
@@ -8,6 +8,9 @@
 //   on_*(…, fn)      -> el.on[name] = fn (its last argument), e.g. el.on.on_click;
 //                       one given a button first is also el.on[`${name}_${button}`],
 //                       e.g. el.on.on_mouse_down_right
+//   transition(p, x) -> el.style.transition[p] = x
+//   any other style  -> el.style[name] = its argument (an array of them when
+//                       more than one), the last call's, e.g. el.style.h
 
 const RECORDED = {
   id(el, id) {
@@ -22,10 +25,13 @@ const RECORDED = {
   tooltip(el, text) {
     el.tip = text;
   },
+  transition(el, property, policy) {
+    (el.style.transition ??= {})[property] = policy;
+  },
 };
 
 function element(kind, arg) {
-  const el = { kind, arg, key: null, kids: [], on: {} };
+  const el = { kind, arg, key: null, kids: [], on: {}, style: {} };
   const proxy = new Proxy(el, {
     get(target, name) {
       if (name in target) return target[name];
@@ -36,7 +42,7 @@ function element(kind, arg) {
         else if (name.startsWith("on_")) {
           target.on[name] = args.at(-1);
           if (typeof args[0] === "string") target.on[`${name}_${args[0]}`] = args.at(-1);
-        }
+        } else target.style[name] = args.length > 1 ? args : args[0];
         return proxy;
       };
     },
@@ -70,7 +76,7 @@ export const InputState = {
   },
 };
 export const Input = { new: () => element("input") };
-export const ScrollHandle = { new: () => ({ scroll_to_item() {} }) };
+export const ScrollHandle = { new: () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }), content_size: () => ({ width: 0, height: 0 }), viewport_size: () => ({ width: 0, height: 0 }) }) };
 
 /** The element with `id` under `root` (depth first), or null. */
 export function find(root, id) {

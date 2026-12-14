@@ -313,14 +313,17 @@ terminals, tied to no folder: each terminal in it works wherever it is, and
 its row says where. `mods/space-tree/main.js` draws the tree (`lib/tree.js`
 has what isn't drawing):
 
-- **Machine**: every mesh host, this computer first, 60 high: a 36 px drawing
-  of the machine (in `accent` for this computer), its name and fold chevron,
-  its OS and how many spaces, and its connection on the right (this
-  computer, connected, connecting, loading layout, asleep, unreachable,
-  needs login). On hover a + opens the New space dialog for it; folded, the
-  most urgent state inside shows top right. A machine that is away keeps its
-  spaces, dimmed, without terminals.
-- **Space**: its fold chevron, its color, its name and how many terminals.
+- **Machine**: every mesh host, this computer first, as an open heading
+  over a full-width rule: a 32 px drawing of the machine (in `accent` for
+  this computer), its name over its OS and how many spaces, its connection
+  on the right (this computer, connected, connecting, loading layout, asleep,
+  unreachable, needs login), then the fold chevron. On hover a + opens the
+  New space dialog for it; folded, the most urgent state inside follows the
+  name. A machine that is away keeps its spaces, dimmed, without terminals.
+  Once its heading scrolls away, a copy stays pinned at the top until the
+  next machine's heading pushes it off.
+- **Space**: a card in the space's color holding its row and its terminals.
+  The row has its fold chevron, its color, its name and how many terminals.
   A click shows it, a right-click opens `space-menu` (Rename, Close); spaces
   drag within their machine (`lib/tree.js` turns a drop into `space.move`
   calls).
@@ -350,6 +353,11 @@ has what isn't drawing):
   right-click until the pointer leaves it, so it can't come up over the
   row's menu.
 
+Folding a machine or a space eases its rows shut or open in GPUI's own
+transitions: the rows go one after another, each for its share of the
+height, so the group's edge moves as one. The list stays one flat column of
+rows (a card is its rows' backgrounds lined up), so a row can be scrolled to.
+
 Pull requests are asked of `gh` one branch at a time, for branches in view
 other than master/main, in repos whose origin is on GitHub: a new branch at
 once, then every 10 minutes, or every minute while a check runs and the
@@ -362,12 +370,12 @@ Browse opens the system's folder picker; on another machine the folder is
 typed. The folder is resolved on the space's machine (`~` allowed) before
 the space is made, and one that isn't there keeps the dialog open, saying so.
 
-With the sidebar narrowed to its rail, each machine is its drawing in a
-32 px target (with its OS under it when another machine shares the drawing)
-and each space its number (its Alt+N key) with, while it is working, needs
-you or is done, a dot in that state's color. A menu whose first item ends an
-agent (a sub-agent's Quit and Close) opens with nothing selected, so Enter
-can't end it by accident; ↓ and ↑ start the selection.
+With the sidebar narrowed to its rail, each machine is its drawing on a
+filled 32 px tile (with its OS under it when another machine shares the
+drawing) and each space its number (its Alt+N key) with, while it is
+working, needs you or is done, a dot in that state's color. A menu whose
+first item ends an agent (a sub-agent's Quit and Close) opens with nothing
+selected, so Enter can't end it by accident; ↓ and ↑ start the selection.
 
 The mod also draws its own overlays, told apart by their props: the agent
 menu, a sub-agent's menu, the Rename agent dialog, the New space dialog and
