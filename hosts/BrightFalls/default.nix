@@ -34,9 +34,9 @@
       "matteo"
       "root"
     ];
-    atticCache = {
+    atticusCache = {
       enable = true;
-      netrcFile = config.age.secrets."brightfalls/attic-netrc".path;
+      netrcFile = config.age.secrets."brightfalls/atticus-netrc".path;
     };
   };
 

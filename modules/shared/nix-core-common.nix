@@ -1,5 +1,5 @@
 # The part of custom.nix-core the NixOS and nix-darwin modules share: the
-# trusted users, GC retention, the attic cache, substitution fallback, flakes,
+# trusted users, GC retention, the atticus cache, substitution fallback, flakes,
 # the nixpkgs registry entry and allowUnfree. modules/{nixos,darwin}/nix-core.nix
 # declare custom.nix-core.enable and add the platform's scheduling, builders
 # and nix-path.
@@ -12,6 +12,7 @@
 }:
 let
   cfg = config.custom.nix-core;
+  atticus = import ../../lib/atticus-cache.nix;
 in
 {
   options.custom.nix-core = {
@@ -31,12 +32,12 @@ in
       default = [ "root" ];
       description = "List of trusted Nix users";
     };
-    atticCache = {
-      enable = lib.mkEnableOption "the self-hosted attic cache as a system-level substituter";
+    atticusCache = {
+      enable = lib.mkEnableOption "the self-hosted atticus cache as a system-level substituter";
       netrcFile = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
-        description = "netrc file with the attic token, for pulling from the private cache";
+        description = "netrc file with the atticus token, for pulling from the private cache";
       };
     };
   };
@@ -54,7 +55,7 @@ in
               "flakes"
             ];
             trusted-users = cfg.trustedUsers;
-            # When the attic cache refuses the token or is down, build from source instead of failing comin and rebuilds.
+            # When the atticus cache refuses the token or is down, build from source instead of failing comin and rebuilds.
             fallback = true;
           };
         };
@@ -63,23 +64,23 @@ in
       # System-level so the substituter applies to every user (the
       # nix-daemon performs all downloads), with no flake nixConfig
       # trust prompts
-      (lib.mkIf cfg.atticCache.enable {
+      (lib.mkIf cfg.atticusCache.enable {
         nix.settings = {
-          extra-substituters = [ "https://cache.matteopacini.me/main" ];
-          extra-trusted-public-keys = [ "main:qAfi80bao6jxVrLVIuX07sthJscb2CcFBboYsEBxdG4=" ];
+          extra-substituters = [ "${atticus.endpoint}/${atticus.cache}" ];
+          extra-trusted-public-keys = [ atticus.publicKey ];
         }
-        // lib.optionalAttrs (cfg.atticCache.netrcFile != null) {
-          netrc-file = cfg.atticCache.netrcFile;
+        // lib.optionalAttrs (cfg.atticusCache.netrcFile != null) {
+          netrc-file = cfg.atticusCache.netrcFile;
         };
 
-        environment.systemPackages = lib.optionals (cfg.atticCache.netrcFile != null) [
-          (import ./attic-push-closure.nix {
+        environment.systemPackages = lib.optionals (cfg.atticusCache.netrcFile != null) [
+          (import ./atticus-push-closure.nix {
             inherit pkgs;
-            inherit (cfg.atticCache) netrcFile;
+            inherit (cfg.atticusCache) netrcFile;
           })
-          (import ./attic-cli.nix {
+          (import ./atticus-cli.nix {
             inherit pkgs;
-            inherit (cfg.atticCache) netrcFile;
+            inherit (cfg.atticusCache) netrcFile;
           })
         ];
       })

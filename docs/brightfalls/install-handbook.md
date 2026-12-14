@@ -6,7 +6,7 @@ swap / games, all ext4. One passphrase unlocks everything; the initrd runs
 SSH on port 2222 for remote unlock. Layout: `hosts/BrightFalls/disko.nix`.
 
 Install from the [InstallerISO](../../README.md#installeriso--custom-install-media)
-— it ships disko, the private attic cache (token baked in), and the
+— it ships disko, the private atticus cache (token baked in), and the
 `ssh nexus` alias.
 
 > The flake refs below fetch from GitHub — push the branch first, or
@@ -74,7 +74,7 @@ rsync -a nexus:/diskpool/pc-backups/brightfalls/ /mnt/home/matteo/restore/
 - **Re-key agenix**: the fresh install has a new host key. Put the new
   `/etc/ssh/ssh_host_ed25519_key.pub` into `secrets/secrets.nix`, then
   `cd secrets && agenix --rekey -i <valid identity>` — until then
-  `brightfalls/attic-netrc.age` won't decrypt and the attic cache is
+  `brightfalls/atticus-netrc.age` won't decrypt and the atticus cache is
   substituter-only for other hosts' pushes.
 - **Stale EFI entries**: `efibootmgr` — delete leftovers (e.g. an old
   Windows Boot Manager) with `efibootmgr -b XXXX -B`.

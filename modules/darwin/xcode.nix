@@ -11,7 +11,7 @@ let
 
   # Store path of the version's .xip as a plain string. Dropping the string
   # context keeps the multi-GB archive out of the system closure, so neither
-  # CI nor the host's store carry it; activation substitutes it from attic
+  # CI nor the host's store carry it; activation substitutes it from atticus
   # only when that version still has to be installed.
   xipPath =
     version:
@@ -19,7 +19,7 @@ let
       (pkgs.requireFile {
         name = "Xcode-${version}.xip";
         hash = hashes.${version};
-        message = "Run `nix run .#xcode-fetch -- ${version}` to download Xcode ${version} and push it to attic.";
+        message = "Run `nix run .#xcode-fetch -- ${version}` to download Xcode ${version} and push it to atticus.";
       }).outPath;
 
   appPath = version: "/Applications/Xcode-${version}.app";
@@ -99,7 +99,7 @@ let
 in
 {
   options.custom.xcode = {
-    enable = lib.mkEnableOption "Xcode installs from .xip archives cached in attic";
+    enable = lib.mkEnableOption "Xcode installs from .xip archives cached in atticus";
     versions = lib.mkOption {
       type = lib.types.listOf (lib.types.enum (lib.attrNames hashes));
       description = ''
@@ -116,7 +116,7 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       internal = true;
-      description = "Store paths of the .xip archives for `versions`; CI checks they are in attic.";
+      description = "Store paths of the .xip archives for `versions`; CI checks they are in atticus.";
     };
   };
 

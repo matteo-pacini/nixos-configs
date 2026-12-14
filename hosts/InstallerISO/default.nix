@@ -1,26 +1,30 @@
 # Custom NixOS installer ISO (minimal) with:
-#   - the private attic cache as substituter, netrc token BAKED IN
+#   - the private atticus cache as substituter, netrc token BAKED IN
 #   - disko on the PATH
 #
 # Local x86_64-linux builds only — never CI (the token bake needs --impure
 # and a host that holds the decrypted netrc). Keep the resulting ISO private.
 #
 # Build (e.g. on BrightFalls):
-#   sudo ATTIC_NETRC_FILE=/run/agenix/brightfalls/attic-netrc \
+#   sudo ATTICUS_NETRC_FILE=/run/agenix/brightfalls/atticus-netrc \
 #     nix build --impure .#nixosConfigurations.InstallerISO.config.system.build.isoImage
 #
 { inputs, ... }:
 let
-  netrcSrc = builtins.getEnv "ATTIC_NETRC_FILE";
+  netrcSrc = builtins.getEnv "ATTICUS_NETRC_FILE";
 in
 {
+  # pkgs.atticus-client for the cache wrappers in modules/shared (mkHost
+  # adds this overlay to the other hosts).
+  nixpkgs.overlays = [ inputs.atticus.overlays.default ];
+
   custom.nix-core = {
     enable = true;
     trustedUsers = [
       "root"
       "nixos"
     ];
-    atticCache = {
+    atticusCache = {
       enable = true;
       netrcFile = "/etc/nix/netrc";
     };
@@ -30,7 +34,7 @@ in
   environment.etc."nix/netrc" = {
     text =
       if netrcSrc == "" then
-        throw "InstallerISO bakes the attic token: set ATTIC_NETRC_FILE=<decrypted netrc path> and build with --impure"
+        throw "InstallerISO bakes the atticus token: set ATTICUS_NETRC_FILE=<decrypted netrc path> and build with --impure"
       else
         builtins.readFile netrcSrc;
     mode = "0400";

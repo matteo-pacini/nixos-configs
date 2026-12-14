@@ -4,7 +4,7 @@ name: Weekly Updates
 # master) and automated/package-updates (one commit per bumped package, into
 # the lock PR's branch while that PR is open, else into master). The package
 # PR's "old" build is the lock PR's head, so it is pushed only once the lock
-# PR's pr-build has succeeded and pushed that head's toplevels to attic.
+# PR's pr-build has succeeded and pushed that head's toplevels to atticus.
 #
 # | Event                          | Condition                       | Package PR base  |
 # |--------------------------------|---------------------------------|------------------|

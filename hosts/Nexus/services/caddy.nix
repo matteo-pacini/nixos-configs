@@ -139,7 +139,7 @@ in
           ${securityHeaders}
 
           # ML-KEM-only key exchange: the only clients are Nix (curl on
-          # OpenSSL >= 3.5) and attic-client (rustls with aws-lc-rs).
+          # OpenSSL >= 3.5) and the atticus client (rustls with aws-lc-rs).
           tls {
             curves x25519mlkem768
           }

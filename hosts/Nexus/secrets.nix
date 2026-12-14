@@ -9,8 +9,9 @@
   age.secrets."nexus/disk7".file = ../../secrets/nexus/disk7.age;
   age.secrets."nexus/disk8".file = ../../secrets/nexus/disk8.age;
   age.secrets."nexus/disk9".file = ../../secrets/nexus/disk9.age;
-  age.secrets."nexus/attic-env".file = ../../secrets/nexus/attic-env.age;
-  age.secrets."nexus/attic-netrc".file = ../../secrets/nexus/attic-netrc.age;
+  age.secrets."nexus/atticus-env".file = ../../secrets/nexus/atticus-env.age;
+  age.secrets."nexus/atticus-cache-kek".file = ../../secrets/nexus/atticus-cache-kek.age;
+  age.secrets."nexus/atticus-netrc".file = ../../secrets/nexus/atticus-netrc.age;
   age.secrets."nexus/janitor.env".file = ../../secrets/nexus/janitor.env.age;
   age.secrets."nexus/restic-env".file = ../../secrets/nexus/restic-env.age;
   age.secrets."nexus/restic-password".file = ../../secrets/nexus/restic-password.age;

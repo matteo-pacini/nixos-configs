@@ -1,6 +1,6 @@
 {
-  age.secrets."nightsprings-nixos/attic-netrc".file =
-    ../../secrets/nightsprings-nixos/attic-netrc.age;
+  age.secrets."nightsprings-nixos/atticus-netrc".file =
+    ../../secrets/nightsprings-nixos/atticus-netrc.age;
   # Read by the calendar-sync user service and the Quickshell panel.
   age.secrets."shared/caldav-url" = {
     file = ../../secrets/shared/caldav-url.age;

@@ -38,9 +38,9 @@
       "root"
       "matteo"
     ];
-    atticCache = {
+    atticusCache = {
       enable = true;
-      netrcFile = config.age.secrets."nightsprings-nixos/attic-netrc".path;
+      netrcFile = config.age.secrets."nightsprings-nixos/atticus-netrc".path;
     };
   };
 

@@ -1,9 +1,14 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
   # Spin a pool HDD down after this many seconds idle. Conservative on
   # purpose: too-aggressive spindown trades watts for load/unload cycles,
   # which matters for the enterprise He10s.
   idleSeconds = 1800;
+
+  # LUKS mapper names of data disks never spun down. disk8 holds the atticus
+  # cache outside the pool (services/atticus.nix), which every cache lookup
+  # reads.
+  keepSpinning = [ "disk8" ];
 
   # hd-idle has no NixOS module (package only, v1.22), so hand-roll the unit.
   #
@@ -33,10 +38,32 @@ let
     # -i 0 default: never spin down anything not explicitly listed below.
     args=(-i 0)
 
+    # The disks behind keepSpinning's mappers: LUKS may sit on a partition,
+    # whose parent is the disk hd-idle addresses.
+    keep=" "
+    for mapper in ${lib.escapeShellArgs keepSpinning}; do
+      if [ ! -e "/dev/mapper/$mapper" ]; then
+        echo "hd-idle: /dev/mapper/$mapper is missing, so its disk spins down" >&2
+        continue
+      fi
+      dm=$(basename "$(readlink -f "/dev/mapper/$mapper")")
+      for slave in /sys/block/"$dm"/slaves/*; do
+        [ -e "$slave" ] || continue
+        backing=$(readlink -f "$slave")
+        [ -e "$backing/partition" ] && backing=''${backing%/*}
+        keep+="''${backing##*/} "
+      done
+    done
+
     for dev in /sys/block/sd*; do
       name=''${dev##*/}
       [ -r "$dev/queue/rotational" ] || continue
       [ "$(cat "$dev/queue/rotational")" = 1 ] || continue
+      case "$keep" in *" $name "*)
+        echo "hd-idle: never spinning down $name"
+        continue
+        ;;
+      esac
 
       id=""
       ctype="scsi"
