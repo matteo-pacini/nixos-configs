@@ -1,6 +1,7 @@
-# herdr-core and the desktop app, Claude sessions that survive a reboot, the
-# Claude Code mod behind the workbench's keep-cache-warm switch, and the hook
-# that gives a Claude session the name its terminal was renamed to.
+# herdr-core and the desktop app, the CPU and memory sampler the workbench's
+# machine headings run, Claude sessions that survive a reboot, the Claude Code
+# mod behind the workbench's keep-cache-warm switch, and the hook that gives a
+# Claude session the name its terminal was renamed to.
 {
   config,
   lib,
@@ -61,6 +62,24 @@ let
     }
   ];
 
+  # Prints one sample of this machine's CPU and memory for the space-tree mod,
+  # which runs it here and on the other machines by name (see the script's
+  # header). On macOS it needs herdr-cpu-ticks: no shipped command prints the
+  # CPU counters.
+  cpuTicks = pkgs.runCommandCC "herdr-cpu-ticks" { } ''
+    mkdir -p $out/bin
+    $CC -O2 -Wall -o $out/bin/herdr-cpu-ticks ${./scripts/cpu-ticks.c}
+  '';
+  metrics = pkgs.writeShellApplication {
+    name = "herdr-metrics";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gawk
+    ]
+    ++ lib.optional pkgs.stdenv.hostPlatform.isDarwin cpuTicks;
+    text = builtins.readFile ./scripts/metrics.sh;
+  };
+
   # herdr-agent-ask is installed by agent-labels.nix. Called by its path in the
   # profile, so an older copy elsewhere on PATH can't shadow it.
   agentAskHook = [
@@ -76,7 +95,11 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    home.packages = [ pkgs.herdr-core ] ++ lib.optional cfg.desktop pkgs.herdr-desktop;
+    home.packages = [
+      pkgs.herdr-core
+      metrics
+    ]
+    ++ lib.optional cfg.desktop pkgs.herdr-desktop;
 
     # Offered in the desktop app's theme picker. Only the theme file is managed:
     # the picked theme lives in herdr-app's own writable layout state.

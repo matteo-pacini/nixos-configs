@@ -1214,3 +1214,189 @@ test("folds are kept while a machine's layout is unavailable, here or on another
   remote.view.render(remote.cx);
   assert.deepEqual(JSON.parse(remote.store["agents.open"]), ["t1d6", "nexus/t5"]);
 });
+
+// Machine metrics: herdr-metrics lines from BrightFalls, two runs 2 s apart.
+const SAMPLES = [
+  "317901996 257099337 16 31301435392 8056684544 38654701568 1689124864 2.71 0\n",
+  "317905362 257102388 16 31301435392 8310059008 38654701568 1689124864 2.65 0\n",
+];
+// A started view whose window is on screen, with `exec` answering
+// herdr-metrics by `answer(on)` and nexus listed as `state`, drawn once
+// unless `draw` is false (no sampling before that); `sample()` runs one tick
+// and waits for its runs.
+async function metered(answer, { state = "connected", world = {}, draw = true } = {}) {
+  const hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "nexus", id: "n1", state, version: "0.1.21" }] }) });
+  const started = await start({ spaces: [[space("main", "nixos"), git("nixos")]], ...world,
+    mock: { hc, machines: () => [{ name: "nexus", layout: "ready" }], exec: async (_cmd, _args, opts) => answer(opts.on), window: () => ({ visible: true, active: true }), ...world.mock } });
+  const sample = async () => {
+    started.tasks.length = 0;
+    started.view.sample(started.cx);
+    await Promise.all(started.tasks);
+  };
+  if (draw) started.view.render(started.cx);
+  return { ...started, sample };
+}
+const samplerRuns = () => calls.filter(([n, cmd]) => n === "exec" && cmd === "herdr-metrics").map(([, , args, opts]) => [args, opts.on, opts.timeout]);
+
+test("a connected machine's heading shows CPU and RAM meters in place of its connection", async () => {
+  let n = 0;
+  const { view, cx, sample } = await metered(() => ({ code: 0, stdout: SAMPLES[Math.min(n++ >> 1, 1)], stderr: "" }));
+  await sample();
+  // This computer and nexus, in parallel, each with a timeout under the interval.
+  assert.deepEqual(samplerRuns(), [[[], null, 3000], [[], "nexus", 3000]]);
+  // One sample: RAM, and CPU waits for the next.
+  let status = find(view.render(cx), "machine-status-local");
+  assert.deepEqual(texts(status), ["CPU", "—", "RAM", "26%"]);
+  await sample();
+  status = find(view.render(cx), "machine-status-local");
+  assert.deepEqual(texts(status), ["CPU", "9%", "RAM", "27%"]);
+  assert.match(status.tip, /^BrightFalls · This computer\nCPU 9% of 16 cores · load 2.65\nRAM 7\.7 \/ 29\.2 GiB \(27%\)\n/);
+  assert.deepEqual(texts(find(view.render(cx), "machine-status-nexus")), ["CPU", "9%", "RAM", "27%"]);
+  assert.match(find(view.render(cx), "machine-status-nexus").tip, /\nhc 0\.1\.21 · sampled at /);
+  // The pinned copy shares it: its key carries the prefix.
+  const t = new Proxy({}, { get: (_t, k) => `t.${String(k)}` });
+  assert.deepEqual(texts(find(view.machineRow("nexus", view.machines[0], true, false, [], t, true), "machine-status-pin-nexus")), ["CPU", "9%", "RAM", "27%"]);
+});
+
+test("a stale sample is drawn dim; one older than 30 s gives way to the connection, saying why", async () => {
+  let fail = false;
+  const { view, cx, sample } = await metered(() => {
+    if (fail) throw new Error("cannot start herdr-metrics: No such file or directory (os error 2)");
+    return { code: 0, stdout: SAMPLES[0], stderr: "" };
+  });
+  await sample();
+  view.metrics.local.at -= 20000;
+  const dim = find(view.render(cx), "machine-status-local");
+  assert.deepEqual(texts(dim), ["CPU", "—", "RAM", "26%"]);
+  assert.match(dim.tip, /\(stale\)$/);
+  fail = true;
+  view.metrics.local.at -= 11000;
+  await sample();
+  const status = find(view.render(cx), "machine-status-local");
+  assert.deepEqual(texts(status), ["This computer"]);
+  assert.equal(status.tip, "BrightFalls · This computer\nMetrics unavailable: cannot start herdr-metrics: No such file or directory (os error 2)");
+});
+
+test("a host without the sampler keeps its connection text; failing runs back off", async () => {
+  const { view, cx, sample } = await metered((on) => (on ? { code: 127, stdout: "", stderr: "" } : { code: 0, stdout: SAMPLES[0], stderr: "" }));
+  for (let i = 0; i < 5; i++) await sample();
+  const nexus = find(view.render(cx), "machine-status-nexus");
+  assert.deepEqual(texts(nexus), ["Connected"]);
+  assert.match(nexus.tip, /^Nexus · Connected\nMetrics unavailable: exit 127\nhc 0\.1\.21$/);
+  // Three tries, then none until a minute has passed.
+  assert.equal(samplerRuns().filter(([, on]) => on === "nexus").length, 3);
+});
+
+test("no runs on an unreachable machine, while the window is hidden, or for a sidebar not drawn lately", async () => {
+  const { view, cx, sample } = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }), { state: "unreachable" });
+  await sample();
+  assert.deepEqual(samplerRuns().map(([, on]) => on), [null]);
+  assert.match(find(view.render(cx), "machine-status-nexus").tip, /^Nexus · Unreachable\nhc 0\.1\.21$/);
+  const hidden = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }), { world: { mock: { window: () => ({ visible: false }) } } });
+  await hidden.sample();
+  assert.deepEqual(samplerRuns(), []);
+  const unseen = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }), { draw: false });
+  await unseen.sample();
+  assert.deepEqual(samplerRuns(), []);
+  const away = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }));
+  away.view.drawn = Date.now() - 36000;
+  await away.sample();
+  assert.deepEqual(samplerRuns(), []);
+  // Drawing it again starts sampling at once.
+  away.view.render(away.cx);
+  await Promise.all(away.tasks);
+  assert.deepEqual(samplerRuns().map(([, on]) => on), [null, "nexus"]);
+});
+
+test("on the rail: a critical machine's tile keeps a dot between samples, and its tooltip the figures", async () => {
+  const runs = {};
+  // Every run 100 ticks on, none idle: 100 % from the second sample.
+  const { view, cx, sample } = await metered((on) => ({ code: 0, stdout: `${100 * (runs[on] = (runs[on] ?? 0) + 1)} 0 4 100 10 0 0 1 0\n`, stderr: "" }),
+    { world: { mock: { layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 76 } }] }) } } });
+  const real = Date.now;
+  const t0 = real();
+  const at = (s) => { Date.now = () => t0 + s * 1000; };
+  try {
+    for (const s of [0, 5, 10]) { at(s); await sample(); }
+    // Every other tick: 10 s apart.
+    assert.equal(samplerRuns().length, 4);
+    const tile = () => find(view.render(cx), "rail-local");
+    const dot = () => tile().kids.some((k) => k?.style?.bg === "t.blocked" && k.style.size === 6);
+    // Fresh until the next sample is due: no blinking dot, no "(stale)".
+    for (const s of [13, 19]) {
+      at(s);
+      assert.equal(dot(), true, `dot at ${s} s`);
+      assert.match(tile().tip, /^BrightFalls\nNixOS · 1 space · This computer\nCPU 100% of 4 cores · load 1 — high\n/);
+      assert.doesNotMatch(tile().tip, /stale/);
+    }
+    at(23);
+    assert.equal(dot(), false);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("Loading layout wins over the meters", async () => {
+  const { view, cx, sample } = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }), { world: { mock: { machines: () => [{ name: "nexus", layout: "loading" }] } } });
+  await sample();
+  assert.deepEqual(texts(find(view.render(cx), "machine-status-nexus")), ["Loading layout"]);
+  assert.deepEqual(texts(find(view.render(cx), "machine-status-local")), ["CPU", "—", "RAM", "26%"]);
+});
+
+test("a critical value is blocked and semibold; stale, bar and value go dim and plain", async () => {
+  const { view, cx, sample } = await metered(() => ({ code: 0, stdout: "0 0 4 100 95 0 0 1 0\n", stderr: "" }));
+  await sample();
+  // The RAM line: label, track (holding its fill), value.
+  const ram = () => find(view.render(cx), "machine-status-local").kids[1];
+  const [, track, value] = ram().kids;
+  assert.equal(track.style.bg, "t.border");
+  assert.equal(track.kids[0].style.bg, "t.blocked");
+  assert.equal(track.kids[0].style.w, 27);
+  assert.equal(value.style.text_color, "t.blocked");
+  assert.equal("font_semibold" in value.style, true);
+  view.metrics.local.at -= 20000;
+  const [, staleTrack, staleValue] = ram().kids;
+  assert.equal(staleTrack.kids[0].style.bg, "t.dim");
+  assert.equal(staleValue.style.text_color, "t.dim");
+  assert.equal("font_semibold" in staleValue.style, false);
+});
+
+test("a machine gone while its run is out leaves no record behind", async () => {
+  let view;
+  const started = await metered((on) => {
+    if (on === "nexus") delete view.metrics.nexus;
+    return { code: 0, stdout: SAMPLES[0], stderr: "" };
+  });
+  view = started.view;
+  await started.sample();
+  assert.deepEqual(Object.keys(view.metrics), ["local"]);
+});
+
+test("a run with no exit status says so", async () => {
+  const { view, cx, sample } = await metered((on) => (on ? { code: null, stdout: "", stderr: "" } : { code: 0, stdout: SAMPLES[0], stderr: "" }));
+  await sample();
+  assert.match(find(view.render(cx), "machine-status-nexus").tip, /\nMetrics unavailable: no exit status\n/);
+});
+
+test("a failed run that leaves the sample stale redraws, so the meters dim", async () => {
+  let fail = false;
+  const { view, cx, sample, timers, elapse } = await metered(() => {
+    if (fail) throw new Error("timed out");
+    return { code: 0, stdout: SAMPLES[0], stderr: "" };
+  });
+  const real = Date.now;
+  const t0 = real();
+  try {
+    Date.now = () => t0;
+    await sample();
+    view.render(cx);
+    elapse();
+    fail = true;
+    // Fresh when drawn, stale now: the figures are the same, the look isn't.
+    Date.now = () => t0 + 13000;
+    await sample();
+    assert.equal(timers.filter((t) => t.ms === 50).length, 1);
+  } finally {
+    Date.now = real;
+  }
+});

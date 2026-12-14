@@ -205,6 +205,11 @@ Gotchas from doing this:
 - **Esc closes a dialog that is still working.** Its `cx.spawn` tasks end,
   but an `exec` already running finishes. Work that must not stop halfway
   goes in one `sh -c` exec, with nothing after it that matters.
+- **`herdr-metrics`' line is a contract between hosts.** The mod runs the
+  copy installed on each machine, and a machine not rebuilt keeps the old
+  one. Change its fields in `scripts/metrics.sh`'s header and
+  `lib/metrics.js` `parse` together, and expect "Metrics unavailable: parse
+  error" in a heading's tooltip until every host is rebuilt.
 - **`exec` limits.** It has a 30 s limit and no stdin. Wrap anything that
   needs a pipe, an env var or a temp index in `sh -c`, as the
   `lib/agents.js` `INSTALLED` script does.

@@ -39,6 +39,7 @@ import { endPlan, endHeight, parseSubagents, quitHint, kidStatus } from "./lib/e
 import { KEEP, newWarmFailures } from "./lib/warm.js";
 import { NAME, AUTO_TITLE, agentName, paneName, isClaude, renameValue, renameLabels, openRename } from "./lib/name.js";
 import { top, drop, accepts, next } from "./lib/tree.js";
+import * as metrics from "./lib/metrics.js";
 
 // A machine missing from HOSTS (lib/hosts.js, the SSH mesh by the lower-case
 // name hc uses) is drawn as a server with no OS.
@@ -219,6 +220,9 @@ export default class Tree extends View {
     this.bands = []; // the machine headings drawn: { at (row index), m, machine, connected, folded, list }
     this.motion = new Map(); // a fold easing: "sp-<id>", "ag-<address>" or "machine-<name>" -> { open, step }
     this.top = 0; // the list's scroll offset at the last look
+    this.metrics = {}; // machine name ("local": this computer) -> its CPU and memory, lib/metrics.js
+    this.ticks = 0; // sampling ticks while on the rail, to sample half as often there
+    this.drawn = 0; // when render last ran: no sampling before the first
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Names this computer's card: hc has no name for the local machine.
@@ -228,6 +232,10 @@ export default class Tree extends View {
     cx.timer.every(250, (cx) => this.checkNew(cx));
     // Ages and cache times count in minutes.
     cx.timer.every(30000, (cx) => cx.notify());
+    cx.timer.every(metrics.INTERVAL, (cx) => this.sample(cx));
+    cx.spawn(async () => {
+      try { this.version = /^hc (\S+)/.exec((await hc(["--version"])).stdout)?.[1] ?? null; } catch {}
+    });
   }
 
   // Starts the move pane-menu's Send to space left under JOB, one at a time.
@@ -661,8 +669,45 @@ export default class Tree extends View {
   refreshMachines(cx) {
     cx.spawn(async cx => {
       try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
+      this.metrics = metrics.keep(this.metrics, this.machines);
       cx.notify();
     });
+  }
+
+  // Samples this computer and each connected machine with herdr-metrics, at
+  // most one run per machine at a time. Not while the window is hidden or the
+  // sidebar hasn't drawn for longer than the 30 s redraw (hidden itself);
+  // render starts it again. Half as often on the rail, which shows only a
+  // critical dot: still under metrics.FRESH apart, so the dot doesn't blink.
+  sample(cx) {
+    const now = Date.now();
+    this.paused = !window()?.visible || now - this.drawn > 35000;
+    if (this.paused || (narrow() && this.ticks++ % 2)) return;
+    for (const m of [null, ...this.machines.filter((k) => k.state === "connected").map((k) => k.name)]) {
+      if (metrics.due(this.metrics[m ?? "local"], now)) this.sampleOne(m, cx);
+    }
+  }
+
+  sampleOne(m, cx) {
+    const k = m ?? "local";
+    this.metrics[k] = { ...(this.metrics[k] ?? metrics.fresh(this.machines.find((x) => x.name === m)?.id)), busy: true };
+    cx.spawn(async (cx) => {
+      let r = null, why = null;
+      try { r = await exec("herdr-metrics", [], { on: m, timeout: metrics.TIMEOUT }); } catch (e) { why = String(e?.message ?? e); }
+      const was = this.metrics[k];
+      if (!was) return; // the machine went away meanwhile
+      const now = Date.now();
+      const done = r?.code === 0 ? metrics.record(was, r.stdout, now) : metrics.failed(was, why ?? (typeof r.code === "number" ? `exit ${r.code}` : "no exit status"), now);
+      this.metrics[k] = { ...done, busy: false };
+      if (metrics.face(done, now) !== metrics.face(was, this.drawn)) this.redraw(cx);
+    });
+  }
+
+  // One redraw for the runs of a tick, which end within ms of each other.
+  redraw(cx) {
+    if (this.redrawing) return;
+    this.redrawing = true;
+    cx.timer.after(50, (cx) => { this.redrawing = false; cx.notify(); });
   }
 
   // One look at a time, each place once however often it was asked for meanwhile.
@@ -1388,6 +1433,34 @@ export default class Tree extends View {
     return { dot: t.dim, color: t.muted, text: text[0].toUpperCase() + text.slice(1) };
   }
 
+  // Machine `m`'s CPU and RAM meters, which stand in for its connection while
+  // it is connected with a sample under metrics.GONE old; null otherwise. A
+  // stale sample is all dim, with no levels.
+  meter(m, machine, t) {
+    const r = this.metrics[m ?? "local"];
+    const when = metrics.age(r, Date.now());
+    if (m && (machine?.state !== "connected" || machines().find((k) => k.name === m)?.layout === "loading")) return null;
+    if (when !== "fresh" && when !== "stale") return null;
+    const f = metrics.figures(r);
+    const color = (lvl) => (when === "stale" ? t.dim : lvl === "critical" ? t.blocked : lvl === "caution" ? t.ansi3 : t.muted);
+    const line = (label, pct, lvl) => h_flex().h(14).gap(4).items_center()
+      .child(div().w(26).text_size(9.5).font_semibold().text_color(t.dim).child(label))
+      .child(div().w(28).h(3).rounded(2).bg(t.border)
+        .child(div().h_full().rounded(2).w(Math.round((28 * Math.min(pct ?? 0, 100)) / 100)).bg(color(lvl))))
+      .child(h_flex().ml(2).w(26).justify_end().text_size(11).text_color(color(lvl))
+        .when(lvl === "critical" && when === "fresh", (el) => el.font_semibold())
+        .child(metrics.percent(pct)));
+    return v_flex().flex_none().gap(4)
+      .child(line("CPU", f.cpu, metrics.level("cpu", f.cpuMean ?? 0)))
+      .child(line("RAM", f.ram, metrics.level("ram", f.ram, f.pressure)));
+  }
+
+  // The tooltip on machine `m`'s connection or meters. `c`: its connection().
+  statusTip(m, machine, c) {
+    return metrics.tooltip({ label: hostOf(m ?? this.local).label ?? "This computer", status: c.text, r: this.metrics[m ?? "local"],
+      machine: m ? machine ?? null : null, version: m ? machine?.version ?? null : this.version ?? null, now: Date.now() });
+  }
+
   // A machine: an open heading over a full-width rule, the one row in the
   // tree with no box, so it never reads as one of its spaces' cards. A
   // drawing of it, its name over its OS and how many spaces, its connection
@@ -1419,10 +1492,10 @@ export default class Tree extends View {
         .text_color(t.foreground).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { cx.stop_propagation(); this.newSpaceOn(m); })
         .child(svg("mods/workspace-chrome/plus.svg").size(16))))
-      .child(h_flex().flex_none().gap(5).items_center().text_size(12).text_color(c.color)
+      .child((this.meter(m, machine, t) ?? h_flex().flex_none().gap(5).items_center().text_size(12).text_color(c.color)
         .when(Boolean(c.dot), (el) => el.child(div().size(6).flex_none().rounded(3).bg(c.dot)))
         .when(Boolean(c.icon), (el) => el.child(svg(`mods/space-tree/${c.icon}.svg`).size(12).flex_none()))
-        .child(div().child(c.text)))
+        .child(div().child(c.text))).id(`machine-status-${key}`).tooltip(this.statusTip(m, machine, c)))
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none().text_color(shown ? t.foreground : t.dim));
     return this.hover(row, `machine-${key}`);
   }
@@ -1464,11 +1537,13 @@ export default class Tree extends View {
         .bg(t.background)
         .hover((s) => s.bg(t.raised))
         .on_click((_e, cx) => this.foldMachine(m, cx))
-        .tooltip(`${host.label ?? "This computer"}\n${[host.os, `${list.length} space${list.length === 1 ? "" : "s"}`, c.text].filter(Boolean).join(" · ")}`)
+        .tooltip([`${host.label ?? "This computer"}\n${[host.os, `${list.length} space${list.length === 1 ? "" : "s"}`, c.text].filter(Boolean).join(" · ")}`,
+          ...this.statusTip(m, machine, c).split("\n").slice(1)].join("\n"))
         .child(svg(`mods/space-tree/${host.drawing ?? host.device}.svg`).size(13).flex_none()
           .text_color(!m ? t.accent : connected ? t.foreground : t.muted))
         .when(SHARED.has(host.drawing) && Boolean(host.os), (el) => el.child(div().text_size(9).font_medium().text_color(t.muted).child(host.os)))
-        .when(Boolean(mark), (el) => el.child(div().absolute().right(1).top(1).child(mark))));
+        .when(Boolean(mark), (el) => el.child(div().absolute().right(1).top(1).child(mark)))
+        .when(metrics.critical(this.metrics[m ?? "local"], Date.now()), (el) => el.child(div().absolute().right(1).bottom(1).size(6).rounded(3).bg(t.blocked))));
   }
 
   // The rail's row for a space: its number (its Alt key), and a dot in its
@@ -1661,6 +1736,8 @@ export default class Tree extends View {
     if (props()?.newspace) return this.newSpaceDialog(t);
     if (props()?.menu) return this.menuPopup(t);
     this.ps = panes();
+    this.drawn = Date.now();
+    if (this.paused && window()?.visible) this.sample(cx);
     const collapsed = narrow();
     const now = Date.now();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];

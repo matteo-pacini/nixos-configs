@@ -32,6 +32,7 @@ let
     "the Codex hooks are merged" = home.home.activation ? herdrCodexHooks;
     "no workbench mods" = !(home.home.activation ? herdrWorkbenchMods);
     "herdr-agent-ask is installed" = lib.elem "herdr-agent-ask" packageNames;
+    "herdr-metrics is installed" = lib.elem "herdr-metrics" packageNames;
     "herdr-codex-labels is installed" = lib.elem "herdr-codex-labels" packageNames;
     "the opencode plugin is installed" = home.xdg.configFile ? "opencode/plugins/herdr-labels.js";
   };

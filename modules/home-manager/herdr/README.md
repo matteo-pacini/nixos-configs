@@ -9,7 +9,7 @@ description.
 | Path | What |
 |------|------|
 | `default.nix` | Imports the rest; `enable`, `desktop` |
-| `core.nix` | herdr-core, the app, its theme, Claude sessions resumed after a reboot, the Claude Code mods (keep cache warm, sub-agents), and the hook that hands a rename to Claude Code. Holds every Claude Code hook (see below) |
+| `core.nix` | herdr-core, the app, its theme, the `herdr-metrics` sampler, Claude sessions resumed after a reboot, the Claude Code mods (keep cache warm, sub-agents), and the hook that hands a rename to Claude Code. Holds every Claude Code hook (see below) |
 | `agent-labels.nix` | The terminal labels the mods draw, set from inside each agent (Claude statusLine, Codex hooks, opencode plugin) |
 | `workbench.nix` | `workbench.*` options, the mod build and install, `lib/hosts.js`, the layout file and the first switch to it |
 | `layout.nix` | Pure: which optional mods are on → the layout tree |
@@ -17,7 +17,7 @@ description.
 | `mods/<name>/` | One herdr-app mod each: `main.js`, `mod.json`, assets |
 | `claude-mods/<name>/` | Mods for Claude Code, not herdr-app, each a plugin of its own: `keep-warm` (see [Keep cache warm](#keep-cache-warm)) and `subagents` (see [Quit and Close](#quit-and-close)) |
 | `lib/` | JS shared by the mods (linked in as `mods/<name>/lib`) |
-| `scripts/` | Hook scripts and the opencode plugin |
+| `scripts/` | Hook scripts, the opencode plugin, and `herdr-metrics` with its macOS helper |
 | `tests/` | Flake checks; see [Tests](#tests) |
 
 ## How the pieces talk: terminal labels
@@ -322,6 +322,33 @@ has what isn't drawing):
   name. A machine that is away keeps its spaces, dimmed, without terminals.
   Once its heading scrolls away, a copy stays pinned at the top until the
   next machine's heading pushes it off.
+- **Machine metrics**: while a machine is connected (this computer always),
+  its connection on the right gives way to two meters, CPU over RAM, each a
+  bar and a percentage. Their tooltip has the exact figures: cores, load,
+  GiB used of total, swap, macOS's memory pressure, hc's version and when
+  the sample was taken; on the connection it says why there are no meters
+  (the machine's `why` from `hc machine ls`, or why the sampler failed).
+  - The figures come from `herdr-metrics` (`scripts/metrics.sh`, installed
+    by `core.nix` on every herdr-core host), run with `exec` on each
+    connected machine every 5 s, all at once, at most one run per machine.
+    It prints one line of counters, the same on Linux and macOS (its header
+    defines them); `lib/metrics.js` parses it and takes CPU % as the
+    difference between two samples, so CPU shows `—` until the second. On
+    macOS the CPU counters come from `herdr-cpu-ticks`
+    (`scripts/cpu-ticks.c`), as no shipped command prints them.
+  - Levels: CPU is a caution from 80 % and critical from 95 %, on the mean
+    of the last two figures. RAM is a caution from 80 % and critical from
+    92 % on Linux; on macOS, which fills RAM on purpose, by its memory
+    pressure level only (warn, critical). Caution is `ansi3`, critical
+    `blocked` and semibold.
+  - A sample older than 12 s is drawn dim; older than 30 s, the connection
+    comes back. A machine whose sampler fails three times in a row (one not
+    rebuilt yet has none) is tried once a minute.
+  - No runs before the sidebar first draws, while the window is hidden, or
+    when the sidebar hasn't drawn for 35 s (it redraws every 30 s while
+    shown); drawing it starts them again. On the rail every 10 s, still
+    within the 12 s a sample stays fresh: a tile shows only a `blocked` dot
+    while a meter is critical, and the figures in its tooltip.
 - **Space**: a card in the space's color holding its row and its terminals.
   The row has its fold chevron, its color, its name and how many terminals.
   A click shows it, a right-click opens `space-menu` (Rename, Close); spaces
@@ -483,8 +510,8 @@ nix build .#checks.x86_64-linux.herdr-headless # a herdr-core host with no deskt
 CI runs all four on pull requests (the `herdr-tests` job in
 `.github/workflows/pr-build.yml`). The first three also exist for
 `aarch64-darwin`. `herdr-headless` (`tests/headless.nix`) evaluates Nexus's
-Home Manager configuration: the label producers and the Claude Code mods
-are there, the workbench's mods are not.
+Home Manager configuration: the label producers, `herdr-metrics` and the
+Claude Code mods are there, the workbench's mods are not.
 
 - **JS** (`tests/js/*.test.mjs`, `node --test`). `tests/js/hooks.mjs`
   resolves `herdr`, `gpui-kit` and `gpui-base`, which only the app provides,
@@ -499,13 +526,17 @@ are there, the workbench's mods are not.
   `on_*` handlers, and `find(root, id)` from `gpui-kit` looks one up, so a test
   can render a view and click it. `lib/hosts.js` resolves to
   `stubs/hosts.mjs`. `space-tree.test.mjs` does this for every "+" that makes
-  a space, `space-tree-rows.test.mjs` for the tree's rows, chips and drags,
+  a space, `space-tree-rows.test.mjs` for the tree's rows, chips, drags and
+  machine meters, `metrics.test.mjs` for `herdr-metrics` lines as the
+  hosts printed them,
   and `agent-peek.test.mjs` for the peek dialog's bar.
 - **Scripts** (`tests/scripts/run.sh <scripts dir>`) run each hook with a fake
   `hc` that logs its arguments. `claude-statusline.sh` runs with a fake `npx`
   (the renderer). `claude-title.sh` runs against an `hc` that answers `hc get` with the
   labels a case gives it; `claude-session.sh`'s branch cases run against an
   `hc` that answers `get` and `ls` with a tree.
-- **Not covered:** how anything looks (there's no headless gpui), and the
-  parts of `status-bar/main.js` that need the live app. For those, use
+- **Not covered:** how anything looks (there's no headless gpui), the
+  parts of `status-bar/main.js` that need the live app, and
+  `scripts/metrics.sh` itself, which reads the real `/proc`, `sysctl` and
+  `vm_stat`. For those, use
   `herdr-app check` and `herdr-app shot`.
