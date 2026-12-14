@@ -347,14 +347,23 @@ has what isn't drawing):
 
   An agent that needs you or has finished is boxed where it stands; the
   header counts both, and a click on a count goes to the next one, opening
-  whatever it was folded into. Its sub-agents hang under it with connectors,
-  their address lines only where they work elsewhere than it; a click opens
-  one in its own peek dialog (`agent-peek`). A row's tooltip is off from a
+  whatever it was folded into. A terminal's hc children (its sub-agents and
+  the commands it ran with `hc run`, agent or shell alike) hang under it with
+  connectors, their address lines only where they work elsewhere than it; a
+  click opens one in its own peek dialog (`agent-peek`). Children start
+  folded, at every depth: a chevron follows the parent's name, and folded, a
+  pill counts its direct children in the color of the most urgent state
+  under it. A child that needs you boxes the nearest row drawn and asks
+  through it; a click on that question peeks the child. Open folds are kept
+  by terminal address (`agents.open` in the mod's storage), the 100 opened
+  last, until the app sees the terminal with children and then without
+  them or gone. A row's tooltip is off from a
   right-click until the pointer leaves it, so it can't come up over the
   row's menu.
 
-Folding a machine or a space eases its rows shut or open in GPUI's own
-transitions: the rows go one after another, each for its share of the
+Folding a machine, a space or a terminal's children eases its rows shut or
+open in GPUI's own transitions (a child row eases in a layer for each fold
+it is inside): the rows go one after another, each for its share of the
 height, so the group's edge moves as one. The list stays one flat column of
 rows (a card is its rows' backgrounds lined up), so a row can be scrolled to.
 

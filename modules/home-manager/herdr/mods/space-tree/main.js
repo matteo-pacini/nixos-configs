@@ -8,12 +8,13 @@
 //   shell or a full-screen program. It says what it is and its state, then
 //   where it works: the folder, and in a repo the checkout, branch and the
 //   branch's pull request. One that needs you shows what it asks, boxed in
-//   that state's color; one that has finished is boxed too. An agent's
-//   sub-agents hang under it, and a click opens one in its own peek dialog
-//   (the agent-peek mod).
-// Click a space to show it, a terminal to focus it, a machine or a space's
-// chevron to fold it; right-click for a menu; drag a space within its
-// machine. The header counts the agents that need you or are done; a click
+//   that state's color; one that has finished is boxed too. A terminal's hc
+//   children (sub-agents, commands it ran with `hc run`) hang under it,
+//   folded until its chevron opens them, and a click opens one in its own
+//   peek dialog (the agent-peek mod).
+// Click a space to show it, a terminal to focus it, a machine's, a space's or
+// a terminal's chevron to fold it; right-click for a menu; drag a space within
+// its machine. The header counts the agents that need you or are done; a click
 // goes to the next one. The header's and a machine's + open the New space
 // dialog.
 // The same mod draws its own overlays, by props: the agent menu ({ menu }),
@@ -51,7 +52,7 @@ const SHARED = new Set(Object.values(HOSTS).map((h) => h.drawing).filter((d, i, 
 const FALLBACK = 60000;
 // About how many characters of a folder fit on a row's second line.
 const FOLDER_CHARS = 34;
-// How long a machine's or a space's fold eases, in ms.
+// How long a fold eases, in ms.
 const SLIDE = 180;
 
 const ORANGE = MARK.ansi3;
@@ -194,8 +195,19 @@ export default class Tree extends View {
     this.menuOf = null; // the agent whose row was right-clicked, while the pointer is still on it
     this.machines = [];
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
-    // Folded spaces (`sp-<id>`) and agents whose sub-agents are folded (`ag-<address>`).
+    // Folded spaces (`sp-<id>`).
     this.closed = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
+    // Terminals' folds are kept in `agents.open` (below), where absent means
+    // folded, so `ag-<address>` entries here mean nothing and are dropped.
+    const stale = [...this.closed].filter((id) => id.startsWith("ag-"));
+    for (const id of stale) this.closed.delete(id);
+    if (stale.length) localStorage.setItem("folded", JSON.stringify([...this.closed]));
+    // Terminals whose hc children are shown, by address; any other is folded.
+    this.opened = new Set(JSON.parse(localStorage.getItem("agents.open") ?? "[]"));
+    // Open folds this app has seen with children while their machine's
+    // terminals were listed, with that machine listed ever since: the only
+    // ones readAgents may forget.
+    this.hadKids = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
     // Keep-warm failures already shown as a notification, by terminal.
@@ -205,7 +217,7 @@ export default class Tree extends View {
     this.natural = {}; // slide key -> its content's height when last drawn, for a fold's ease and the pinned heading
     this.keys = []; // the drawn rows' keys, top to bottom
     this.bands = []; // the machine headings drawn: { at (row index), m, machine, connected, folded, list }
-    this.motion = new Map(); // a fold easing: "sp-<id>" or "machine-<name>" -> { open, step }
+    this.motion = new Map(); // a fold easing: "sp-<id>", "ag-<address>" or "machine-<name>" -> { open, step }
     this.top = 0; // the list's scroll offset at the last look
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
@@ -783,34 +795,91 @@ export default class Tree extends View {
     }
   }
 
-  // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
-  subs(all, addr, lead = []) {
-    const kids = all.filter((k) => k.parent === addr && k.state === "live");
+  // The drawn live children of `addr`, depth first: a child's own children
+  // only while its fold is open or easing. Each has the tree lines in front
+  // of it and `chain`, the folds it is drawn inside, outermost first.
+  subs(addr, chain = [addr], lead = []) {
+    const kids = this.kids.get(addr) ?? [];
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
+      const open = this.opened.has(k.address) || this.motion.has(`ag-${k.address}`);
       return [
-        { t: k, lines: [...lead, last ? "└" : "├"] },
-        ...this.subs(all, k.address, [...lead, last ? "" : "│"]),
+        { t: k, lines: [...lead, last ? "└" : "├"], chain },
+        ...(open ? this.subs(k.address, [...chain, k.address], [...lead, last ? "" : "│"]) : []),
       ];
     });
   }
 
-  // Reads agents() and terminals() once for a render: `tops` (the agents with
-  // a row of their own), `byPane` (every agent by its pane) and each one's
-  // urgency (its own state or a sub-agent's, whichever is more urgent).
+  // Every live terminal under `addr`, drawn or not, depth first, each once
+  // (`seen`: those already met, so a loop of parents ends).
+  below(addr, seen = new Set([addr])) {
+    const kids = (this.kids.get(addr) ?? []).filter((k) => !seen.has(k.address));
+    for (const k of kids) seen.add(k.address);
+    return kids.flatMap((k) => [k, ...this.below(k.address, seen)]);
+  }
+
+  // The most urgent state of `own` and of `all`, the terminals under `addr`.
+  subtree(own, addr, all = this.below(addr)) {
+    return top([own, ...all.map((k) => kidStatus(k, this.listed))]);
+  }
+
+  // Reads agents() and terminals() once for a render: `kids` (each
+  // terminal's live children), `under` (the terminals drawn under a parent),
+  // `tops` (the agents with a row of their own), `shellTops` (the panes of
+  // shells with a row of their own and children), `byPane` (every agent by its
+  // pane) and each top row's urgency (its own state or a child's, whichever
+  // is more urgent).
   readAgents(now) {
     const list = agents(), all = terminals();
     this.all = all;
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     this.terms = new Map(all.map((k) => [k.address, k]));
+    this.kids = new Map();
+    for (const k of all) {
+      if (!k.parent || k.parent === k.address || k.state !== "live") continue;
+      if (!this.kids.has(k.parent)) this.kids.set(k.parent, []);
+      this.kids.get(k.parent).push(k);
+    }
     this.track(list, now);
     this.warn(list, all);
-    this.urgency = new Map(list.map((a) => [a.address,
-      top([a.status, ...this.subs(all, a.address).map((s) => kidStatus(s.t, this.listed))])]));
-    // A live sub-agent of a listed agent is drawn under its parent only.
-    this.tops = list.filter((a) => !(this.terms.get(a.address)?.state === "live" && this.listed.has(this.terms.get(a.address)?.parent)));
+    // A live child is drawn under its parent only, when that parent is drawn:
+    // it has a pane, or is under one that does.
+    this.under = new Set();
+    const anchored = this.ps.filter((p) => p.terminal).map((p) => p.terminal);
+    for (const addr of anchored) {
+      for (const k of this.kids.get(addr) ?? []) {
+        if (this.under.has(k.address)) continue;
+        this.under.add(k.address);
+        anchored.push(k.address);
+      }
+    }
+    this.urgency = new Map(list.map((a) => [a.address, this.subtree(a.status, a.address)]));
+    this.tops = list.filter((a) => !this.under.has(a.address));
     this.topSet = new Set(this.tops.map((a) => a.address));
     this.byPane = new Map(list.map((a) => [a.pane, a]));
+    this.shellTops = this.ps.filter((p) => p.terminal && !this.byPane.has(p.pane) && !this.under.has(p.terminal) && this.kids.has(p.terminal));
+    for (const p of this.shellTops) this.urgency.set(p.terminal, this.subtree(null, p.terminal));
+    // An open fold is forgotten once nothing is under it or its terminal has
+    // gone, so the next children start folded. A machine's terminals are
+    // listed only while its layout is ready, and another machine's only
+    // while it is connected too; even then, a ready layout doesn't mean
+    // terminals() is complete (at app start it can lag behind the layout).
+    // So a fold is forgotten only once it has been seen with children while
+    // its machine was listed; one never seen so is kept.
+    let pruned = false;
+    for (const addr of this.opened) {
+      const m = machineOf(addr);
+      const layout = machines().find((k) => (k.name ?? null) === m)?.layout;
+      const listedThere = layout === "ready" && (!m || this.machines.some((k) => k.name === m && k.state === "connected"));
+      if (!listedThere) this.hadKids.delete(addr);
+      else if (this.kids.has(addr)) this.hadKids.add(addr);
+      else if (this.hadKids.has(addr)) {
+        this.opened.delete(addr);
+        this.hadKids.delete(addr);
+        pruned = true;
+      }
+    }
+    if (pruned) localStorage.setItem("agents.open", JSON.stringify([...this.opened]));
   }
 
   // Stamps when each shell pane's front program changed: a running command's
@@ -826,11 +895,24 @@ export default class Tree extends View {
     for (const pane of Object.keys(this.ran)) if (!seen.has(pane)) delete this.ran[pane];
   }
 
+  // Folds or unfolds a space (`sp-<id>`) or a terminal's children
+  // (`ag-<address>`), eased.
   toggle(id, cx) {
-    const open = this.closed.has(id);
-    open ? this.closed.delete(id) : this.closed.add(id);
-    localStorage.setItem("folded", JSON.stringify([...this.closed]));
-    if (id.startsWith("sp-")) this.ease(id, open, cx);
+    let open;
+    if (id.startsWith("ag-")) {
+      const addr = id.slice(3);
+      open = !this.opened.has(addr);
+      open ? this.opened.add(addr) : this.opened.delete(addr);
+      // A fold whose terminal ended while the app was closed is never seen
+      // to end, so only the 100 opened last are kept.
+      if (this.opened.size > 100) this.opened.delete(this.opened.values().next().value);
+      localStorage.setItem("agents.open", JSON.stringify([...this.opened]));
+    } else {
+      open = this.closed.has(id);
+      open ? this.closed.delete(id) : this.closed.add(id);
+      localStorage.setItem("folded", JSON.stringify([...this.closed]));
+    }
+    this.ease(id, open, cx);
     cx.notify();
   }
 
@@ -857,7 +939,10 @@ export default class Tree extends View {
     if (this.folded.delete(to.machine)) localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
     if (this.closed.delete(to.space)) localStorage.setItem("folded", JSON.stringify([...this.closed]));
     this.reveal = to.a.address;
-    run("pane.focus", { pane: to.a.pane });
+    // A shell's row stands for what is under it: go to the terminal in that
+    // state where it has a pane of its own.
+    const under = to.shell && this.below(to.a.address).find((k) => kidStatus(k, this.listed) === status && this.ps.some((p) => p.terminal === k.address));
+    run("pane.focus", { pane: under ? this.ps.find((p) => p.terminal === under.address).pane : to.a.pane });
     cx.notify();
   }
 
@@ -869,10 +954,13 @@ export default class Tree extends View {
     return null;
   }
 
-  // The most urgent state among `spaces` and their agents.
+  // The most urgent state among `spaces`, their agents and what their
+  // shells started.
   rollup(list) {
     const ids = new Set(list.map((w) => w.id));
-    return top([...list.map((w) => w.status), ...this.tops.filter((a) => ids.has(a.space)).map((a) => this.urgency.get(a.address))]);
+    const shells = this.shellTops.filter((p) => list.some((w) => this.panesOf(w).includes(p)));
+    return top([...list.map((w) => w.status), ...this.tops.filter((a) => ids.has(a.space)).map((a) => this.urgency.get(a.address)),
+      ...shells.map((p) => this.urgency.get(p.terminal))]);
   }
 
   // A row's tooltip: the name in full, model and effort, context and prompt
@@ -911,8 +999,10 @@ export default class Tree extends View {
   //   4. needing you, what it asks.
   // Needing you or done, it is boxed in that state's color (fill +14, border
   // +40). `o`: { id, pic, name, mono, quiet (name in muted), chips, side,
-  // place ({ cwd, g } or null), warm, ask, tone ("blocked" | "done" | null),
-  // shown, click, menu (right-click), tip }.
+  // place ({ cwd, g } or null), warm, ask, peek (the address a click on the
+  // question opens, when a child asks), tone ("blocked" | "done" | null),
+  // shown, inside (the focused terminal is folded under it), click, menu
+  // (right-click), tip }.
   row(t, o) {
     const mono = settings().font_family ?? "JetBrains Mono";
     const color = o.tone === "blocked" ? t.blocked : o.tone === "done" ? (t.done ?? t.dim) : null;
@@ -941,6 +1031,7 @@ export default class Tree extends View {
         cx.notify();
       })
       .when(Boolean(o.tip) && this.menuOf !== o.id, (el) => el.tooltip(o.tip))
+      .when(Boolean(o.inside), (el) => el.child(div().absolute().left(2).top(10).bottom(10).w(2).rounded(1).bg(t.accent)))
       .child(div().absolute().left(color ? 9 : 10).top(color ? 11 : 12).size(14).child(o.pic ?? div()))
       .child(h_flex().h(20).gap(7).items_center().min_w(0)
         .child(name.child(o.name))
@@ -952,7 +1043,7 @@ export default class Tree extends View {
         .child(div().flex_1())
         .when(Boolean(o.warm), (el) => el.child(o.warm))))
       .when(Boolean(b), (el) => el.child(this.checkout(t, o.id, b, pr, mono)))
-      .when(o.tone === "blocked", (el) => el.child(this.question(t, o.ask, mono)));
+      .when(o.tone === "blocked", (el) => el.child(this.question(t, o.ask, mono, o.peek && `ask-${o.id}`, () => peekAgent(o.peek))));
   }
 
   // A folder name, its slashes in dim; inner folders give way first.
@@ -1002,9 +1093,11 @@ export default class Tree extends View {
 
   // What an agent that needs you asks: a tool's name, then what it would
   // run in mono ("Bash: nix build …"); "Needs you" when it said nothing.
-  question(t, ask, mono) {
+  // `id`: set when a click on it does `click` instead of the row's.
+  question(t, ask, mono, id, click) {
     const m = ask?.match(/^([A-Za-z][\w ]*): (.+)$/);
     return h_flex().mt(4).h(18).gap(4).items_center().min_w(0).overflow_hidden().text_size(12).font_medium().text_color(t.blocked)
+      .when(Boolean(id), (el) => el.id(id).on_click((_e, cx) => { cx.stop_propagation(); click(); }))
       .when(!m, (el) => el.child(div().min_w(0).truncate().child(ask || "Needs you")))
       .when(Boolean(m), (el) => el
         .child(div().flex_none().child(m?.[1] ?? ""))
@@ -1016,48 +1109,90 @@ export default class Tree extends View {
     return key ? { cwd: JSON.parse(key)[1], g: this.git[key] ?? null } : null;
   }
 
-  // An agent's row (`a`, in pane `p`) and its sub-agents' rows. The agent's
-  // fold chevron follows its name; folded, how many are under it.
+  // A parent row's fold, `own` its own state (null for a shell): `chips`,
+  // the chevron that follows its name; folded, `pill`, how many children
+  // it has in place of its state mark, `state`, the most urgent under it,
+  // `kid`, the first hidden child that needs you, and `inside`, whether the
+  // focused terminal is hidden under it. Open, or with no children, its
+  // state is its own: drawn children show theirs.
+  fold(t, addr, own) {
+    const kids = this.kids.get(addr) ?? [];
+    const key = `ag-${addr}`;
+    const open = this.opened.has(addr);
+    const chips = kids.length ? [div().id(`fold-${key}`).flex_none().flex().items_center()
+      .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(key, cx); })
+      .child(this.chevron(open, t))] : [];
+    if (open || !kids.length) return { chips, pill: null, state: own, kid: null, inside: false };
+    const all = this.below(addr);
+    const state = this.subtree(own, addr, all);
+    const needs = all.filter((k) => kidStatus(k, this.listed) === "blocked");
+    const f = focused()?.agent;
+    return { chips, pill: this.countPill(t, addr, state, kids.length, all.length, needs.length), state,
+      kid: state === "blocked" && own !== "blocked" ? needs[0] : null, inside: Boolean(f) && all.some((k) => k.address === f) };
+  }
+
+  // A folded row's count of its direct children, in place of its state
+  // mark, in the color of `status`, the most urgent under it; quiet when
+  // that is idle. `all`: how many are under it at any depth, `needs`: how
+  // many of those need you. A click unfolds it.
+  countPill(t, address, status, n, all, needs) {
+    const loud = status === "blocked" || status === "done" || status === "working";
+    const color = status === "done" ? (t.done ?? t.dim) : t[status];
+    const tip = [`${n} ${n === 1 ? "child" : "children"}`, all > n ? `${all} in all` : "", needs ? `${needs} need${needs === 1 ? "s" : ""} you` : ""];
+    return div().id(`count-${address}`).flex_none().px(6).h(18).rounded(5).flex().items_center()
+      .bg(loud ? color + "26" : t.hover).text_size(10.5).font_semibold().text_color(loud ? color : t.muted)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(`ag-${address}`, cx); })
+      .tooltip(tip.filter(Boolean).join(" · ")).child(n > 99 ? "99+" : String(n));
+  }
+
+  // What `kid`, a hidden child that needs you, asks, as the question of the
+  // row it is folded under: "<its name>: <what it asks>", or "<its name>:
+  // error" when it failed saying nothing; null when it said nothing.
+  asked(kid) {
+    const ask = kid.labels?.["agent.ask"] || ((this.listed.get(kid.address) ?? kid.status) === "error" ? "error" : null);
+    return ask ? `${kid.labels?.[NAME] || kid.name || "Sub-agent"}: ${ask}` : null;
+  }
+
+  // `row`, the row of terminal `addr`, then its children's rows while its
+  // fold is open or easing: each { el, sub (its subs() entry) }.
+  family(t, addr, row, now) {
+    const open = this.opened.has(addr) || this.motion.has(`ag-${addr}`);
+    return [{ el: row }, ...(open ? this.subs(addr).map((s) => ({ el: this.subRow(t, s, now), sub: s })) : [])];
+  }
+
+  // An agent's row (`a`, in pane `p`) and its children's rows (family()).
   agentRows(t, a, p, now, cx) {
     const key = `ag-${a.address}`;
     const term = this.terms.get(a.address);
     const labels = term?.labels;
     const name = agentName(a, term);
-    const urgency = this.urgency.get(a.address);
-    const subs = this.subs(this.all, a.address);
     const inside = parseSubagents(labels).length;
-    const open = !this.closed.has(key);
+    const fold = this.fold(t, a.address, a.status);
+    const state = fold.state;
     const when = this.changed[a.address]?.at;
     const { latest, outdated, session } = agentVersion(a.app, a.address, labels, cx);
     const restart = outdated && session ? { app: a.app, latest, session } : null;
-    // A sub-agent waiting on you asks through its parent's box.
-    const kid = urgency === "blocked" && a.status !== "blocked"
-      ? subs.map((s) => s.t).find((k) => kidStatus(k, this.listed) === "blocked")
-      : null;
-    const ask = (kid?.labels ?? labels)?.["agent.ask"];
     const place = this.placeOf(this.paneKey(p));
     const chips = [
-      ...(subs.length ? [div().id(`fold-${key}`).flex_none().flex().items_center().gap(3)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(key, cx); })
-        .child(this.chevron(open, t))
-        .when(!open, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(subs.length))))] : []),
+      ...fold.chips,
       ...(inside > 0 ? [h_flex().id(`inner-${a.address}`).flex_none().h(16).px(5).gap(3).items_center().rounded(4)
         .bg(t.hover).text_size(10.5).text_color(t.muted)
         .child(svg("mods/space-tree/subagents.svg").size(10).flex_none())
         .child(String(inside))] : []),
     ];
     const row = this.row(t, {
-      id: key, pic: icon(a.program, 14, t.muted), name, quiet: urgency === "idle" && !a.focused, chips,
-      side: [div().flex_none().text_size(11.5).text_color(t.muted).child(when ? duration(now - when) : ""), stateMark(t, urgency)],
-      place, warm: this.warmth(t, urgency, labels, now),
-      ask: ask ? (kid ? `${kid.labels?.[NAME] || kid.name || "Sub-agent"}: ${ask}` : ask) : null,
-      tone: urgency === "blocked" || urgency === "done" ? urgency : null,
-      shown: a.focused,
+      id: key, pic: icon(a.program, 14, t.muted), name, quiet: state === "idle" && !a.focused, chips,
+      side: [div().flex_none().text_size(11.5).text_color(t.muted).child(when ? duration(now - when) : ""), fold.pill ?? stateMark(t, state)],
+      place, warm: this.warmth(t, state, labels, now),
+      ask: fold.kid ? this.asked(fold.kid) : labels?.["agent.ask"] ?? null,
+      peek: fold.kid?.address,
+      tone: state === "blocked" || state === "done" ? state : null,
+      shown: a.focused, inside: fold.inside,
       click: () => run("pane.focus", { pane: a.pane }),
       menu: () => this.agentMenu(a, restart),
       tip: this.details(name, labels, now, outdated, latest, isClaude(a)),
     });
-    return [row, ...(open ? subs.map((s) => this.subRow(t, s, now)) : [])];
+    return this.family(t, a.address, row, now);
   }
 
   // On a kept-warm agent's folder line, the cache time left; an agent whose
@@ -1080,9 +1215,10 @@ export default class Tree extends View {
 
   // A shell or a full-screen program in pane `p`. A shell at its prompt is
   // quiet; one running a command shows the command in mono and how long it
-  // has run. Shells have no agent state.
+  // has run. Shells have no agent state: folded, one shows its children's.
   shellRow(t, p, now) {
     const term = this.terms.get(p.terminal);
+    const fold = this.fold(t, p.terminal, null);
     const front = !p.program?.shell;
     const full = front && p.scroll === null;
     const running = front && !full;
@@ -1091,32 +1227,39 @@ export default class Tree extends View {
     const name = p.name || (full ? p.program?.name || title : running ? title || p.program?.name : paneName(p, term)) || "shell";
     const since = this.ran[p.pane]?.at;
     return this.row(t, {
-      id: `pane-${p.pane}`, pic: icon(p.program, 14, t.muted), name, mono: running && !p.name, quiet: !front && !p.focused,
-      side: running && since ? [div().flex_none().text_size(11.5).text_color(t.muted).child(duration(now - since)),
-        svg("mods/space-tree/timer.svg").size(14).flex_none().text_color(t.muted)] : [],
+      id: `pane-${p.pane}`, pic: icon(p.program, 14, t.muted), name, mono: running && !p.name, quiet: !front && !p.focused, chips: fold.chips,
+      side: [...(running && since ? [div().flex_none().text_size(11.5).text_color(t.muted).child(duration(now - since)),
+        svg("mods/space-tree/timer.svg").size(14).flex_none().text_color(t.muted)] : []), ...(fold.pill ? [fold.pill] : [])],
       place: this.placeOf(this.paneKey(p)),
-      shown: p.focused,
+      ask: fold.kid ? this.asked(fold.kid) : null, peek: fold.kid?.address,
+      tone: fold.state === "blocked" ? "blocked" : null,
+      shown: p.focused, inside: fold.inside,
       click: () => run("pane.focus", { pane: p.pane }),
       tip: [name, title && title !== name ? title : "", "Right-click the pane for options"].filter(Boolean).join("\n"),
     });
   }
 
   // A sub-agent, indented under its parent with a connector. Its folder and
-  // checkout lines show only where it works elsewhere than its parent.
+  // checkout lines show only where it works elsewhere than its parent. It
+  // folds its own children as a top row does; needing you, it is boxed.
   subRow(t, s, now) {
     const k = s.t;
     const on = k.address === focused()?.agent;
-    const status = kidStatus(k, this.listed);
+    const own = kidStatus(k, this.listed);
+    const fold = this.fold(t, k.address, own);
+    const status = fold.state;
     const key = this.keyOf(k.address);
     const same = key === this.keyOf(k.parent);
     const warm = Boolean(k.labels?.[KEEP]);
     const flame = warm ? svg("mods/space-tree/warm.svg").size(12).flex_none().text_color(t.ansi2) : null;
     const row = this.row(t, {
       id: `sub-${k.address}`, pic: icon(k.program, 14, t.muted),
-      name: k.labels?.[NAME] || k.name || k.template || k.program?.name || k.address, quiet: status === "idle" && !on,
-      side: [...(same && flame ? [flame] : []), stateMark(t, status)],
+      name: k.labels?.[NAME] || k.name || k.template || k.program?.name || k.address, quiet: status === "idle" && !on, chips: fold.chips,
+      side: [...(same && flame ? [flame] : []), fold.pill ?? stateMark(t, status)],
       place: same ? null : this.placeOf(key), warm: same ? null : flame,
-      shown: on,
+      ask: fold.kid ? this.asked(fold.kid) : k.labels?.["agent.ask"] ?? null, peek: fold.kid?.address,
+      tone: status === "blocked" ? "blocked" : null,
+      shown: on, inside: fold.inside,
       click: () => peekAgent(k.address),
       menu: () => this.subMenu(k),
     });
@@ -1374,7 +1517,9 @@ export default class Tree extends View {
       .child(svg("mods/workspace-chrome/plus.svg").size(12)).when(!collapsed, (el) => el.child("New space there"));
     // `el` easing with the fold of `group`, while that group is in
     // this.motion: its height runs between 0 and its content's last drawn
-    // height, kept under `key`; a row never drawn before only fades. `at`:
+    // height, kept under `key`. A row never drawn before opens from a frame
+    // drawn shut with its content laid out under it, which measures it; one
+    // that comes once the ease has started only fades. `at`:
     // where the row starts in the group, `total`: the group's height. The
     // rows go one after another, each for its share of the height, so the
     // group's edge moves as one: down opening, up shutting, easing out over
@@ -1389,13 +1534,14 @@ export default class Tree extends View {
       if (!mo) return box.child(inner);
       const shown = mo.open === Boolean(mo.step);
       const full = this.natural[key];
+      const measure = full === undefined && mo.open && !mo.step;
       const len = full ?? 0;
       // The time the edge, easing out, reaches `d` of the way.
       const when = (d) => SLIDE * (1 - Math.sqrt(1 - Math.min(1, d / total)));
       const gone = mo.open ? at : total - at - len;
       const policy = total ? { duration: Math.max(1, when(gone + len) - when(gone)), delay: when(gone), easing: "linear" } : SLIDE;
       return box.opacity(shown ? 1 : 0).transition("opacity", policy)
-        .when(full !== undefined, (b) => b.h(shown ? full : 0).overflow_hidden().transition("height", policy))
+        .when(full !== undefined || measure, (b) => b.h(shown ? full : 0).overflow_hidden().transition("height", policy))
         .child(inner);
     };
     // A space's rows make one card in its colour, faint enough that a red
@@ -1416,11 +1562,16 @@ export default class Tree extends View {
       groups.push(group);
     };
     this.bands = [];
-    // Notes every agent in `order`, whether drawn or not.
+    // Notes every agent in `order`, whether drawn or not, and every shell
+    // with children (`shell`), which stands for the agents under it.
     const note = (m, w, draw) => {
       for (const p of this.panesOf(w)) {
         const a = this.byPane.get(p.pane);
-        if (a && this.topSet.has(a.address)) this.order.push({ a, machine: m, space: `sp-${w.id}`, at: draw ? out.length : out.length - 1 });
+        const at = draw ? out.length : out.length - 1;
+        if (a && this.topSet.has(a.address)) this.order.push({ a, machine: m, space: `sp-${w.id}`, at });
+        // A shell has focus, for the chips, while any terminal under it does.
+        else if (this.shellTops.includes(p)) this.order.push({ a: { address: p.terminal, pane: p.pane,
+          focused: p.focused || this.below(p.terminal).some((k) => this.ps.some((q) => q.terminal === k.address && q.focused)) }, shell: true, machine: m, space: `sp-${w.id}`, at });
       }
     };
     const listed = sp.map((w, i) => ({ w, i }));
@@ -1453,11 +1604,8 @@ export default class Tree extends View {
       for (const { w } of mine) {
         const id = `sp-${w.id}`;
         const open = !this.closed.has(id) || this.motion.has(id);
-        const ps = this.panesOf(w).filter((p) => {
-          const a = this.byPane.get(p.pane);
-          // A sub-agent kept as a pane is drawn under its parent.
-          return !a || this.topSet.has(a.address);
-        });
+        // A child kept as a pane is drawn under its parent.
+        const ps = this.panesOf(w).filter((p) => !this.under.has(p.terminal));
         // A machine that is away keeps its spaces, dimmed, without terminals.
         const draw = !hidden && open && connected;
         if (hidden) {
@@ -1467,19 +1615,31 @@ export default class Tree extends View {
         const color = spaceColor(w.id, t);
         const rows = draw ? ps.flatMap((p) => {
           const a = this.byPane.get(p.pane);
-          const els = a ? this.agentRows(t, a, p, now, cx) : [this.shellRow(t, p, now)];
-          return els.map((el, i) => ({ el, key: `${w.id}:${p.pane}${i ? `:${i}` : ""}` }));
+          const els = a ? this.agentRows(t, a, p, now, cx) : this.family(t, p.terminal, this.shellRow(t, p, now), now);
+          // A child's key has its address, so its height stays its own as others come and go.
+          return els.map(({ el, sub }) => ({ el, key: `${w.id}:${p.pane}${sub ? `:${sub.t.address}` : ""}`, chain: sub?.chain ?? [] }));
         }) : [];
         push(`gap-${w.id}`, div().flex_none().h(6), mg);
         push(id, piece(this.spaceRow(t, w, m, n++, ps.length, !connected), color, true, !rows.length), mg);
         note(m, w, draw);
         const fit = (r) => this.natural[`s:${r.key}`] ?? 0;
         const total = rows.reduce((sum, r) => sum + fit(r), 0);
+        // A child row eases with every fold it is drawn inside, each a layer
+        // inside the space's, outermost first: `a:<parent>|<row key>`.
+        const fitIn = (a, r) => this.natural[`a:${a}|${r.key}`] ?? 0;
+        const heights = {}, tops = {}; // a parent's fold's height; where its next row starts
+        for (const r of rows) for (const a of r.chain) heights[a] = (heights[a] ?? 0) + fitIn(a, r);
         let at = 0;
         for (const [i, r] of rows.entries()) {
           const from = at;
           at += fit(r);
-          push(r.key, piece(r.el, color, false, i === rows.length - 1, (c) => slide(c, `s:${r.key}`, id, from, total)), mg);
+          const starts = r.chain.map((a) => {
+            const start = tops[a] ?? 0;
+            tops[a] = start + fitIn(a, r);
+            return start;
+          });
+          const inner = (c) => r.chain.reduceRight((el, a, j) => slide(el, `a:${a}|${r.key}`, `ag-${a}`, starts[j], heights[a]), c);
+          push(r.key, piece(r.el, color, false, i === rows.length - 1, (c) => slide(inner(c), `s:${r.key}`, id, from, total)), mg);
         }
       }
     }
@@ -1519,14 +1679,14 @@ export default class Tree extends View {
     this.readShells(now);
     const rows = this.rows(t, collapsed, now, cx);
     const pin = collapsed ? null : this.pinned();
-    setAgentOrder(this.order.map((o) => o.a.address));
+    setAgentOrder(this.order.flatMap((o) => (o.shell ? this.below(o.a.address).filter((k) => this.listed.has(k.address)).map((k) => k.address) : [o.a.address])));
     // goTo opened the agent's machine and space, so its own row is drawn now.
     if (this.reveal) {
       const at = this.order.find((o) => o.a.address === this.reveal)?.at;
       if (at !== undefined) this.scroll.scroll_to_item(at);
       this.reveal = null;
     }
-    const count = (status) => this.tops.filter((a) => this.urgency.get(a.address) === status).length;
+    const count = (status) => [...this.tops.map((a) => a.address), ...this.shellTops.map((p) => p.terminal)].filter((addr) => this.urgency.get(addr) === status).length;
     const chip = (status, n, text) => div().id(`chip-${status}`).flex_none().px(6).h(18).rounded(5).flex().items_center()
       .bg(t[status] + "26").text_size(10.5).font_semibold().text_color(t[status]).cursor_pointer()
       .hover((s) => s.bg(t[status] + "40"))
