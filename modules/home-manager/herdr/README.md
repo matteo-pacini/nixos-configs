@@ -379,6 +379,20 @@ old space, with a notification. A terminal under another is off, saying
 what it goes with; so is one on another machine, and one with no other space
 to go to.
 
+**Worktree** (`lib/worktrees.js`), in the agent menu after Send to space for
+Claude Code, Codex and opencode, starts another agent of the same kind in a
+checkout of the repo the agent works in, as a new tab in its space; the agent
+itself is left as it is, nothing sent to it. It is left out where the sidebar
+found no repo, and off while git is unknown and the agent's machine is away.
+Its popup (`pane-menu`'s `{ worktree }`) asks git afresh on every open, in one
+`sh -c` with a 15 s limit: the agent's own checkout first (`here`, off), then
+the main one, then the rest by their branch's last commit, those whose folder
+is gone last and off; at most 10. Each row's second line has the path, how
+many files changed there (a second probe, after the list) and the other
+agents working in it. A click runs `tab.new` with knownAgents' `run` for the
+agent's program, else its command; New worktree… opens the shipped
+`worktree` dialog with that command, which makes a new space.
+
 The header's + and a machine's + open the **New space** dialog: a name
 (required) and the folder its first terminal starts in, at first the focused
 terminal's when that is on the same machine, else home. On this computer

@@ -113,8 +113,9 @@ exit 0
 `;
 
 /** Runs a probe script in `cwd` on `on`: { code, stdout, stderr }. Rejects
- *  when the machine is away or has no `sh`. */
-export const sh = (script, cwd, on, args = []) => exec("sh", ["-c", script, "sh", ...args], { cwd, on });
+ *  when the machine is away, has no `sh`, or `timeout` ms (exec's default
+ *  when left out) go by. */
+export const sh = (script, cwd, on, args = [], timeout) => exec("sh", ["-c", script, "sh", ...args], { cwd, on, ...(timeout ? { timeout } : {}) });
 
 /** What git said went wrong: its first `fatal:` or `error:` line (the advice
  *  after it is no use in one line), else its last line; prefix dropped. */

@@ -253,3 +253,11 @@ test("failure copy names where you are, the stash and the kept branch", () => {
   // A failed fetch ends in advice; the fatal line is what went wrong.
   assert.equal(lastLine("fatal: '/x' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"), "'/x' does not appear to be a git repository");
 });
+
+test("sh passes a timeout through to exec, and leaves exec's default alone without one", async () => {
+  const seen = [];
+  mock({ exec: async (_cmd, _args, opts) => { seen.push(opts); return { code: 0, stdout: "", stderr: "" }; } });
+  await sh("true", "/w", "nexus", [], 15000);
+  await sh("true", "/w", null);
+  assert.deepEqual(seen, [{ cwd: "/w", on: "nexus", timeout: 15000 }, { cwd: "/w", on: null }]);
+});

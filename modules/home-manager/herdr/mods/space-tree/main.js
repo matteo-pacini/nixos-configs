@@ -27,6 +27,7 @@ import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, hc, exec, theme, shared, setShared, setAgentOrder, settings, watchFolder, window, layout, notify, props, pickFolder } from "herdr";
 import { icon, find, narrow, stateMark, MARK, spaceColor } from "./lib/ui.js";
 import { JOB, sendPlan, sendItem, send } from "./lib/send.js";
+import { worktreeItem } from "./lib/worktrees.js";
 import { copy } from "./lib/context.js";
 import { paneCwd, placeKey, badge, folderName, shortFolder } from "./lib/place.js";
 import { HOSTS, SELF } from "./lib/hosts.js";
@@ -102,6 +103,7 @@ function agentItems(p) {
     ...(p.restart ? [{ label: `Restart on ${p.restart.latest}`, icon: "terminal", disabled: p.busy, hint: p.busy ? "wait for idle" : "resume",
       act: () => restartAgent(p.menu, APPS[p.restart.app], p.restart.session) }] : []),
     sendItem(p.menu),
+    ...(APPS[p.app] && p.git !== "none" ? [worktreeItem(p)] : []),
     ...endItems(p, true),
   ];
 }
@@ -363,9 +365,12 @@ export default class Tree extends View {
   }
 
   // `restart`: { app, latest, session } when this agent is older than the installed one.
+  // `git`: what the sidebar knows of its folder, "repo", "none" or "unknown".
   agentMenu(a, restart = null) {
+    const key = this.keyOf(a.address);
     const p = { menu: a.address, value: renameValue(a, this.terms.get(a.address)), claude: isClaude(a), blocked: a.status === "blocked",
-      restart, busy: a.status === "blocked" || a.status === "working", app: a.app };
+      restart, busy: a.status === "blocked" || a.status === "working", app: a.app,
+      git: this.git[key] ? "repo" : key in this.git && !this.unsure.has(key) ? "none" : "unknown" };
     openOverlay({ mod: "space-tree", kind: "popup", width: 220, height: menuHeight(menuItems(p)), props: p });
   }
 
@@ -396,7 +401,7 @@ export default class Tree extends View {
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at <= 0 ? list.length : this.at) - 1;
-        else if (e.key === "enter") this.chooseMenu(this.at);
+        else if (e.key === "enter" || (e.key === "right" && list[this.at]?.hint === "▸")) this.chooseMenu(this.at);
         else if (e.key === "escape") closeOverlay(p.overlay);
         else return;
         cx.notify();

@@ -449,24 +449,26 @@ test("a pane's turn ending looks again at its place and the others in its repo",
 const oneAgent = (status = "idle", labels = {}, extra = {}) => ({ ...repoWorld(), agents: [agent("t1", "wt1", status)],
   terminals: [{ address: "t1", name: "lead", state: "live", labels, report: { app: "codex" } }], ...extra });
 
-test("the agent menu has Send to space, then a line, Quit with the app's quit and Close", async () => {
+test("the agent menu has Send to space, Worktree, then a line, Quit with the app's quit and Close", async () => {
   const { view, cx } = await start(oneAgent());
   calls.length = 0;
   find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
   const [spec] = opened();
-  assert.equal(spec.height, 4 * 31 + 10 + 9, "Rename, Send to space, Quit, Close and one line");
+  assert.equal(spec.height, 5 * 31 + 10 + 9, "Rename, Send to space, Worktree, Quit, Close and one line");
+  assert.equal(spec.props.git, "repo", "the sidebar knows its folder is a checkout");
   const menu = await start({ ...oneAgent(), props: { ...spec.props, overlay: "ov" } });
   const tree = menu.view.render(menu.cx);
   assert.deepEqual(texts(find(tree, "tm-1")), ["Send to space", "▸"]);
-  assert.deepEqual(texts(find(tree, "tm-2")), ["Quit", "/quit"]);
-  assert.deepEqual(texts(find(tree, "tm-3")), ["Close"]);
-  assert.equal(find(tree, "tm-2").arg, undefined);
+  assert.deepEqual(texts(find(tree, "tm-2")), ["Worktree", "▸"]);
+  assert.deepEqual(texts(find(tree, "tm-3")), ["Quit", "/quit"]);
+  assert.deepEqual(texts(find(tree, "tm-4")), ["Close"]);
+  assert.equal(find(tree, "tm-3").arg, undefined);
   assert.ok(JSON.stringify(tree).includes("mods/space-tree/log-out.svg"));
 });
 
 test("Quit is off, saying why, while the agent needs you", async () => {
   const { view, cx } = await start({ ...oneAgent("blocked"), props: { menu: "t1", app: "codex", blocked: true, overlay: "ov" } });
-  const quit = find(view.render(cx), "tm-2");
+  const quit = find(view.render(cx), "tm-3");
   assert.deepEqual(texts(quit), ["Quit", "needs you"]);
   assert.equal(quit.on.on_click, undefined);
 });
@@ -475,7 +477,7 @@ test("Quit on an idle agent opens the dialog already running; on a working one, 
   for (const [status, start_] of [["idle", true], ["working", false]]) {
     const { view, cx } = await start({ ...oneAgent(status), props: { menu: "t1", app: "codex", overlay: "ov" } });
     calls.length = 0;
-    find(view.render(cx), "tm-2").on.on_click({}, cx);
+    find(view.render(cx), "tm-3").on.on_click({}, cx);
     assert.deepEqual(calls.map(([n]) => n).filter((n) => n.endsWith("Overlay")), ["closeOverlay", "openOverlay"], "the popup closes first");
     const [spec] = opened();
     assert.deepEqual({ ...spec, height: 0 }, { mod: "space-tree", kind: "dialog", width: 420, height: 0, props: { end: { verb: "quit", address: "t1", start: start_ } } }, status);
@@ -515,6 +517,64 @@ test("a menu that starts with Quit opens with nothing selected; ↓ and ↑ star
   calls.length = 0;
   find(view.render(cx), "tree-menu").on.on_key_down({ key: "enter" }, cx);
   assert.deepEqual(opened().map((o) => Object.keys(o.props)), [["rename", "value", "claude"]]);
+});
+
+// The labels of the agent menu `props` opens, in order.
+async function menuLabels(world, props) {
+  const { view, cx } = await start({ ...world, props: { ...props, overlay: "ov" } });
+  const tree = view.render(cx);
+  const out = [];
+  for (let i = 0; find(tree, `tm-${i}`); i++) out.push(texts(find(tree, `tm-${i}`))[0]);
+  return out;
+}
+
+test("Worktree follows Send to space for Claude Code, Codex and opencode; not for pi", async () => {
+  assert.deepEqual(await menuLabels(oneAgent(), { menu: "t1", app: "claude-code", claude: true, git: "repo" }),
+    ["Rename", "Clear", "Compact", "Send to space", "Worktree", "Quit", "Close"]);
+  for (const app of ["codex", "opencode"])
+    assert.deepEqual(await menuLabels(oneAgent(), { menu: "t1", app, git: "repo" }), ["Rename", "Send to space", "Worktree", "Quit", "Close"], app);
+  assert.deepEqual(await menuLabels(oneAgent(), { menu: "t1", app: "pi", git: "repo" }), ["Rename", "Send to space", "Close"]);
+});
+
+test("the agent menu's git: none hides Worktree, unknown keeps it, and on a machine that is away it is off saying so", async () => {
+  // t1 works in games, which the sidebar found is no repo.
+  const games = { ...oneAgent(), agents: [agent("t1", "games")] };
+  const { view, cx } = await start(games);
+  calls.length = 0;
+  find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
+  const none = opened()[0].props;
+  // Asked, but git couldn't answer: unknown.
+  view.unsure.add(key(`${HOME}/games`));
+  calls.length = 0;
+  find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
+  const unknown = opened()[0].props;
+  assert.deepEqual([none.git, unknown.git], ["none", "unknown"]);
+  assert.ok(!(await menuLabels(games, none)).includes("Worktree"));
+  assert.ok((await menuLabels(games, unknown)).includes("Worktree"));
+  // Unknown on a machine that is away: off, saying why. Known as a repo there: on.
+  const away = { ...oneAgent(), mock: { machines: () => [{ name: "nexus", layout: "unavailable" }] } };
+  const off = await start({ ...away, props: { menu: "nexus/t1", app: "codex", git: "unknown", overlay: "ov" } });
+  const item = find(off.view.render(off.cx), "tm-2");
+  assert.deepEqual(texts(item), ["Worktree", "nexus is away"]);
+  assert.equal(item.on.on_click, undefined);
+  const on = await start({ ...away, props: { menu: "nexus/t1", app: "codex", git: "repo", overlay: "ov" } });
+  assert.deepEqual(texts(find(on.view.render(on.cx), "tm-2")), ["Worktree", "▸"]);
+  // This computer is never away.
+  const here = await start({ ...oneAgent(), mock: { machines: () => [{ name: null, layout: "unavailable" }] }, props: { menu: "t1", app: "codex", git: "unknown", overlay: "ov" } });
+  assert.deepEqual(texts(find(here.view.render(here.cx), "tm-2")), ["Worktree", "▸"]);
+});
+
+test("Worktree opens pane-menu's popup of checkouts for the agent; → opens a ▸ item, and does nothing on any other", async () => {
+  const press = async (...pressed) => {
+    const { view, cx } = await start({ ...oneAgent(), props: { menu: "t1", app: "codex", git: "repo", overlay: "ov" } });
+    calls.length = 0;
+    for (const k of pressed) find(view.render(cx), "tree-menu").on.on_key_down({ key: k }, cx);
+    return opened();
+  };
+  assert.deepEqual(await press("down", "down", "right"),
+    [{ mod: "pane-menu", kind: "popup", width: 320, height: 10 * 44 + 2 * 31 + 10 + 9 + 50, props: { worktree: { terminal: "t1" } } }]);
+  assert.deepEqual((await press("down", "right")).map((o) => Object.keys(o.props)), [["send"]], "Send to space too");
+  assert.deepEqual(await press("right"), [], "Rename is no ▸");
 });
 
 test("Claude Code's own sub-agents show as a chip with their count, and in the tooltip", async () => {
