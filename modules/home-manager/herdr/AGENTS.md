@@ -23,6 +23,8 @@ The **Herdr** design canvas is the visual reference:
 - Its **Sidebar tree** page holds every row of `space-tree` in every state
   (terminal rows, machine headings, the pinned heading), the New space
   dialog, what each row does, and the tree as built.
+- Its **Send to space** page holds the menus' item, its popup of spaces
+  and every state, and the move as built.
 - Its **Side panels** page holds `nixpkgs-prs`.
 - Its **Back to master** page holds the pane menu's item and the
   `back-to-master` dialog in every state.
@@ -61,7 +63,7 @@ Rules the mods follow, and new ones should too:
 
 - **Theme tokens, never hexes** (`t.chrome`, `t.popover`, `t.dim`,
   `t.ansi5`…), so every theme works; `tests/js/theme.test.mjs` allows only
-  `MARK` in `space-tree` and the avatar letter `#ffffff`.
+  `MARK` (`lib/ui.js`) and the avatar letter `#ffffff`.
 - **Fixed meanings:**
   - `ansi2` is ahead, connected or OK;
   - `ansi3` is behind or a caution;

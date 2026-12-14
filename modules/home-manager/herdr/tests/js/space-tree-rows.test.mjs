@@ -48,7 +48,7 @@ async function start(world) {
   });
   const tasks = [];
   const timers = []; // cx.timer.after's { ms, fn }, in the order they were set
-  const cx = { timer: { every() {}, after: (ms, fn) => timers.push({ ms, fn }) }, spawn: (fn) => tasks.push(fn(cx)), notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }) };
+  const cx = { timer: { every() {}, after: (ms, fn) => timers.push({ ms, fn }) }, spawn: (fn) => tasks.push(fn(cx)), sleep: async () => {}, notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }) };
   const view = new Tree();
   view.init({}, cx);
   await Promise.all(tasks);
@@ -449,23 +449,24 @@ test("a pane's turn ending looks again at its place and the others in its repo",
 const oneAgent = (status = "idle", labels = {}, extra = {}) => ({ ...repoWorld(), agents: [agent("t1", "wt1", status)],
   terminals: [{ address: "t1", name: "lead", state: "live", labels, report: { app: "codex" } }], ...extra });
 
-test("the agent menu ends with a line, then Quit with the app's quit and Close", async () => {
+test("the agent menu has Send to space, then a line, Quit with the app's quit and Close", async () => {
   const { view, cx } = await start(oneAgent());
   calls.length = 0;
   find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
   const [spec] = opened();
-  assert.equal(spec.height, 3 * 31 + 10 + 9, "Rename, Quit, Close and one line");
+  assert.equal(spec.height, 4 * 31 + 10 + 9, "Rename, Send to space, Quit, Close and one line");
   const menu = await start({ ...oneAgent(), props: { ...spec.props, overlay: "ov" } });
   const tree = menu.view.render(menu.cx);
-  assert.deepEqual(texts(find(tree, "tm-1")), ["Quit", "/quit"]);
-  assert.deepEqual(texts(find(tree, "tm-2")), ["Close"]);
-  assert.equal(find(tree, "tm-1").arg, undefined);
+  assert.deepEqual(texts(find(tree, "tm-1")), ["Send to space", "▸"]);
+  assert.deepEqual(texts(find(tree, "tm-2")), ["Quit", "/quit"]);
+  assert.deepEqual(texts(find(tree, "tm-3")), ["Close"]);
+  assert.equal(find(tree, "tm-2").arg, undefined);
   assert.ok(JSON.stringify(tree).includes("mods/space-tree/log-out.svg"));
 });
 
 test("Quit is off, saying why, while the agent needs you", async () => {
   const { view, cx } = await start({ ...oneAgent("blocked"), props: { menu: "t1", app: "codex", blocked: true, overlay: "ov" } });
-  const quit = find(view.render(cx), "tm-1");
+  const quit = find(view.render(cx), "tm-2");
   assert.deepEqual(texts(quit), ["Quit", "needs you"]);
   assert.equal(quit.on.on_click, undefined);
 });
@@ -474,7 +475,7 @@ test("Quit on an idle agent opens the dialog already running; on a working one, 
   for (const [status, start_] of [["idle", true], ["working", false]]) {
     const { view, cx } = await start({ ...oneAgent(status), props: { menu: "t1", app: "codex", overlay: "ov" } });
     calls.length = 0;
-    find(view.render(cx), "tm-1").on.on_click({}, cx);
+    find(view.render(cx), "tm-2").on.on_click({}, cx);
     assert.deepEqual(calls.map(([n]) => n).filter((n) => n.endsWith("Overlay")), ["closeOverlay", "openOverlay"], "the popup closes first");
     const [spec] = opened();
     assert.deepEqual({ ...spec, height: 0 }, { mod: "space-tree", kind: "dialog", width: 420, height: 0, props: { end: { verb: "quit", address: "t1", start: start_ } } }, status);

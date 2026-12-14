@@ -25,7 +25,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, hc, exec, theme, shared, setShared, setAgentOrder, settings, watchFolder, window, layout, notify, props, pickFolder } from "herdr";
-import { icon, find, narrow, stateMark } from "./lib/ui.js";
+import { icon, find, narrow, stateMark, MARK, spaceColor } from "./lib/ui.js";
+import { JOB, sendPlan, sendItem, send } from "./lib/send.js";
 import { copy } from "./lib/context.js";
 import { paneCwd, placeKey, badge, folderName, shortFolder } from "./lib/place.js";
 import { HOSTS, SELF } from "./lib/hosts.js";
@@ -52,9 +53,6 @@ const FOLDER_CHARS = 34;
 // How long a machine's or a space's fold eases, in ms.
 const SLIDE = 180;
 
-// What a stored color name looks like on an avatar: one strong color per hue,
-// light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 const ORANGE = MARK.ansi3;
 // An idle agent counts as cache expiring with less than this much prompt cache
 // left and at least EXPIRING_CTX % of its context filled: letting the cache go
@@ -103,6 +101,7 @@ function agentItems(p) {
     ...(p.claude ? [slash("Clear", "terminal", "/clear"), slash("Compact", "layers", "/compact")] : []),
     ...(p.restart ? [{ label: `Restart on ${p.restart.latest}`, icon: "terminal", disabled: p.busy, hint: p.busy ? "wait for idle" : "resume",
       act: () => restartAgent(p.menu, APPS[p.restart.app], p.restart.session) }] : []),
+    sendItem(p.menu),
     ...endItems(p, true),
   ];
 }
@@ -215,6 +214,36 @@ export default class Tree extends View {
     cx.timer.every(250, (cx) => this.checkNew(cx));
     // Ages and cache times count in minutes.
     cx.timer.every(30000, (cx) => cx.notify());
+  }
+
+  // Starts the move pane-menu's Send to space left under JOB, one at a time.
+  takeJob(cx) {
+    if (!shared(JOB) || this.sending) return;
+    this.sending = true;
+    cx.spawn(async (cx) => {
+      try {
+        await this.sendJob(cx);
+      } finally {
+        this.sending = false;
+      }
+    });
+  }
+
+  // Runs that move. It waits on herdr between steps, so it runs here, in the
+  // sidebar: closing the popup would end it halfway, with terminals parked.
+  async sendJob(cx) {
+    const job = shared(JOB);
+    setShared(JOB, null);
+    const name = (address) => terminals().find((k) => k.address === address)?.name || address;
+    const plan = sendPlan(job.terminal, { terms: terminals(), panes: panes(), spaces: spaces() });
+    const target = spaces().find((s) => s.id === job.target);
+    const fail = (body) => notify({ title: `Couldn't send ${name(job.terminal)} to ${target?.name ?? "that space"}`, body, level: "error" });
+    if (plan.reason) return fail(plan.reason);
+    if (!target) return fail("that space is gone");
+    const lost = await send(plan, target, (ms) => cx.sleep(ms));
+    const back = spaces().some((s) => s.id === plan.from.id) ? plan.from.name : "the shown space";
+    if (lost.length) fail(`herdr gave ${lost.map(name).join(", ")} no pane there; kept back in ${back}.`);
+    cx.notify();
   }
 
   // --- The New space dialog ---
@@ -524,6 +553,7 @@ export default class Tree extends View {
 
   checkNew(cx) {
     const now = Date.now();
+    this.takeJob(cx);
     // A scrollbar drag sends no wheel event: the pinned heading follows here too.
     const top = this.scroll.offset().y;
     if (top !== this.top) {
@@ -1140,15 +1170,9 @@ export default class Tree extends View {
     for (const move of drop(sp.filter(on).map((s) => s.id), from.id, to.id, sp.findIndex(on))) run("space.move", move);
   }
 
-  // `w`'s colour, as its avatar and its card draw it.
-  spaceColor(w, t) {
-    const color = (shared("space.colors") ?? {})[w.id] ?? "ansi6";
-    return color.startsWith("#") ? color : (MARK[color] ?? t[color]);
-  }
-
   // `w`'s color with `letter` on it; `away`: its machine isn't connected.
   avatar(w, letter, t, away) {
-    return h_flex().size(16).flex_none().rounded(4).bg(this.spaceColor(w, t)).items_center().justify_center().text_size(9.5).font_bold().text_color("#ffffff")
+    return h_flex().size(16).flex_none().rounded(4).bg(spaceColor(w.id, t)).items_center().justify_center().text_size(9.5).font_bold().text_color("#ffffff")
       .when(away, (el) => el.opacity(0.45)).child([...letter][0]?.toUpperCase() ?? "?");
   }
 
@@ -1435,7 +1459,7 @@ export default class Tree extends View {
           note(m, w, false);
           continue;
         }
-        const color = this.spaceColor(w, t);
+        const color = spaceColor(w.id, t);
         const rows = draw ? ps.flatMap((p) => {
           const a = this.byPane.get(p.pane);
           const els = a ? this.agentRows(t, a, p, now, cx) : [this.shellRow(t, p, now)];

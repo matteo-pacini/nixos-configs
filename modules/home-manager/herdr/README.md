@@ -363,6 +363,22 @@ other than master/main, in repos whose origin is on GitHub: a new branch at
 once, then every 10 minutes, or every minute while a check runs and the
 window is in front (`lib/pr.js` `nextDelay`).
 
+**Send to space** (`lib/send.js`), in `pane-menu` after Zoom and in the
+agent menu after Compact, moves a terminal to another space on this
+computer, still running, with every terminal under it (its sub-agents and the
+commands it started, by `parent`). Its popup lists the other spaces with
+their pane counts and says which spaces the move empties, which herdr then
+closes. A click leaves `{ terminal, target }` in shared state
+(`space-tree.send`); the sidebar takes it on its next 250 ms look and runs
+it there, since `terminal.park` and `terminal.keep` finish in the background
+and a closing popup would cut the move short. It parks every pane that goes,
+shows the target, keeps each back grouped as before (the first of each old
+tab as a new tab, the rest split right of it), names panes someone had
+named and focuses the terminal. One that gets no pane is kept back in its
+old space, with a notification. A terminal under another is off, saying
+what it goes with; so is one on another machine, and one with no other space
+to go to.
+
 The header's + and a machine's + open the **New space** dialog: a name
 (required) and the folder its first terminal starts in, at first the focused
 terminal's when that is on the same machine, else home. On this computer
