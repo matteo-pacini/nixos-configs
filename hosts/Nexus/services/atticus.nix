@@ -73,10 +73,18 @@
 
       compression.type = "zstd";
 
+      # Collects what nobody has pushed or pulled for this long. main also
+      # mirrors cache.nixos.org paths (its upstream key list is "disabled"),
+      # a hedge against cache.nixos.org's own garbage collection, so it keeps
+      # them for longer than a cache of our own builds would need.
       garbage-collection = {
         interval = "12 hours";
-        default-retention-period = "3 months";
+        default-retention-period = "6 months";
       };
+
+      # Every cache signing key is encrypted under the KEK; refuse any that
+      # is not, such as one written into the database directly.
+      cache-key-encryption.require-encrypted = true;
     };
   };
 }

@@ -41,7 +41,13 @@ Remove a version by dropping it from `versions`; the next activation deletes the
 
 ## Atticus retention
 
-Nothing references the `.xip` paths, so atticus's garbage collection can delete them once the 3-month retention period passes (`default-retention-period` in `hosts/Nexus/services/atticus.nix`). Installed Xcodes are unaffected. After that, a host that still needs to *install* that version (a fresh machine, or the app deleted) fails activation, and CI fails too. Rerun `xcode-fetch <version>`: it downloads the same Apple file, so the hash and store path come out the same.
+Nothing references the `.xip` paths, so atticus's garbage collection would delete them once the 6-month retention period passes (`default-retention-period` in `hosts/Nexus/services/atticus.nix`). Pin each one after pushing it, on a host with the atticus token, so garbage collection keeps it:
+
+```bash
+sudo atticus-cli pin main xcode-27-2 /nix/store/…-Xcode-27.2.xip
+```
+
+Remove the pin (`sudo atticus-cli unpin main xcode-27-2`) once no host installs that version any more. Without a pin, a host that still needs to *install* a collected version (a fresh machine, or the app deleted) fails activation, and CI fails too. Rerun `xcode-fetch <version>`: it downloads the same Apple file, so the hash and store path come out the same.
 
 ## Migrating an existing install
 

@@ -254,7 +254,7 @@ EOF
 mkdir -p ~/.config/nix
 cat >> ~/.config/nix/nix.conf <<'EOF'
 extra-substituters = https://cache.matteopacini.me/main
-extra-trusted-public-keys = main:qAfi80bao6jxVrLVIuX07sthJscb2CcFBboYsEBxdG4=
+extra-trusted-public-keys = <publicKey from lib/atticus-cache.nix>
 netrc-file = /home/YOU/.config/nix/netrc
 EOF
 ```

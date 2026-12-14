@@ -5,5 +5,5 @@
 {
   endpoint = "https://cache.matteopacini.me";
   cache = "main";
-  publicKey = "main:qAfi80bao6jxVrLVIuX07sthJscb2CcFBboYsEBxdG4=";
+  publicKey = "main:B84TjiB8AOBzKTxl0FrrCmFeawVxaJNjU5NvzABHNBM=";
 }
