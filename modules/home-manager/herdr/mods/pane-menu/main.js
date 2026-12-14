@@ -4,16 +4,20 @@
 // git checkout, New, Open and Remove worktree and Back to the default branch
 // (the back-to-master dialog), acting on that checkout; for a
 // Claude Code, Codex or opencode, Copy herdr context, whose second menu picks
-// how much of herdr to tell it about (lib/context.js), and Quit, with Close
+// how much of herdr to tell it about (lib/context.js); Send to space, whose
+// second menu picks one of this computer's other spaces (lib/send.js); Quit, with Close
 // pane asking first in space-tree's dialog as Quit does; and splits that open a
 // second menu choosing what runs in the new pane: a shell (the default, first
 // and selected) or an agent installed on the pane's machine.
 // Props from the app: { tab: "pane", target: { pane, terminal }, overlay }; the
-// second menus get { context: { terminal, pane } } or { split: { direction, pane } }.
+// second menus get { context: { terminal, pane } }, { split: { direction, pane } }
+// or { send: { terminal } } (also opened from space-tree's agent menu).
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, terminals, panes, knownAgents, shared, setShared, notify, exec, agents, spaces, machines } from "herdr";
+import { JOB, sendPlan, sendItem, closingNote, paneCount } from "./lib/send.js";
+import { spaceColor } from "./lib/ui.js";
 import { MENU_PROBE, sh, fields, backItem } from "./lib/back.js";
 import { paneCwd } from "./lib/place.js";
 import { APPS, typeAtPrompt } from "./lib/agents.js";
@@ -62,6 +66,7 @@ function paneItems(target, probe) {
     split("right"),
     split("down"),
     { label: "Zoom", icon: "square", hint: shortcut("pane.zoom"), act: () => run("pane.zoom", { pane: target.pane }) },
+    ...(term ? [sendItem(term.address)] : []),
     ...(term
       ? [toProgram
           ? { label: "Use Herdr right-click menu", icon: "terminal", act: () => run("terminal.right_click", { terminal: term.address, to: "menu" }) }
@@ -120,6 +125,25 @@ async function addContext(terminal, pane, level) {
   if (!(await copy(text))) return fail("the clipboard didn't take it");
   notify({ title: "Copied herdr context", body: "Paste it into the agent.", level: "success" });
   run("pane.focus", { pane });
+}
+
+// Send to space's popup: this computer's other spaces, each with its color,
+// letter and pane count. A click leaves the move for space-tree's sidebar,
+// which outlives this popup. `note`: what the move would close, if anything.
+function sendItems({ terminal }) {
+  const plan = sendPlan(terminal, { terms: terminals(), panes: panes(), spaces: spaces() });
+  if (plan.reason) return [];
+  return plan.targets.map((s) => ({
+    label: s.name,
+    avatar: s,
+    hint: String(paneCount(s, panes())),
+    act: () => setShared(JOB, { terminal, target: s.id }),
+  }));
+}
+
+function sendNote({ terminal }) {
+  const plan = sendPlan(terminal, { terms: terminals(), panes: panes(), spaces: spaces() });
+  return plan.reason ? null : closingNote(plan.moving, panes(), spaces());
 }
 
 // The new pane is a shell in the split one's current folder. An agent is typed
@@ -190,6 +214,7 @@ export default class PaneMenu extends View {
   items() {
     const p = props() ?? {};
     if (p.context) return contextItems(p.context);
+    if (p.send) return sendItems(p.send);
     return p.split ? splitItems(p.split, (this.agents ?? []).filter((a) => a.installed)) : paneItems(p.target ?? {}, this.probe);
   }
 
@@ -209,7 +234,11 @@ export default class PaneMenu extends View {
   render(cx) {
     const t = theme();
     const list = this.items();
-    const icon = (it) => it.agent
+    const note = props()?.send ? sendNote(props().send) : null;
+    const icon = (it) => it.avatar
+      ? h_flex().size(16).flex_none().rounded(4).bg(spaceColor(it.avatar.id, t)).items_center().justify_center()
+        .text_size(9.5).font_bold().text_color("#ffffff").child([...it.avatar.name][0]?.toUpperCase() ?? "?")
+      : it.agent
       ? (it.agent.tint ? svg(it.agent.icon).size(14).flex_none().text_color(t.muted) : image(it.agent.icon).size(14).flex_none())
       : svg(it.icon.includes("/") ? it.icon : `mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(it.disabled ? t.dim : t.muted);
     return v_flex()
@@ -236,6 +265,8 @@ export default class PaneMenu extends View {
           .when(!it.disabled, (el) => el.hover((s) => s.bg(t.hover)).on_click(() => this.choose(i)))
           .child(icon(it))
           .child(div().flex_1().truncate().child(it.label))
-          .child(div().text_size(11).text_color(t.dim).child(it.hint ?? "")))));
+          .child(div().text_size(11).text_color(t.dim).child(it.hint ?? "")))))
+      .when(Boolean(note), (el) => el.child(div().mt(4).pt(7).pb(3).px(8).border_t(1).border_color(t.border)
+        .text_size(11.5).line_height("17px").text_color(t.muted).child(note)));
   }
 }

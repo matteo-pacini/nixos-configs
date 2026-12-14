@@ -1,9 +1,20 @@
 // Small pieces several mods draw or read the same way.
 
 import { div, svg, image } from "gpui-kit";
-import { exec, focused, layout, panes, spaces, window, settings } from "herdr";
+import { exec, focused, layout, panes, spaces, window, settings, shared } from "herdr";
 import { setWarm } from "./warm.js";
 import { copy } from "./context.js";
+
+// What a stored color name looks like on a space's avatar and card: one strong
+// color per hue, light and dark alike.
+export const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+
+/** Space `id`'s color as its avatar and card draw it: the name stored in
+ *  shared("space.colors") through MARK, or a hex stored as is. */
+export function spaceColor(id, t) {
+  const color = (shared("space.colors") ?? {})[id] ?? "ansi6";
+  return color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+}
 
 /** A program's icon (`program` as herdr reports it: { icon, tint }) at `size`
  *  px, tinted `color` when it's a tintable SVG; null when it has none. */

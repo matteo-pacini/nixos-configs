@@ -57,14 +57,14 @@ const sub = [
 test("the longest menu fits: a Claude Code sub-agent's pane in a linked worktree, with Send back, the worktree items, Quit and Close pane", async () => {
   const list = items(await open(sub, () => "claude-code", probe("1")));
   assert.deepEqual(list.map((it) => it.label),
-    ["Rename", "Copy herdr context", "Split right", "Split down", "Zoom", "Send right-clicks to pane", "Send back to t1",
+    ["Rename", "Copy herdr context", "Split right", "Split down", "Zoom", "Send to space", "Send right-clicks to pane", "Send back to t1",
       "New worktree", "Open worktree", "Remove worktree", "Quit", "Close pane"]);
   assert.ok(height(list) <= overlay.height, `${height(list)} px of items in a ${overlay.height} px popup`);
 });
 
 test("a main checkout off its default branch offers Back to it instead of Remove worktree, and fits", async () => {
   const list = items(await open(sub, () => "claude-code", probe("0")));
-  assert.deepEqual(list.slice(7, 10).map((it) => it.label), ["New worktree", "Open worktree", "Back to master"]);
+  assert.deepEqual(list.slice(8, 11).map((it) => it.label), ["New worktree", "Open worktree", "Back to master"]);
   assert.ok(height(list) <= overlay.height);
 });
 
