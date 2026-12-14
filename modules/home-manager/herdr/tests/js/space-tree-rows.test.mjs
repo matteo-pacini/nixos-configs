@@ -18,9 +18,11 @@ const shell = (id, spaceId, cwd, extra = {}) => ({ pane: id, terminal: `t-${id}`
 
 // `world.spaces`: [space, the git of its folder or null]; `world.panes`:
 // panes(), by default one for each agent, in its space's folder; `world.git`:
-// more places' git by folder. Returns a started view.
+// more places' git by folder; `world.opened`: the terminals whose children
+// are unfolded. Returns a started view.
 async function start(world) {
-  const store = { "machines.folded": JSON.stringify(world.folded ?? []), folded: JSON.stringify(world.closed ?? []) };
+  const store = { "machines.folded": JSON.stringify(world.folded ?? []), folded: JSON.stringify(world.closed ?? []),
+    ...(world.opened ? { "agents.open": JSON.stringify(world.opened) } : {}) };
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
   const folderOf = (id) => world.spaces.find(([s]) => s.id === id)?.[0].folder ?? null;
   const panes = world.panes ?? (world.agents ?? []).map((a) => ({ pane: a.pane, terminal: a.address, tab: `tab-${a.space}`, cwd: folderOf(a.space),
@@ -330,7 +332,7 @@ test("dragging a space reorders it within its machine", async () => {
 // --- Sub-agents ---
 
 test("a sub-agent that needs you counts through its parent, and is drawn under it", async () => {
-  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")], opened: ["t1"],
     terminals: [{ address: "t1", labels: {} }, { address: "t9", parent: "t1", state: "live", status: "blocked", labels: { "agent.ask": "Bash: ls" }, name: "explore" }] };
   const { view, cx } = await start(world);
   assert.deepEqual(find(view.render(cx), "chip-blocked").kids, ["1 needs you"]);
@@ -338,7 +340,7 @@ test("a sub-agent that needs you counts through its parent, and is drawn under i
 });
 
 test("a click on a sub-agent opens its own peek dialog over its terminal", async () => {
-  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")], opened: ["t1"],
     terminals: [{ address: "t1", labels: {} }, { address: "t9", parent: "t1", state: "live", labels: {}, name: "explore" }] };
   const { view, cx } = await start(world);
   calls.length = 0;
@@ -354,7 +356,7 @@ test("a click on a sub-agent opens its own peek dialog over its terminal", async
 });
 
 test("a sub-agent working where its parent does has no address lines; one elsewhere has its own", async () => {
-  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")], opened: ["t1"],
     terminals: [{ address: "t1", labels: {} },
       { address: "t8", parent: "t1", state: "live", cwd: `${HOME}/wt/a`, labels: {}, name: "here" },
       { address: "t9", parent: "t1", state: "live", cwd: `${HOME}/herdr`, labels: {}, name: "away" }],
@@ -366,7 +368,7 @@ test("a sub-agent working where its parent does has no address lines; one elsewh
 });
 
 test("a kept-warm sub-agent's row has the warm mark", async () => {
-  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")],
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working")], opened: ["t1"],
     terminals: [{ address: "t1", labels: {} },
       { address: "t9", parent: "t1", state: "live", cwd: `${HOME}/wt/a`, labels: { "agent.keep_warm": "1" }, name: "warm" },
       { address: "t8", parent: "t1", state: "live", cwd: `${HOME}/wt/a`, labels: {}, name: "cold" }] };
@@ -376,7 +378,7 @@ test("a kept-warm sub-agent's row has the warm mark", async () => {
 });
 
 test("a sub-agent kept as a pane is drawn once, under its parent", async () => {
-  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working"), agent("t9", "wt1", "idle")],
+  const world = { ...repoWorld(), agents: [agent("t1", "wt1", "working"), agent("t9", "wt1", "idle")], opened: ["t1"],
     terminals: [{ address: "t1", state: "live", labels: {} }, { address: "t9", parent: "t1", state: "live", cwd: `${HOME}/wt/a`, labels: {}, name: "kept" }] };
   const { view, cx } = await start(world);
   calls.length = 0;
@@ -449,24 +451,26 @@ test("a pane's turn ending looks again at its place and the others in its repo",
 const oneAgent = (status = "idle", labels = {}, extra = {}) => ({ ...repoWorld(), agents: [agent("t1", "wt1", status)],
   terminals: [{ address: "t1", name: "lead", state: "live", labels, report: { app: "codex" } }], ...extra });
 
-test("the agent menu has Send to space, then a line, Quit with the app's quit and Close", async () => {
+test("the agent menu has Send to space, Worktree, then a line, Quit with the app's quit and Close", async () => {
   const { view, cx } = await start(oneAgent());
   calls.length = 0;
   find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
   const [spec] = opened();
-  assert.equal(spec.height, 4 * 31 + 10 + 9, "Rename, Send to space, Quit, Close and one line");
+  assert.equal(spec.height, 5 * 31 + 10 + 9, "Rename, Send to space, Worktree, Quit, Close and one line");
+  assert.equal(spec.props.git, "repo", "the sidebar knows its folder is a checkout");
   const menu = await start({ ...oneAgent(), props: { ...spec.props, overlay: "ov" } });
   const tree = menu.view.render(menu.cx);
   assert.deepEqual(texts(find(tree, "tm-1")), ["Send to space", "▸"]);
-  assert.deepEqual(texts(find(tree, "tm-2")), ["Quit", "/quit"]);
-  assert.deepEqual(texts(find(tree, "tm-3")), ["Close"]);
-  assert.equal(find(tree, "tm-2").arg, undefined);
+  assert.deepEqual(texts(find(tree, "tm-2")), ["Worktree", "▸"]);
+  assert.deepEqual(texts(find(tree, "tm-3")), ["Quit", "/quit"]);
+  assert.deepEqual(texts(find(tree, "tm-4")), ["Close"]);
+  assert.equal(find(tree, "tm-3").arg, undefined);
   assert.ok(JSON.stringify(tree).includes("mods/space-tree/log-out.svg"));
 });
 
 test("Quit is off, saying why, while the agent needs you", async () => {
   const { view, cx } = await start({ ...oneAgent("blocked"), props: { menu: "t1", app: "codex", blocked: true, overlay: "ov" } });
-  const quit = find(view.render(cx), "tm-2");
+  const quit = find(view.render(cx), "tm-3");
   assert.deepEqual(texts(quit), ["Quit", "needs you"]);
   assert.equal(quit.on.on_click, undefined);
 });
@@ -475,7 +479,7 @@ test("Quit on an idle agent opens the dialog already running; on a working one, 
   for (const [status, start_] of [["idle", true], ["working", false]]) {
     const { view, cx } = await start({ ...oneAgent(status), props: { menu: "t1", app: "codex", overlay: "ov" } });
     calls.length = 0;
-    find(view.render(cx), "tm-2").on.on_click({}, cx);
+    find(view.render(cx), "tm-3").on.on_click({}, cx);
     assert.deepEqual(calls.map(([n]) => n).filter((n) => n.endsWith("Overlay")), ["closeOverlay", "openOverlay"], "the popup closes first");
     const [spec] = opened();
     assert.deepEqual({ ...spec, height: 0 }, { mod: "space-tree", kind: "dialog", width: 420, height: 0, props: { end: { verb: "quit", address: "t1", start: start_ } } }, status);
@@ -483,7 +487,7 @@ test("Quit on an idle agent opens the dialog already running; on a working one, 
 });
 
 test("a sub-agent row's right-click opens Quit and Close, 200 wide; a click still peeks", async () => {
-  const world = { ...oneAgent("working"), terminals: [{ address: "t1", state: "live", labels: {} },
+  const world = { ...oneAgent("working"), opened: ["t1"], terminals: [{ address: "t1", state: "live", labels: {} },
     { address: "t9", parent: "t1", state: "live", labels: {}, name: "explore", report: { app: "claude-code" } }] };
   const { view, cx } = await start(world);
   calls.length = 0;
@@ -515,6 +519,64 @@ test("a menu that starts with Quit opens with nothing selected; ↓ and ↑ star
   calls.length = 0;
   find(view.render(cx), "tree-menu").on.on_key_down({ key: "enter" }, cx);
   assert.deepEqual(opened().map((o) => Object.keys(o.props)), [["rename", "value", "claude"]]);
+});
+
+// The labels of the agent menu `props` opens, in order.
+async function menuLabels(world, props) {
+  const { view, cx } = await start({ ...world, props: { ...props, overlay: "ov" } });
+  const tree = view.render(cx);
+  const out = [];
+  for (let i = 0; find(tree, `tm-${i}`); i++) out.push(texts(find(tree, `tm-${i}`))[0]);
+  return out;
+}
+
+test("Worktree follows Send to space for Claude Code, Codex and opencode; not for pi", async () => {
+  assert.deepEqual(await menuLabels(oneAgent(), { menu: "t1", app: "claude-code", claude: true, git: "repo" }),
+    ["Rename", "Clear", "Compact", "Send to space", "Worktree", "Quit", "Close"]);
+  for (const app of ["codex", "opencode"])
+    assert.deepEqual(await menuLabels(oneAgent(), { menu: "t1", app, git: "repo" }), ["Rename", "Send to space", "Worktree", "Quit", "Close"], app);
+  assert.deepEqual(await menuLabels(oneAgent(), { menu: "t1", app: "pi", git: "repo" }), ["Rename", "Send to space", "Close"]);
+});
+
+test("the agent menu's git: none hides Worktree, unknown keeps it, and on a machine that is away it is off saying so", async () => {
+  // t1 works in games, which the sidebar found is no repo.
+  const games = { ...oneAgent(), agents: [agent("t1", "games")] };
+  const { view, cx } = await start(games);
+  calls.length = 0;
+  find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
+  const none = opened()[0].props;
+  // Asked, but git couldn't answer: unknown.
+  view.unsure.add(key(`${HOME}/games`));
+  calls.length = 0;
+  find(view.render(cx), "ag-t1").on.on_mouse_down_right({}, cx);
+  const unknown = opened()[0].props;
+  assert.deepEqual([none.git, unknown.git], ["none", "unknown"]);
+  assert.ok(!(await menuLabels(games, none)).includes("Worktree"));
+  assert.ok((await menuLabels(games, unknown)).includes("Worktree"));
+  // Unknown on a machine that is away: off, saying why. Known as a repo there: on.
+  const away = { ...oneAgent(), mock: { machines: () => [{ name: "nexus", layout: "unavailable" }] } };
+  const off = await start({ ...away, props: { menu: "nexus/t1", app: "codex", git: "unknown", overlay: "ov" } });
+  const item = find(off.view.render(off.cx), "tm-2");
+  assert.deepEqual(texts(item), ["Worktree", "nexus is away"]);
+  assert.equal(item.on.on_click, undefined);
+  const on = await start({ ...away, props: { menu: "nexus/t1", app: "codex", git: "repo", overlay: "ov" } });
+  assert.deepEqual(texts(find(on.view.render(on.cx), "tm-2")), ["Worktree", "▸"]);
+  // This computer is never away.
+  const here = await start({ ...oneAgent(), mock: { machines: () => [{ name: null, layout: "unavailable" }] }, props: { menu: "t1", app: "codex", git: "unknown", overlay: "ov" } });
+  assert.deepEqual(texts(find(here.view.render(here.cx), "tm-2")), ["Worktree", "▸"]);
+});
+
+test("Worktree opens pane-menu's popup of checkouts for the agent; → opens a ▸ item, and does nothing on any other", async () => {
+  const press = async (...pressed) => {
+    const { view, cx } = await start({ ...oneAgent(), props: { menu: "t1", app: "codex", git: "repo", overlay: "ov" } });
+    calls.length = 0;
+    for (const k of pressed) find(view.render(cx), "tree-menu").on.on_key_down({ key: k }, cx);
+    return opened();
+  };
+  assert.deepEqual(await press("down", "down", "right"),
+    [{ mod: "pane-menu", kind: "popup", width: 320, height: 10 * 44 + 2 * 31 + 10 + 9 + 50, props: { worktree: { terminal: "t1" } } }]);
+  assert.deepEqual((await press("down", "right")).map((o) => Object.keys(o.props)), [["send"]], "Send to space too");
+  assert.deepEqual(await press("right"), [], "Rename is no ▸");
 });
 
 test("Claude Code's own sub-agents show as a chip with their count, and in the tooltip", async () => {
@@ -680,15 +742,18 @@ test("a fold's rows go one after another, each for its share of the height: up s
   assert.ok(open[2].duration > open[1].duration && open[2].duration > open[3].duration);
 });
 
-test("a row never drawn before fades in, without a height to ease to", async () => {
+test("a row never drawn before is measured shut, then eases open to its height", async () => {
   const { view, cx, elapse } = await start(machineWorld({ folded: [null] }));
   assert.equal(drawn(view, cx, "space-main"), false);
   find(view.render(cx), "machine-local").on.on_click({}, cx);
   assert.equal(slideOf(view, cx, "sp-main").opacity, 0);
-  assert.equal(slideOf(view, cx, "sp-main").h, undefined);
+  assert.equal(slideOf(view, cx, "sp-main").h, 0);
+  // The first frame lays its content out under the closed box.
+  layOut(view, cx);
   elapse(16);
   assert.equal(slideOf(view, cx, "sp-main").opacity, 1);
-  assert.ok(slideOf(view, cx, "sp-main").transition.opacity);
+  assert.equal(slideOf(view, cx, "sp-main").h, 40);
+  assert.ok(slideOf(view, cx, "sp-main").transition.height);
 });
 
 test("folding again midway turns the ease round from where it is", async () => {
@@ -763,3 +828,575 @@ async function pinning(zoom) {
   // The heading in the list is open: no fill of its own.
   assert.equal(find(view.render(cx), "machine-local").style.bg, undefined);
 }
+
+// --- Folds of a terminal's children ---
+
+// Root agent t1d6 in space ns with four leads, each with two children; `kids`:
+// more terminals, or changes to these by address.
+const kid = (address, parent, extra = {}) => ({ address, parent, state: "live", status: "working", labels: {}, name: address, ...extra });
+const foldWorld = (extra = {}, kids = {}) => {
+  const terms = [{ address: "t1d6", state: "live", labels: {} },
+    ...["l1", "l2", "l3", "l4"].flatMap((l) => [kid(l, "t1d6"), kid(`${l}a`, l), kid(`${l}b`, l)])];
+  const byAddr = new Map(terms.map((k) => [k.address, k]));
+  for (const [address, k] of Object.entries(kids)) byAddr.set(address, k && { ...byAddr.get(address), ...k });
+  return { spaces: [[space("ns", "nixos"), git("nixos")]], agents: [agent("t1d6", "ns", "done")],
+    terminals: [...byAddr.values()].filter(Boolean), ...extra };
+};
+const click = (view, cx, id) => find(view.render(cx), id).on.on_click({}, cx);
+const subsDrawn = (view, cx) => {
+  const ids = [];
+  (function walk(el) { if (/^sub-/.test(el?.key ?? "")) ids.push(el.key.slice(4)); for (const k of el?.kids ?? []) if (typeof k === "object") walk(k); })(view.render(cx));
+  return ids;
+};
+const agSlide = (view, cx, a, key) => find(view.render(cx), `slide-a:${a}|${key}`)?.style;
+
+test("a terminal's children start folded: one row, its chevron and a pill with how many", async () => {
+  const { view, cx, store } = await start(foldWorld());
+  assert.deepEqual(subsDrawn(view, cx), []);
+  assert.deepEqual(texts(find(view.render(cx), "count-t1d6")), ["4"]);
+  assert.deepEqual(icons(find(view.render(cx), "fold-ag-t1d6")), ["mods/workspace-chrome/chevron-right.svg"]);
+  assert.equal(store["agents.open"], undefined);
+  // Folded, the pill takes the state mark's place.
+  assert.equal(find(view.render(cx), "count-t1d6").tip, "4 children · 12 in all");
+});
+
+test("the chevron unfolds the children, eased, each still folded with its own count; folding eases them away", async () => {
+  const { view, cx, store, elapse } = await start(foldWorld());
+  click(view, cx, "fold-ag-t1d6");
+  assert.deepEqual(JSON.parse(store["agents.open"]), ["t1d6"]);
+  assert.deepEqual(subsDrawn(view, cx), ["l1", "l2", "l3", "l4"]);
+  // Never drawn before, they are measured shut, then ease open to their height.
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, 0);
+  layOut(view, cx);
+  elapse(16);
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, 40);
+  assert.ok(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").transition.height);
+  elapse();
+  // A nested fold's first unfold eases the same way.
+  click(view, cx, "fold-ag-l1");
+  assert.equal(agSlide(view, cx, "l1", "ns:p-t1d6:l1a").h, 0);
+  layOut(view, cx);
+  elapse(16);
+  assert.equal(agSlide(view, cx, "l1", "ns:p-t1d6:l1a").h, 40);
+  assert.ok(agSlide(view, cx, "l1", "ns:p-t1d6:l1a").transition.height);
+  elapse();
+  click(view, cx, "fold-ag-l1");
+  elapse();
+  assert.deepEqual(texts(find(view.render(cx), "count-l1")), ["2"]);
+  assert.deepEqual(icons(find(view.render(cx), "fold-ag-t1d6")), ["mods/workspace-chrome/chevron-down.svg"]);
+  assert.equal(find(view.render(cx), "count-t1d6"), null, "open: no pill");
+  layOut(view, cx);
+  click(view, cx, "fold-ag-t1d6");
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, 40);
+  assert.ok(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").transition.height);
+  elapse(16);
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, 0);
+  elapse();
+  assert.deepEqual(subsDrawn(view, cx), []);
+  click(view, cx, "count-t1d6");
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, 0);
+  elapse(16);
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, 40);
+  elapse();
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, undefined);
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").transition, undefined);
+});
+
+test("each parent folds on its own, at any depth, and keeps its fold while its own parent is folded", async () => {
+  const { view, cx, store, elapse } = await start(foldWorld({ opened: ["t1d6"] }));
+  click(view, cx, "fold-ag-l3");
+  elapse();
+  assert.deepEqual(subsDrawn(view, cx), ["l1", "l2", "l3", "l3a", "l3b", "l4"]);
+  click(view, cx, "fold-ag-t1d6");
+  elapse();
+  assert.deepEqual(subsDrawn(view, cx), []);
+  assert.deepEqual(JSON.parse(store["agents.open"]), ["l3"]);
+  click(view, cx, "fold-ag-t1d6");
+  elapse();
+  assert.deepEqual(subsDrawn(view, cx), ["l1", "l2", "l3", "l3a", "l3b", "l4"]);
+});
+
+test("a parent's fold goes row after row as a space's does, and a fold inside it eases with it", async () => {
+  const { view, cx, elapse } = await start(foldWorld({ opened: ["t1d6", "l3"] }));
+  layOut(view, cx, (key) => (key.endsWith(":l2") ? 80 : 20));
+  const rows = ["l1", "l2", "l3", "l3a", "l3b", "l4"].map((a) => `ns:p-t1d6:${a}`);
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
+  click(view, cx, "fold-ag-t1d6");
+  const shut = rows.map((key) => agSlide(view, cx, "t1d6", key).transition.height);
+  near(shut.at(-1).delay, 0); // the bottom row first
+  for (let i = 0; i < rows.length - 1; i++) near(shut[i + 1].delay + shut[i + 1].duration, shut[i].delay);
+  near(shut[0].delay + shut[0].duration, 180);
+  // l3's children are in both folds: shutting l3 too eases both layers.
+  click(view, cx, "fold-ag-l3");
+  assert.ok(agSlide(view, cx, "t1d6", rows[3]).transition.height);
+  assert.ok(agSlide(view, cx, "l3", rows[3]).transition.height);
+  elapse();
+  click(view, cx, "fold-ag-t1d6");
+  const open = rows.slice(0, 3).concat(rows.slice(5)).map((key) => agSlide(view, cx, "t1d6", key).transition.height);
+  near(open[0].delay, 0); // the top row first
+  for (let i = 0; i < open.length - 1; i++) near(open[i].delay + open[i].duration, open[i + 1].delay);
+});
+
+test("a child that needs you flags the nearest row drawn: its folded parent's pill, box and question", async () => {
+  const world = foldWorld({ opened: ["t1d6"] }, { l3a: { status: "blocked", name: "met-probe", labels: { "agent.ask": "Bash: nix build .#herdr" } } });
+  const { view, cx, elapse } = await start(world);
+  let tree = view.render(cx);
+  assert.equal(find(tree, "count-l3").style.bg, "t.blocked26");
+  assert.equal(find(tree, "count-l3").style.text_color, "t.blocked");
+  assert.equal(find(tree, "count-l1").style.bg, "t.working26");
+  assert.equal(find(tree, "sub-l3").style.border_color, "t.blocked40");
+  assert.ok(texts(find(tree, "sub-l3")).includes("met-probe: Bash: nix build .#herdr"));
+  // Open, the root shows its own state: done, not the child's.
+  assert.equal(find(tree, "ag-t1d6").style.border_color, "t.done40");
+  // A click on the question peeks the child, not the row's own click.
+  calls.length = 0;
+  find(tree, "ask-sub-l3").on.on_click({}, cx);
+  assert.deepEqual(opened().map((o) => o.layout?.children[1].content.terminal), ["l3a"]);
+  assert.deepEqual(ran(), []);
+  // Folded, the root takes the flag.
+  click(view, cx, "fold-ag-t1d6");
+  elapse();
+  tree = view.render(cx);
+  assert.equal(find(tree, "count-t1d6").style.bg, "t.blocked26");
+  assert.equal(find(tree, "ag-t1d6").style.border_color, "t.blocked40");
+  assert.ok(texts(find(tree, "ag-t1d6")).includes("met-probe: Bash: nix build .#herdr"));
+  assert.equal(find(tree, "count-t1d6").tip, "4 children · 12 in all · 1 needs you");
+  // Root and lead open: only the child's own row is flagged.
+  const both = await start({ ...world, opened: ["t1d6", "l3"] });
+  tree = both.view.render(both.cx);
+  assert.equal(find(tree, "sub-l3").style.border_color, undefined);
+  assert.equal(find(tree, "sub-l3a").style.border_color, "t.blocked40");
+  assert.ok(texts(find(tree, "sub-l3a")).includes("Bash"));
+  assert.equal(find(tree, "ask-sub-l3a"), null, "its own question: the row's click");
+});
+
+test("an idle subtree's pill is quiet, and a child that failed reads as needing you", async () => {
+  const idle = await start(foldWorld({ agents: [agent("t1d6", "ns", "idle")] }, Object.fromEntries(["l1", "l2", "l3", "l4"].flatMap((l) => [l, `${l}a`, `${l}b`]).map((a) => [a, { status: "idle" }]))));
+  assert.equal(find(idle.view.render(idle.cx), "count-t1d6").style.bg, "t.hover");
+  assert.equal(find(idle.view.render(idle.cx), "count-t1d6").style.text_color, "t.muted");
+  const { view, cx } = await start(foldWorld({}, { l2b: { status: "error", name: "builder" } }));
+  const tree = view.render(cx);
+  assert.equal(find(tree, "count-t1d6").style.bg, "t.blocked26");
+  // The question line splits it as "<tool>: <what it runs>".
+  const words = texts(find(tree, "ag-t1d6"));
+  assert.ok(words.includes("builder") && words.includes("error"), words.join("|"));
+});
+
+test("closed folds of agents kept by earlier versions are dropped once", async () => {
+  const { store } = await start({ ...repoWorld(), closed: ["sp-wt1", "ag-t1"] });
+  assert.deepEqual(JSON.parse(store.folded), ["sp-wt1"]);
+});
+
+test("an open fold is forgotten once nothing is under it or its terminal is gone, but not while its machine is away", async () => {
+  const world = foldWorld({ opened: ["t1d6", "l1", "l2", "never", "nexus/t5"], mock: { machines: () => [{ name: null, layout: "ready" }] } });
+  const { view, cx, store } = await start(world);
+  view.render(cx);
+  // l1's children end; l2 ends with its own.
+  world.terminals = world.terminals.filter((k) => !["l1a", "l1b", "l2", "l2a", "l2b"].includes(k.address));
+  view.render(cx);
+  // `never` was never seen with children, so nothing says it is over.
+  assert.deepEqual(JSON.parse(store["agents.open"]), ["t1d6", "never", "nexus/t5"]);
+  // l1's children come back: it starts folded.
+  world.terminals.push(kid("l1a", "l1"));
+  assert.deepEqual(subsDrawn(view, cx), ["l1", "l3", "l4"]);
+});
+
+test("a shell's hc children fold under it, and a child with its own pane is drawn there only", async () => {
+  const world = { spaces: [[space("s", "nixos"), git("nixos")]],
+    panes: [shell("p1", "s", `${HOME}/nixos`), shell("p2", "s", `${HOME}/nixos`, { program: { shell: false, key: "nix", name: "nix" }, title: "nix build" })],
+    terminals: [{ address: "t-p1", state: "live", labels: {} }, kid("t-p2", "t-p1", { status: "blocked" }), kid("t9", "t-p1", { status: "idle" })] };
+  const { view, cx, elapse } = await start(world);
+  let tree = view.render(cx);
+  assert.equal(find(tree, "pane-p2"), null);
+  assert.deepEqual(texts(find(tree, "count-t-p1")), ["2"]);
+  assert.equal(find(tree, "count-t-p1").style.bg, "t.blocked26");
+  assert.equal(find(tree, "pane-p1").style.border_color, "t.blocked40");
+  // The header counts what needs you under a shell too.
+  assert.deepEqual(find(tree, "chip-blocked").kids, ["1 needs you"]);
+  click(view, cx, "fold-ag-t-p1");
+  elapse();
+  tree = view.render(cx);
+  assert.deepEqual(subsDrawn(view, cx), ["t-p2", "t9"]);
+  assert.equal(find(tree, "pane-p2"), null, "drawn once");
+  assert.equal(find(tree, "count-t-p1"), null);
+});
+
+test("a child row's key holds its address, so the others keep their heights as one ends", async () => {
+  const world = foldWorld({ opened: ["t1d6"] });
+  const { view, cx } = await start(world);
+  layOut(view, cx, (key) => ({ "ns:p-t1d6:l2": 70, "ns:p-t1d6:l3": 90 })[key] ?? 20);
+  world.terminals = world.terminals.filter((k) => k.address !== "l1");
+  layOut(view, cx, (key) => ({ "ns:p-t1d6:l2": 70, "ns:p-t1d6:l3": 90 })[key] ?? 20);
+  assert.equal(view.natural["s:ns:p-t1d6:l2"], 70);
+  assert.equal(view.natural["s:ns:p-t1d6:l3"], 90);
+  assert.ok(find(view.render(cx), "slide-s:ns:p-t1d6:l2"));
+});
+
+test("the header still counts a folded grandchild that needs you, and goes to its top agent", async () => {
+  const { view, cx } = await start(foldWorld({}, { l4b: { status: "blocked" } }));
+  assert.deepEqual(find(view.render(cx), "chip-blocked").kids, ["1 needs you"]);
+  calls.length = 0;
+  click(view, cx, "chip-blocked");
+  assert.deepEqual(ran(), [["pane.focus", { pane: "p-t1d6" }]]);
+});
+
+test("the focused terminal folded away marks the row it is folded under", async () => {
+  const { view, cx } = await start(foldWorld({ opened: ["t1d6"], mock: { focused: () => ({ agent: "l2b" }) } }));
+  const tree = view.render(cx);
+  assert.equal(find(tree, "sub-l2").kids.some((k) => k?.style?.w === 2 && k.style.bg === "t.accent"), true);
+  assert.equal(find(tree, "sub-l1").kids.some((k) => k?.style?.w === 2), false);
+  assert.equal(find(tree, "ag-t1d6").kids.some((k) => k?.style?.w === 2), false, "open: the row is drawn under it");
+});
+
+test("an agent a shell started keeps its place in the agents' order, the header, the space's marker and a chip's click", async () => {
+  const sp = space("s", "nixos");
+  const world = { spaces: [[sp, git("nixos")]], agents: [agent("t-p2", "s", "blocked", { pane: "p2" })],
+    panes: [shell("p1", "s", `${HOME}/nixos`), { pane: "p2", terminal: "t-p2", tab: "tab-s", cwd: `${HOME}/nixos`, app: "codex", program: { agent: true }, status: "blocked" }],
+    terminals: [{ address: "t-p1", state: "live", labels: {} }, kid("t-p2", "t-p1", { status: "blocked" })] };
+  const { view, cx } = await start(world);
+  calls.length = 0;
+  view.render(cx);
+  assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")[1], ["t-p2"]);
+  assert.deepEqual(find(view.render(cx), "chip-blocked").kids, ["1 needs you"]);
+  calls.length = 0;
+  click(view, cx, "chip-blocked");
+  assert.deepEqual(ran(), [["pane.focus", { pane: "p2" }]], "the blocked terminal's own pane");
+  // Folded, the space still says something under it needs you.
+  const folded = await start({ ...world, closed: ["sp-s"] });
+  assert.deepEqual(icons(find(folded.view.render(folded.cx), "space-s")), ["mods/workspace-chrome/chevron-right.svg"]);
+  assert.equal(find(folded.view.render(folded.cx), "space-s").kids.some((k) => k?.style?.bg === "t.blocked"), true);
+  // A blocked child with no pane of its own: the chip goes to the shell's row.
+  const bare = await start({ ...world, agents: [], panes: [world.panes[0]], terminals: [world.terminals[0], kid("t9", "t-p1", { status: "blocked" })] });
+  calls.length = 0;
+  click(bare.view, bare.cx, "chip-blocked");
+  assert.deepEqual(ran(), [["pane.focus", { pane: "p1" }]]);
+});
+
+test("open folds are kept while this computer's layout loads, and dropped for a connected machine that no longer lists them", async () => {
+  const loading = await start(foldWorld({ opened: ["t1d6", "l3"], terminals: [], mock: { machines: () => [{ name: null, layout: "loading" }] } }));
+  loading.view.render(loading.cx);
+  assert.deepEqual(JSON.parse(loading.store["agents.open"]), ["t1d6", "l3"]);
+  const far = foldWorld({ opened: ["t1d6", "nexus/t5"], mock: {
+    machines: () => [{ name: "nexus", layout: "ready" }],
+    hc: async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "nexus", state: "connected" }] }) }),
+  } }, { "nexus/t5": { address: "nexus/t5", state: "live", labels: {} }, "nexus/t6": kid("nexus/t6", "nexus/t5") });
+  const remote = await start(far);
+  remote.view.render(remote.cx);
+  far.terminals = far.terminals.filter((k) => !k.address.startsWith("nexus/"));
+  remote.view.render(remote.cx);
+  assert.deepEqual(JSON.parse(remote.store["agents.open"]), ["t1d6"]);
+  // Asleep, it lists nothing: its folds are kept for when it is back.
+  const asleep = await start(foldWorld({ opened: ["t1d6", "nexus/t5"], mock: {
+    machines: () => [{ name: "nexus", layout: "ready" }],
+    hc: async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "nexus", state: "asleep" }] }) }),
+  } }));
+  asleep.view.render(asleep.cx);
+  assert.deepEqual(JSON.parse(asleep.store["agents.open"]), ["t1d6", "nexus/t5"]);
+});
+
+test("a terminal that is its own parent, or a loop of parents, draws without overflowing", async () => {
+  const self = await start(foldWorld({ opened: ["t1d6"] }, { t1d6: { parent: "t1d6" } }));
+  assert.ok(drawn(self.view, self.cx, "ag-t1d6"));
+  assert.deepEqual(texts(find(self.view.render(self.cx), "count-l1")), ["2"]);
+  // l1 and l1a each the other's parent; l1, an agent with a pane, sums up what is under it.
+  const loop = await start(foldWorld({ opened: ["t1d6", "l1", "l1a"], agents: [agent("t1d6", "ns", "done"), agent("l1", "ns")] }, { l1: { parent: "l1a" } }));
+  assert.doesNotThrow(() => loop.view.render(loop.cx));
+});
+
+test("folding a parent again midway turns its ease round from where it is", async () => {
+  const { view, cx, elapse, timers } = await start(foldWorld({ opened: ["t1d6"] }));
+  layOut(view, cx);
+  click(view, cx, "fold-ag-t1d6");
+  elapse(16);
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, 0);
+  click(view, cx, "fold-ag-t1d6");
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").h, 40, "no frame back at 0");
+  timers.shift().fn(cx);
+  assert.ok(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").transition.height);
+  elapse();
+  assert.equal(agSlide(view, cx, "t1d6", "ns:p-t1d6:l1").transition, undefined);
+  assert.deepEqual(subsDrawn(view, cx), ["l1", "l2", "l3", "l4"]);
+});
+
+// Shells p1 and p2 each started a blocked agent with a pane of its own (c1 in
+// pc1, c2 in pc2), then a blocked top agent `top` in ptop; `shells`: how many
+// of the two shells there are.
+function cycleWorld(shells) {
+  const sp = space("s", "nixos");
+  const pane = (id, terminal) => ({ pane: id, terminal, tab: "tab-s", cwd: `${HOME}/nixos`, app: "codex", program: { agent: true }, status: "blocked", focused: false });
+  const ids = shells === 2 ? ["1", "2"] : ["1"];
+  return { spaces: [[sp, git("nixos")]],
+    agents: [...ids.map((i) => agent(`c${i}`, "s", "blocked", { pane: `pc${i}` })), agent("top", "s", "blocked", { pane: "ptop" })],
+    panes: [...ids.map((i) => shell(`p${i}`, "s", `${HOME}/nixos`)), pane("ptop", "top"), ...ids.map((i) => pane(`pc${i}`, `c${i}`))],
+    terminals: [...ids.flatMap((i) => [{ address: `t-p${i}`, state: "live", labels: {} }, kid(`c${i}`, `t-p${i}`, { status: "blocked" })]),
+      { address: "top", state: "live", labels: {} }] };
+}
+// Clicks the "need you" chip `n` times, focusing each pane it goes to as herdr
+// would: the panes it went to, in order.
+function cycle(world, view, cx, n) {
+  const went = [];
+  for (let i = 0; i < n; i++) {
+    calls.length = 0;
+    click(view, cx, "chip-blocked");
+    const [[, { pane }]] = ran();
+    went.push(pane);
+    for (const p of world.panes) p.focused = p.pane === pane;
+    for (const a of world.agents) a.focused = a.pane === pane;
+  }
+  return went;
+}
+
+test("a chip's clicks go on past a shell once one of its terminals has focus", async () => {
+  const two = cycleWorld(2);
+  const a = await start(two);
+  assert.deepEqual(cycle(two, a.view, a.cx, 4), ["pc1", "pc2", "ptop", "pc1"]);
+  const one = cycleWorld(1);
+  const b = await start(one);
+  assert.deepEqual(cycle(one, b.view, b.cx, 3), ["pc1", "ptop", "pc1"]);
+});
+
+test("open folds survive an app start whose layout is ready before terminals() is filled", async () => {
+  // As at a real start: the layout reads ready at once, terminals() lists
+  // nothing, then the parent without its children, then everything.
+  const full = foldWorld().terminals;
+  let layout = "ready";
+  const world = foldWorld({ opened: ["t1d6", "l1"], terminals: [], mock: { machines: () => [{ name: null, layout }] } });
+  const { view, cx, store } = await start(world);
+  view.render(cx);
+  world.terminals.push(full[0]);
+  view.render(cx);
+  world.terminals.push(...full.slice(1));
+  assert.deepEqual(JSON.parse(store["agents.open"]), ["t1d6", "l1"]);
+  assert.deepEqual(subsDrawn(view, cx), ["l1", "l1a", "l1b", "l2", "l3", "l4"]);
+  // The core goes away and comes back the same way: still open.
+  layout = "unavailable";
+  world.terminals = [];
+  view.render(cx);
+  layout = "ready";
+  view.render(cx);
+  world.terminals = full;
+  assert.deepEqual(JSON.parse(store["agents.open"]), ["t1d6", "l1"]);
+  assert.deepEqual(subsDrawn(view, cx), ["l1", "l1a", "l1b", "l2", "l3", "l4"]);
+});
+
+test("a fold seen with children only while its machine wasn't listed is kept once it is listed without them", async () => {
+  const full = foldWorld().terminals;
+  // Then listed with l1 childless, and with l1 not yet listed at all.
+  for (const later of [full.filter((k) => !["l1a", "l1b"].includes(k.address)), []]) {
+    let layout = "loading";
+    const world = foldWorld({ opened: ["t1d6", "l1"], terminals: [...full], mock: { machines: () => [{ name: null, layout }] } });
+    const { view, cx, store } = await start(world);
+    view.render(cx);
+    layout = "ready";
+    world.terminals = later;
+    view.render(cx);
+    assert.deepEqual(JSON.parse(store["agents.open"]), ["t1d6", "l1"], `${later.length} listed`);
+  }
+});
+
+test("the open folds kept are the 100 opened last", async () => {
+  const old = Array.from({ length: 100 }, (_, i) => `old${i}`);
+  const { view, cx, store } = await start(foldWorld({ opened: old }));
+  click(view, cx, "fold-ag-t1d6");
+  assert.deepEqual(JSON.parse(store["agents.open"]), [...old.slice(1), "t1d6"]);
+});
+
+test("folds are kept while a machine's layout is unavailable, here or on another machine", async () => {
+  for (const machines of [[{ name: null, layout: "unavailable" }], []]) {
+    const local = await start(foldWorld({ opened: ["t1d6", "l3"], terminals: [], mock: { machines: () => machines } }));
+    local.view.render(local.cx);
+    assert.deepEqual(JSON.parse(local.store["agents.open"]), ["t1d6", "l3"], JSON.stringify(machines));
+  }
+  const remote = await start(foldWorld({ opened: ["t1d6", "nexus/t5"], mock: {
+    machines: () => [{ name: null, layout: "ready" }, { name: "nexus", layout: "unavailable" }],
+    hc: async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "nexus", state: "connected" }] }) }),
+  } }));
+  remote.view.render(remote.cx);
+  assert.deepEqual(JSON.parse(remote.store["agents.open"]), ["t1d6", "nexus/t5"]);
+});
+
+// Machine metrics: herdr-metrics lines from BrightFalls, two runs 2 s apart.
+const SAMPLES = [
+  "317901996 257099337 16 31301435392 8056684544 38654701568 1689124864 2.71 0\n",
+  "317905362 257102388 16 31301435392 8310059008 38654701568 1689124864 2.65 0\n",
+];
+// A started view whose window is on screen, with `exec` answering
+// herdr-metrics by `answer(on)` and nexus listed as `state`, drawn once
+// unless `draw` is false (no sampling before that); `sample()` runs one tick
+// and waits for its runs.
+async function metered(answer, { state = "connected", world = {}, draw = true } = {}) {
+  const hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "nexus", id: "n1", state, version: "0.1.21" }] }) });
+  const started = await start({ spaces: [[space("main", "nixos"), git("nixos")]], ...world,
+    mock: { hc, machines: () => [{ name: "nexus", layout: "ready" }], exec: async (_cmd, _args, opts) => answer(opts.on), window: () => ({ visible: true, active: true }), ...world.mock } });
+  const sample = async () => {
+    started.tasks.length = 0;
+    started.view.sample(started.cx);
+    await Promise.all(started.tasks);
+  };
+  if (draw) started.view.render(started.cx);
+  return { ...started, sample };
+}
+const samplerRuns = () => calls.filter(([n, cmd]) => n === "exec" && cmd === "herdr-metrics").map(([, , args, opts]) => [args, opts.on, opts.timeout]);
+
+test("a connected machine's heading shows CPU and RAM meters in place of its connection", async () => {
+  let n = 0;
+  const { view, cx, sample } = await metered(() => ({ code: 0, stdout: SAMPLES[Math.min(n++ >> 1, 1)], stderr: "" }));
+  await sample();
+  // This computer and nexus, in parallel, each with a timeout under the interval.
+  assert.deepEqual(samplerRuns(), [[[], null, 3000], [[], "nexus", 3000]]);
+  // One sample: RAM, and CPU waits for the next.
+  let status = find(view.render(cx), "machine-status-local");
+  assert.deepEqual(texts(status), ["CPU", "—", "RAM", "26%"]);
+  await sample();
+  status = find(view.render(cx), "machine-status-local");
+  assert.deepEqual(texts(status), ["CPU", "9%", "RAM", "27%"]);
+  assert.match(status.tip, /^BrightFalls · This computer\nCPU 9% of 16 cores · load 2.65\nRAM 7\.7 \/ 29\.2 GiB \(27%\)\n/);
+  assert.deepEqual(texts(find(view.render(cx), "machine-status-nexus")), ["CPU", "9%", "RAM", "27%"]);
+  assert.match(find(view.render(cx), "machine-status-nexus").tip, /\nhc 0\.1\.21 · sampled at /);
+  // The pinned copy shares it: its key carries the prefix.
+  const t = new Proxy({}, { get: (_t, k) => `t.${String(k)}` });
+  assert.deepEqual(texts(find(view.machineRow("nexus", view.machines[0], true, false, [], t, true), "machine-status-pin-nexus")), ["CPU", "9%", "RAM", "27%"]);
+});
+
+test("a stale sample is drawn dim; one older than 30 s gives way to the connection, saying why", async () => {
+  let fail = false;
+  const { view, cx, sample } = await metered(() => {
+    if (fail) throw new Error("cannot start herdr-metrics: No such file or directory (os error 2)");
+    return { code: 0, stdout: SAMPLES[0], stderr: "" };
+  });
+  await sample();
+  view.metrics.local.at -= 20000;
+  const dim = find(view.render(cx), "machine-status-local");
+  assert.deepEqual(texts(dim), ["CPU", "—", "RAM", "26%"]);
+  assert.match(dim.tip, /\(stale\)$/);
+  fail = true;
+  view.metrics.local.at -= 11000;
+  await sample();
+  const status = find(view.render(cx), "machine-status-local");
+  assert.deepEqual(texts(status), ["This computer"]);
+  assert.equal(status.tip, "BrightFalls · This computer\nMetrics unavailable: cannot start herdr-metrics: No such file or directory (os error 2)");
+});
+
+test("a host without the sampler keeps its connection text; failing runs back off", async () => {
+  const { view, cx, sample } = await metered((on) => (on ? { code: 127, stdout: "", stderr: "" } : { code: 0, stdout: SAMPLES[0], stderr: "" }));
+  for (let i = 0; i < 5; i++) await sample();
+  const nexus = find(view.render(cx), "machine-status-nexus");
+  assert.deepEqual(texts(nexus), ["Connected"]);
+  assert.match(nexus.tip, /^Nexus · Connected\nMetrics unavailable: exit 127\nhc 0\.1\.21$/);
+  // Three tries, then none until a minute has passed.
+  assert.equal(samplerRuns().filter(([, on]) => on === "nexus").length, 3);
+});
+
+test("no runs on an unreachable machine, while the window is hidden, or for a sidebar not drawn lately", async () => {
+  const { view, cx, sample } = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }), { state: "unreachable" });
+  await sample();
+  assert.deepEqual(samplerRuns().map(([, on]) => on), [null]);
+  assert.match(find(view.render(cx), "machine-status-nexus").tip, /^Nexus · Unreachable\nhc 0\.1\.21$/);
+  const hidden = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }), { world: { mock: { window: () => ({ visible: false }) } } });
+  await hidden.sample();
+  assert.deepEqual(samplerRuns(), []);
+  const unseen = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }), { draw: false });
+  await unseen.sample();
+  assert.deepEqual(samplerRuns(), []);
+  const away = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }));
+  away.view.drawn = Date.now() - 36000;
+  await away.sample();
+  assert.deepEqual(samplerRuns(), []);
+  // Drawing it again starts sampling at once.
+  away.view.render(away.cx);
+  await Promise.all(away.tasks);
+  assert.deepEqual(samplerRuns().map(([, on]) => on), [null, "nexus"]);
+});
+
+test("on the rail: a critical machine's tile keeps a dot between samples, and its tooltip the figures", async () => {
+  const runs = {};
+  // Every run 100 ticks on, none idle: 100 % from the second sample.
+  const { view, cx, sample } = await metered((on) => ({ code: 0, stdout: `${100 * (runs[on] = (runs[on] ?? 0) + 1)} 0 4 100 10 0 0 1 0\n`, stderr: "" }),
+    { world: { mock: { layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 76 } }] }) } } });
+  const real = Date.now;
+  const t0 = real();
+  const at = (s) => { Date.now = () => t0 + s * 1000; };
+  try {
+    for (const s of [0, 5, 10]) { at(s); await sample(); }
+    // Every other tick: 10 s apart.
+    assert.equal(samplerRuns().length, 4);
+    const tile = () => find(view.render(cx), "rail-local");
+    const dot = () => tile().kids.some((k) => k?.style?.bg === "t.blocked" && k.style.size === 6);
+    // Fresh until the next sample is due: no blinking dot, no "(stale)".
+    for (const s of [13, 19]) {
+      at(s);
+      assert.equal(dot(), true, `dot at ${s} s`);
+      assert.match(tile().tip, /^BrightFalls\nNixOS · 1 space · This computer\nCPU 100% of 4 cores · load 1 — high\n/);
+      assert.doesNotMatch(tile().tip, /stale/);
+    }
+    at(23);
+    assert.equal(dot(), false);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("Loading layout wins over the meters", async () => {
+  const { view, cx, sample } = await metered(() => ({ code: 0, stdout: SAMPLES[0], stderr: "" }), { world: { mock: { machines: () => [{ name: "nexus", layout: "loading" }] } } });
+  await sample();
+  assert.deepEqual(texts(find(view.render(cx), "machine-status-nexus")), ["Loading layout"]);
+  assert.deepEqual(texts(find(view.render(cx), "machine-status-local")), ["CPU", "—", "RAM", "26%"]);
+});
+
+test("a critical value is blocked and semibold; stale, bar and value go dim and plain", async () => {
+  const { view, cx, sample } = await metered(() => ({ code: 0, stdout: "0 0 4 100 95 0 0 1 0\n", stderr: "" }));
+  await sample();
+  // The RAM line: label, track (holding its fill), value.
+  const ram = () => find(view.render(cx), "machine-status-local").kids[1];
+  const [, track, value] = ram().kids;
+  assert.equal(track.style.bg, "t.border");
+  assert.equal(track.kids[0].style.bg, "t.blocked");
+  assert.equal(track.kids[0].style.w, 27);
+  assert.equal(value.style.text_color, "t.blocked");
+  assert.equal("font_semibold" in value.style, true);
+  view.metrics.local.at -= 20000;
+  const [, staleTrack, staleValue] = ram().kids;
+  assert.equal(staleTrack.kids[0].style.bg, "t.dim");
+  assert.equal(staleValue.style.text_color, "t.dim");
+  assert.equal("font_semibold" in staleValue.style, false);
+});
+
+test("a machine gone while its run is out leaves no record behind", async () => {
+  let view;
+  const started = await metered((on) => {
+    if (on === "nexus") delete view.metrics.nexus;
+    return { code: 0, stdout: SAMPLES[0], stderr: "" };
+  });
+  view = started.view;
+  await started.sample();
+  assert.deepEqual(Object.keys(view.metrics), ["local"]);
+});
+
+test("a run with no exit status says so", async () => {
+  const { view, cx, sample } = await metered((on) => (on ? { code: null, stdout: "", stderr: "" } : { code: 0, stdout: SAMPLES[0], stderr: "" }));
+  await sample();
+  assert.match(find(view.render(cx), "machine-status-nexus").tip, /\nMetrics unavailable: no exit status\n/);
+});
+
+test("a failed run that leaves the sample stale redraws, so the meters dim", async () => {
+  let fail = false;
+  const { view, cx, sample, timers, elapse } = await metered(() => {
+    if (fail) throw new Error("timed out");
+    return { code: 0, stdout: SAMPLES[0], stderr: "" };
+  });
+  const real = Date.now;
+  const t0 = real();
+  try {
+    Date.now = () => t0;
+    await sample();
+    view.render(cx);
+    elapse();
+    fail = true;
+    // Fresh when drawn, stale now: the figures are the same, the look isn't.
+    Date.now = () => t0 + 13000;
+    await sample();
+    assert.equal(timers.filter((t) => t.ms === 50).length, 1);
+  } finally {
+    Date.now = real;
+  }
+});

@@ -10,25 +10,33 @@
 // second menu choosing what runs in the new pane: a shell (the default, first
 // and selected) or an agent installed on the pane's machine.
 // Props from the app: { tab: "pane", target: { pane, terminal }, overlay }; the
-// second menus get { context: { terminal, pane } }, { split: { direction, pane } }
-// or { send: { terminal } } (also opened from space-tree's agent menu).
+// second menus get { context: { terminal, pane } }, { split: { direction, pane } },
+// { send: { terminal } } (also opened from space-tree's agent menu) or
+// { worktree: { terminal } } (opened from space-tree's agent menu only): the
+// checkouts of the agent's repo, a click starting another agent of its kind
+// in one as a new tab in its space (lib/worktrees.js).
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, panes, knownAgents, shared, setShared, notify, exec, agents, spaces, machines } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, panes, knownAgents, shared, setShared, notify, exec, agents, spaces, machines, settings } from "herdr";
 import { JOB, sendPlan, sendItem, closingNote, paneCount } from "./lib/send.js";
 import { spaceColor } from "./lib/ui.js";
-import { MENU_PROBE, sh, fields, backItem } from "./lib/back.js";
+import { MENU_PROBE, sh, fields, backItem, lastLine } from "./lib/back.js";
 import { paneCwd } from "./lib/place.js";
 import { APPS, typeAtPrompt } from "./lib/agents.js";
 import { LEVELS, contextPrompt, copy, others } from "./lib/context.js";
-import { isClaude, renameValue, openRename } from "./lib/name.js";
+import { isClaude, renameValue, openRename, agentName } from "./lib/name.js";
 import { endPlan, endHeight, quitHint } from "./lib/end.js";
+import { WORKTREE_PROBE, DIRTY_PROBE, PROBE_MS, DIRTY_MS, parseWorktrees, parseDirty, occupants, worktreeRows, probeFailure } from "./lib/worktrees.js";
 
 // The agents each machine last reported, so the split menu fills at once
 // while knownAgents() checks again.
 const KNOWN = "pane-menu.agents";
 const ROW = 31;
+const SUB_ROW = 44;
+// How long a worktree row's click waits on knownAgents() for the agent's
+// command before it falls back to APPS' (s).
+const KNOWN_WAIT = 3;
 
 const machineOf = (address) => (address?.includes("/") ? address.split("/")[0] : null);
 
@@ -146,6 +154,53 @@ function sendNote({ terminal }) {
   return plan.reason ? null : closingNote(plan.moving, panes(), spaces());
 }
 
+// Worktree's popup for the agent at `terminal`: `wt` is what the list found
+// so far ({ state: "loading" }, { state: "failed", hint, sub }, or
+// parseWorktrees' answer), `dirty` parseDirty's (null until known), `known`
+// the agents its machine can start as last known, `asked()` resolves with
+// them once knownAgents() has answered or given up. A checkout's row starts
+// the agent's kind there, as a new tab in its space; New worktree… makes one
+// in a new space, with that agent in it. Both use knownAgents' `run` for its
+// program, waiting for the answer when it isn't known yet, and APPS' command
+// only when there is none: Codex run without its `run` flags shares a daemon
+// that outlives the terminal.
+function worktreeItems({ terminal }, wt, dirty, known, asked) {
+  const self = agents().find((a) => a.address === terminal);
+  const status = (label, extra = {}) => ({ label, icon: "git-branch", disabled: true, ...extra });
+  if (!self) return [status("That agent is gone")];
+  const runOf = (list) => list.find((k) => k.key === self.program?.key)?.run;
+  const command = async () => runOf(known) ?? runOf(await asked()) ?? [APPS[self.app]?.bin].filter(Boolean);
+  const pane = panes().find((p) => p.terminal === terminal);
+  const folder = pane ? paneCwd(pane, terminals().find((k) => k.address === terminal)?.labels) : null;
+  const fresh = { label: "New worktree…", icon: "plus", hint: "new space", sep: true,
+    act: async () => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260,
+      props: { space: self.space, action: "new", folder, argv: await command() } }) };
+  if (wt.state === "loading") return [status("Looking for worktrees…"), fresh];
+  if (wt.state === "failed") return [status("Couldn't list worktrees", { hint: wt.hint, sub: wt.sub }), fresh];
+  if (wt.git !== "yes") return [status("Not in a git repository"), fresh];
+  if (wt.super) return [status(`Inside submodule ${wt.top.split("/").pop()}`, { hint: "not supported" }), fresh];
+  const occ = occupants(wt.list, { agents: agents(), panes: panes(), terms: terminals(), self: terminal, on: machineOf(terminal) });
+  return [
+    ...worktreeRows(wt.list, occ, dirty).rows.map((r) => ({ label: r.label, icon: "git-branch", hint: r.hint, sub: r.sub, mono: true,
+      disabled: r.disabled, go: true, act: async () => run("tab.new", { space: self.space, folder: r.path, argv: await command() }) })),
+    fresh,
+  ];
+}
+
+// What Worktree's popup says under its items: what a click starts and where,
+// and how many checkouts it left out.
+function worktreeNote({ terminal }, wt) {
+  const self = agents().find((a) => a.address === terminal);
+  if (!self || wt.git !== "yes" || wt.super) return null;
+  const { rows, more } = worktreeRows(wt.list, new Map(), null);
+  const space = spaces().find((s) => s.id === self.space)?.name ?? self.space_name;
+  const name = agentName(self, terminals().find((k) => k.address === terminal));
+  const start = rows.some((r) => !r.disabled)
+    ? `Starts a new ${APPS[self.app]?.name ?? self.program?.name ?? "agent"} as a tab in "${space}". ${name} keeps running where it is.`
+    : "No other worktrees yet.";
+  return more ? `${start} +${more} older worktree${more === 1 ? "" : "s"}: Open worktree in the pane menu lists all.` : start;
+}
+
 // The new pane is a shell in the split one's current folder. An agent is typed
 // at its prompt rather than run as the pane's program, so it gets what the
 // shell sets up there (direnv's dev shell) and leaves the shell when it exits.
@@ -198,14 +253,61 @@ export default class PaneMenu extends View {
         cx.notify();
       });
     }
-    if (!split) return;
-    const machine = machineOf(panes().find((p) => p.pane === split.pane)?.terminal);
+    const worktree = props()?.worktree;
+    if (worktree) this.initWorktree(worktree, cx);
+    if (!split && !worktree) return;
+    const machine = split ? machineOf(panes().find((p) => p.pane === split.pane)?.terminal) : machineOf(worktree.terminal);
     const where = machine ?? "";
     this.agents = shared(KNOWN)?.[where] ?? [];
-    cx.spawn(async (cx) => {
+    this.asking = (async () => {
       try {
         this.agents = await knownAgents({ on: machine });
         setShared(KNOWN, { ...shared(KNOWN), [where]: this.agents });
+      } catch {}
+      this.asked = true;
+    })();
+    cx.spawn(async (cx) => {
+      await this.asking;
+      cx.notify();
+    });
+  }
+
+  // The agents the machine can start, once knownAgents() has answered or
+  // KNOWN_WAIT seconds have gone by: the last known ones when it failed or
+  // is still asking.
+  async knownNow() {
+    if (!this.asked) await Promise.race([this.asking, exec("sleep", [String(KNOWN_WAIT)])]);
+    return this.agents ?? [];
+  }
+
+  // Worktree's popup opens with nothing selected, so an Enter at once starts
+  // nothing, and goes back to nothing when the list arrives: the items move
+  // under the selection then. The list, then each checkout's changed files,
+  // are asked for afresh on every open: a stale list would start agents in
+  // the wrong place.
+  initWorktree({ terminal }, cx) {
+    this.at = -1;
+    this.wt = { state: "loading" };
+    this.dirty = null;
+    const pane = panes().find((p) => p.terminal === terminal);
+    const folder = pane ? paneCwd(pane, terminals().find((k) => k.address === terminal)?.labels) : null;
+    const on = machineOf(terminal);
+    cx.spawn(async (cx) => {
+      const began = Date.now();
+      try {
+        const r = await sh(WORKTREE_PROBE, folder, on, [], PROBE_MS);
+        this.wt = r.code === 0 ? parseWorktrees(r.stdout) : { state: "failed", hint: "", sub: `git: ${lastLine(r.stderr || r.stdout)}` };
+      } catch (err) {
+        const away = machines().find((m) => m.name === on)?.layout === "unavailable";
+        this.wt = { state: "failed", ...probeFailure(err, Date.now() - began, on, away) };
+      }
+      this.at = -1;
+      cx.notify();
+      const paths = (this.wt.list ?? []).filter((w) => w.prunable == null).map((w) => w.path);
+      if (!paths.length || this.wt.super) return;
+      try {
+        const r = await sh(DIRTY_PROBE, folder, on, paths, DIRTY_MS);
+        if (r.code === 0) this.dirty = parseDirty(r.stdout);
       } catch {}
       cx.notify();
     });
@@ -214,6 +316,7 @@ export default class PaneMenu extends View {
   items() {
     const p = props() ?? {};
     if (p.context) return contextItems(p.context);
+    if (p.worktree) return worktreeItems(p.worktree, this.wt, this.dirty, this.agents ?? [], () => this.knownNow());
     if (p.send) return sendItems(p.send);
     return p.split ? splitItems(p.split, (this.agents ?? []).filter((a) => a.installed)) : paneItems(p.target ?? {}, this.probe);
   }
@@ -234,7 +337,8 @@ export default class PaneMenu extends View {
   render(cx) {
     const t = theme();
     const list = this.items();
-    const note = props()?.send ? sendNote(props().send) : null;
+    const note = props()?.send ? sendNote(props().send) : props()?.worktree ? worktreeNote(props().worktree, this.wt) : null;
+    const mono = props()?.worktree ? settings().font_family ?? "JetBrains Mono" : null;
     const icon = (it) => it.avatar
       ? h_flex().size(16).flex_none().rounded(4).bg(spaceColor(it.avatar.id, t)).items_center().justify_center()
         .text_size(9.5).font_bold().text_color("#ffffff").child([...it.avatar.name][0]?.toUpperCase() ?? "?")
@@ -251,20 +355,24 @@ export default class PaneMenu extends View {
       .text_size(12.8)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
-        else if (e.key === "enter" || (e.key === "right" && list[this.at]?.hint === "▸")) this.choose(this.at);
+        else if (e.key === "up") this.at = (this.at <= 0 ? list.length : this.at) - 1;
+        else if (e.key === "enter" || (e.key === "right" && (list[this.at]?.hint === "▸" || list[this.at]?.go))) this.choose(this.at);
         else if (e.key === "escape") closeOverlay(props().overlay);
         else return;
         cx.notify();
       })
       .children(list.map((it, i) => v_flex()
         .when(Boolean(it.sep) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-        .child(h_flex().id(`pm-${i}`).h(ROW).px(8).gap(9).rounded(7).items_center()
+        .child(h_flex().id(`pm-${i}`).h(it.sub ? SUB_ROW : ROW).px(8).gap(9).rounded(7).items_center()
           .text_color(it.disabled ? t.dim : t.foreground)
           .when(i === this.at && !it.disabled, (el) => el.bg(t.selected))
           .when(!it.disabled, (el) => el.hover((s) => s.bg(t.hover)).on_click(() => this.choose(i)))
           .child(icon(it))
-          .child(div().flex_1().truncate().child(it.label))
+          .child(it.sub
+            ? v_flex().flex_1().min_w(0)
+              .child(div().truncate().when(Boolean(it.mono), (el) => el.font_family(mono).text_size(12).when(!it.disabled, (l) => l.text_color(t.accent))).child(it.label))
+              .child(div().truncate().font_family(mono).text_size(11).text_color(t.dim).child(it.sub))
+            : div().flex_1().truncate().child(it.label))
           .child(div().text_size(11).text_color(t.dim).child(it.hint ?? "")))))
       .when(Boolean(note), (el) => el.child(div().mt(4).pt(7).pb(3).px(8).border_t(1).border_color(t.border)
         .text_size(11.5).line_height("17px").text_color(t.muted).child(note)));

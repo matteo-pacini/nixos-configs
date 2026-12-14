@@ -80,8 +80,15 @@ Rules the mods follow, and new ones should too:
   is pinned or listed twice.
 - **Three levels, three looks.** A machine is an open heading over a rule,
   the one thing in the tree with no box; a space is a card in its color; a
-  terminal is a row inside its space's card. Folding a machine or a space
-  eases (180 ms), never jumps.
+  terminal is a row inside its space's card. Folding a machine, a space or a
+  parent's children eases (180 ms), never jumps.
+- **Children start folded.** A terminal with live hc children (sub-agents,
+  commands it ran with `hc run`) shows a chevron after its name, at any
+  depth, and starts folded. Folded, a pill in place of its state mark counts
+  its direct children, in the color of the most urgent state under it
+  (quiet when idle), and a child that needs you boxes the nearest row drawn
+  and asks through it. Open, a row shows its own state: each child flags
+  itself, once.
 - **Sizes.**
   - Machine heading: no fill, padding 6/8/8/4, a 32 px drawing of the
     machine, name 15/600 over OS · spaces 11.5, a 1 px `border` rule under
@@ -198,6 +205,11 @@ Gotchas from doing this:
 - **Esc closes a dialog that is still working.** Its `cx.spawn` tasks end,
   but an `exec` already running finishes. Work that must not stop halfway
   goes in one `sh -c` exec, with nothing after it that matters.
+- **`herdr-metrics`' line is a contract between hosts.** The mod runs the
+  copy installed on each machine, and a machine not rebuilt keeps the old
+  one. Change its fields in `scripts/metrics.sh`'s header and
+  `lib/metrics.js` `parse` together, and expect "Metrics unavailable: parse
+  error" in a heading's tooltip until every host is rebuilt.
 - **`exec` limits.** It has a 30 s limit and no stdin. Wrap anything that
   needs a pipe, an env var or a temp index in `sh -c`, as the
   `lib/agents.js` `INSTALLED` script does.
