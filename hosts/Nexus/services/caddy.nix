@@ -146,8 +146,10 @@ in
 
           # LAN and tailnet, including CI (tag:ci, ciPool): the one vhost the
           # runners may reach. The WorkLaptop has no Tailscale and pulls over
-          # the LAN.
-          @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 127.0.0.1/8
+          # the LAN. ::1 because Nexus's resolver returns it for this name
+          # too, beside the 127.0.0.1 pin in atticus.nix, and clients try it
+          # first.
+          @external not remote_ip 192.168.10.0/24 192.168.20.0/24 100.64.0.0/10 127.0.0.1/8 ::1/128
           respond @external 403
 
           # Generous limit: the largest NARs (CUDA, kernels) run to a
