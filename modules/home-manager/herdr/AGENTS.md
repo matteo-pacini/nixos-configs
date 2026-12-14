@@ -21,8 +21,8 @@ The **Herdr** design canvas is the visual reference:
   - Pane headers (`pane-header`);
   - Menus and dialogs.
 - Its **Sidebar tree** page holds every row of `space-tree` in every state
-  (terminal rows, machine rows), the New space dialog, what each row does,
-  and the tree as built.
+  (terminal rows, machine headings, the pinned heading), the New space
+  dialog, what each row does, and the tree as built.
 - Its **Side panels** page holds `nixpkgs-prs`.
 - Its **Back to master** page holds the pane menu's item and the
   `back-to-master` dialog in every state.
@@ -74,14 +74,23 @@ Rules the mods follow, and new ones should too:
   done dot), and only when folded: open, its agents say it. An idle agent is
   a hollow ring; a shell at its prompt shows nothing.
 - **Attention in place.** An agent that needs you or has finished is boxed
-  on its own row, in that state's color (fill `+14`, border `+40`). Nothing
+  on its own row, in that state's color (fill `+14`, border `+40`). No agent
   is pinned or listed twice.
+- **Three levels, three looks.** A machine is an open heading over a rule,
+  the one thing in the tree with no box; a space is a card in its color; a
+  terminal is a row inside its space's card. Folding a machine or a space
+  eases (180 ms), never jumps.
 - **Sizes.**
-  - Machine row: 60 high, radius 8, a 36 px drawing of the machine. Space
-    row: 36 high, radius 8. A terminal row: padding 9/10 with its icon in a
-    33 px gutter, radius 8; its lines (name 20, folder 17, checkout 17,
-    question 18) are dropped when they have nothing to say. The sidebar is
-    340 px wide.
+  - Machine heading: no fill, padding 6/8/8/4, a 32 px drawing of the
+    machine, name 15/600 over OS · spaces 11.5, a 1 px `border` rule under
+    it; 18 above every machine but the first.
+  - Space card: fill `+0d` and edge `+30` of the space's color, radius 10,
+    px 4 and 4 at its ends; cards 6 apart. Its space row: 32 high, radius 8,
+    name 13/500.
+  - A terminal row: padding 9/10 with its icon in a 33 px gutter, radius 8;
+    its lines (name 20, folder 17, checkout 17, question 18) are dropped when
+    they have nothing to say.
+  - The sidebar is 340 px wide.
   - Menu item: 31 high (44 with a sub line), px 8, gap 9, radius 7, in a
     popup with p 5.
   - Dialog: p 18, title 15/600, buttons 32 high with radius 8. The primary

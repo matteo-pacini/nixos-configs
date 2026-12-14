@@ -49,6 +49,8 @@ const SHARED = new Set(Object.values(HOSTS).map((h) => h.drawing).filter((d, i, 
 const FALLBACK = 60000;
 // About how many characters of a folder fit on a row's second line.
 const FOLDER_CHARS = 34;
+// How long a machine's or a space's fold eases, in ms.
+const SLIDE = 180;
 
 // What a stored color name looks like on an avatar: one strong color per hue,
 // light and dark alike.
@@ -199,6 +201,11 @@ export default class Tree extends View {
     this.warned = JSON.parse(localStorage.getItem("warned") ?? "{}");
     this.scroll = ScrollHandle.new();
     this.reveal = null; // the agent to scroll to at the next render
+    this.natural = {}; // slide key -> its content's height when last drawn, for a fold's ease and the pinned heading
+    this.keys = []; // the drawn rows' keys, top to bottom
+    this.bands = []; // the machine headings drawn: { at (row index), m, machine, connected, folded, list }
+    this.motion = new Map(); // a fold easing: "sp-<id>" or "machine-<name>" -> { open, step }
+    this.top = 0; // the list's scroll offset at the last look
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Names this computer's card: hc has no name for the local machine.
@@ -517,6 +524,12 @@ export default class Tree extends View {
 
   checkNew(cx) {
     const now = Date.now();
+    // A scrollbar drag sends no wheel event: the pinned heading follows here too.
+    const top = this.scroll.offset().y;
+    if (top !== this.top) {
+      this.top = top;
+      cx.notify();
+    }
     this.terms = new Map(terminals().map((k) => [k.address, k]));
     const ps = panes();
     const at = this.places(ps);
@@ -779,9 +792,26 @@ export default class Tree extends View {
   }
 
   toggle(id, cx) {
-    this.closed.has(id) ? this.closed.delete(id) : this.closed.add(id);
+    const open = this.closed.has(id);
+    open ? this.closed.delete(id) : this.closed.add(id);
     localStorage.setItem("folded", JSON.stringify([...this.closed]));
+    if (id.startsWith("sp-")) this.ease(id, open, cx);
     cx.notify();
+  }
+
+  // Eases `group`'s rows open or shut: for one frame they are drawn at the
+  // height they start from, then GPUI's own transition runs to the other end.
+  // A group shutting keeps its rows drawn until the ease is over. Folding
+  // again midway turns the ease round from where it is.
+  ease(group, open, cx) {
+    const mo = { open, step: this.motion.get(group)?.step ?? 0 };
+    this.motion.set(group, mo);
+    if (!mo.step) cx.timer.after(16, (cx) => { mo.step = 1; cx.notify(); });
+    cx.timer.after(SLIDE + 60, (cx) => {
+      if (this.motion.get(group) !== mo) return;
+      this.motion.delete(group);
+      cx.notify();
+    });
   }
 
   // Focuses the next agent in `status` after the focused one, opening the
@@ -1110,11 +1140,15 @@ export default class Tree extends View {
     for (const move of drop(sp.filter(on).map((s) => s.id), from.id, to.id, sp.findIndex(on))) run("space.move", move);
   }
 
+  // `w`'s colour, as its avatar and its card draw it.
+  spaceColor(w, t) {
+    const color = (shared("space.colors") ?? {})[w.id] ?? "ansi6";
+    return color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+  }
+
   // `w`'s color with `letter` on it; `away`: its machine isn't connected.
   avatar(w, letter, t, away) {
-    const color = (shared("space.colors") ?? {})[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
-    return h_flex().size(16).flex_none().rounded(4).bg(fill).items_center().justify_center().text_size(9.5).font_bold().text_color("#ffffff")
+    return h_flex().size(16).flex_none().rounded(4).bg(this.spaceColor(w, t)).items_center().justify_center().text_size(9.5).font_bold().text_color("#ffffff")
       .when(away, (el) => el.opacity(0.45)).child([...letter][0]?.toUpperCase() ?? "?");
   }
 
@@ -1137,7 +1171,7 @@ export default class Tree extends View {
     const key = `sp-${w.id}`;
     const open = !this.closed.has(key);
     const mark = open || away ? null : this.marker(this.rollup([w]), t);
-    const row = h_flex().id(`space-${w.id}`).h(36).flex_none().pl(2).pr(12).gap(8).items_center().rounded(8)
+    const row = h_flex().id(`space-${w.id}`).h(32).flex_none().pl(2).pr(12).gap(8).items_center().rounded(8)
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_mouse_down("right", () => this.spaceMenu(w))
@@ -1145,7 +1179,7 @@ export default class Tree extends View {
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.toggle(key, cx); })
         .child(this.chevron(open, t)))
       .child(this.avatar(w, w.name, t, away))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(away ? t.dim : t.foreground).child(w.name))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(away ? t.dim : t.foreground).child(w.name))
       .when(Boolean(mark), (el) => el.child(mark))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(String(count)));
     return this.draggable(row, { machine: m, id: w.id }, n, () => run("space.select", { id: w.id }), t);
@@ -1157,8 +1191,10 @@ export default class Tree extends View {
   }
 
   foldMachine(m, cx) {
-    this.folded.has(m) ? this.folded.delete(m) : this.folded.add(m);
+    const open = this.folded.has(m);
+    open ? this.folded.delete(m) : this.folded.add(m);
     localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+    this.ease(`machine-${m ?? "local"}`, open, cx);
     cx.notify();
   }
 
@@ -1180,54 +1216,81 @@ export default class Tree extends View {
     return { dot: t.dim, color: t.muted, text: text[0].toUpperCase() + text.slice(1) };
   }
 
-  // A machine: a drawing of it, its name and fold chevron, its OS and how many
-  // spaces, and how it is connected. On hover, + makes a space there; folded,
-  // the most urgent state inside shows top right. `list`: its spaces.
-  machineRow(m, machine, connected, folded, list, t) {
+  // A machine: an open heading over a full-width rule, the one row in the
+  // tree with no box, so it never reads as one of its spaces' cards. A
+  // drawing of it, its name over its OS and how many spaces, its connection
+  // on the right, then the fold chevron. On hover, + makes a space there;
+  // folded, the most urgent state inside follows the name. `list`: its
+  // spaces. `pinned`: the copy held at the top, on the sidebar's own colour.
+  machineRow(m, machine, connected, folded, list, t, pinned = false) {
     const host = hostOf(m ?? this.local);
-    const key = m ?? "local";
+    const key = `${pinned ? "pin-" : ""}${m ?? "local"}`;
     const shown = this.hovered === `machine-${key}`;
     const c = this.connection(m, machine, t);
     const mark = folded && connected ? this.marker(this.rollup(list), t) : null;
     const n = list.length;
-    const row = h_flex().id(`machine-${key}`).h(60).flex_none().pl(3).pr(10).gap(8).items_center().rounded(8).cursor_pointer()
-      .hover((s) => s.bg(t.hover))
+    const row = h_flex().id(`machine-${key}`).flex_none().pt(6).pb(8).pl(4).pr(8).gap(10).items_center().cursor_pointer()
+      .border_b(1).border_color(t.border)
+      .when(pinned, (el) => el.bg(t.chrome))
       .on_click((_e, cx) => this.foldMachine(m, cx))
-      .child(svg(`mods/space-tree/${host.drawing ?? host.device}.svg`).size(36).flex_none()
+      .child(svg(`mods/space-tree/${host.drawing ?? host.device}.svg`).size(32).flex_none()
         .text_color(!m ? t.accent : connected ? t.foreground : t.muted))
       .child(v_flex().flex_1().min_w(0)
-        .child(h_flex().h(20).gap(6).items_center().min_w(0)
+        .child(h_flex().gap(6).items_center().min_w(0)
           .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(connected ? t.foreground : t.muted).child(host.label ?? "This computer"))
-          .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none().text_color(shown ? t.foreground : t.dim))
-          .child(div().flex_1())
-          .when(connected && shown, (el) => el.child(div().id(`machine-add-${key}`).size(24).flex_none().rounded(6).flex().items_center().justify_center()
-            .text_color(t.foreground).hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => { cx.stop_propagation(); this.newSpaceOn(m); })
-            .child(svg("mods/workspace-chrome/plus.svg").size(16))))
           .when(Boolean(mark), (el) => el.child(div().size(14).flex_none().flex().items_center().justify_center().child(mark))))
-        .child(h_flex().mt(2).h(18).gap(6).items_center().min_w(0).text_size(12).text_color(t.muted)
+        .child(h_flex().gap(6).items_center().min_w(0).text_size(11.5).text_color(t.muted)
           .when(Boolean(host.os), (el) => el.child(div().flex_none().child(host.os))
             .child(div().size(2).flex_none().rounded(1).bg(t.dim)))
-          .child(div().flex_none().child(`${n} space${n === 1 ? "" : "s"}`))
-          .child(div().flex_1())
-          .child(h_flex().flex_none().gap(5).items_center().text_color(c.color)
-            .when(Boolean(c.dot), (el) => el.child(div().size(6).flex_none().rounded(3).bg(c.dot)))
-            .when(Boolean(c.icon), (el) => el.child(svg(`mods/space-tree/${c.icon}.svg`).size(12).flex_none()))
-            .child(div().child(c.text)))));
+          .child(div().flex_none().child(`${n} space${n === 1 ? "" : "s"}`))))
+      .when(connected && shown, (el) => el.child(div().id(`machine-add-${key}`).size(24).flex_none().rounded(6).flex().items_center().justify_center()
+        .text_color(t.foreground).hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.newSpaceOn(m); })
+        .child(svg("mods/workspace-chrome/plus.svg").size(16))))
+      .child(h_flex().flex_none().gap(5).items_center().text_size(12).text_color(c.color)
+        .when(Boolean(c.dot), (el) => el.child(div().size(6).flex_none().rounded(3).bg(c.dot)))
+        .when(Boolean(c.icon), (el) => el.child(svg(`mods/space-tree/${c.icon}.svg`).size(12).flex_none()))
+        .child(div().child(c.text)))
+      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none().text_color(shown ? t.foreground : t.dim));
     return this.hover(row, `machine-${key}`);
   }
 
-  // The rail's machine: its drawing in a 32 px target (this computer's in
-  // accent on the selected fill), its OS under it when another machine
-  // shares the drawing, and folded, the most urgent state inside on its corner.
+  // The heading of the machine whose spaces fill the top of the list, pinned
+  // there once its own heading has scrolled away, and pushed up by the next
+  // heading as that arrives: { band, y } or null. Row tops add up the rows'
+  // content heights, which a fold's ease leaves alone (it resizes the box
+  // around them).
+  pinned() {
+    // offset() can run a wheel step past the end; the list itself stops there.
+    const end = this.scroll.content_size().height - this.scroll.viewport_size().height;
+    const y = Math.min(this.scroll.offset().y, Math.max(0, end));
+    const tall = (i) => this.natural[`m:${this.keys[i]}`] ?? 0;
+    let at = 0, pin = null, next = null;
+    const tops = this.keys.map((_key, i) => {
+      const top = at;
+      at += tall(i);
+      return top;
+    });
+    for (const b of this.bands) {
+      if (tops[b.at] < y - 0.5) pin = b;
+      else if (pin && !next) next = b;
+    }
+    if (!pin) return null;
+    const push = next ? Math.min(0, tops[next.at] - y - tall(pin.at)) : 0;
+    return { band: pin, y: push };
+  }
+
+  // The rail's machine: its drawing on a filled 32 px tile (this computer's
+  // in accent), its OS under it when another machine shares the drawing, and
+  // folded, the most urgent state inside on its corner.
   railMachine(m, machine, connected, folded, list, t) {
     const host = hostOf(m ?? this.local);
     const c = this.connection(m, machine, t);
     const mark = folded && connected ? this.marker(this.rollup(list), t, true) : null;
     return h_flex().id(`machine-${m ?? "local"}`).h(36).flex_none().items_center().justify_center()
       .child(v_flex().id(`rail-${m ?? "local"}`).relative().size(32).rounded(8).gap(1).items_center().justify_center().cursor_pointer()
-        .when(!m, (el) => el.bg(t.selected))
-        .hover((s) => s.bg(t.hover))
+        .bg(t.background)
+        .hover((s) => s.bg(t.raised))
         .on_click((_e, cx) => this.foldMachine(m, cx))
         .tooltip(`${host.label ?? "This computer"}\n${[host.os, `${list.length} space${list.length === 1 ? "" : "s"}`, c.text].filter(Boolean).join(" · ")}`)
         .child(svg(`mods/space-tree/${host.drawing ?? host.device}.svg`).size(13).flex_none()
@@ -1280,9 +1343,50 @@ export default class Tree extends View {
       .text_size(12).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click(() => this.newSpaceOn(m))
       .child(svg("mods/workspace-chrome/plus.svg").size(12)).when(!collapsed, (el) => el.child("New space there"));
-    // The line a space's terminals hang off.
-    const inSpace = (el) => div().flex_none().ml(8).pl(6).border_l(1).border_color(t.border).child(el);
+    // `el` easing with the fold of `group`, while that group is in
+    // this.motion: its height runs between 0 and its content's last drawn
+    // height, kept under `key`; a row never drawn before only fades. `at`:
+    // where the row starts in the group, `total`: the group's height. The
+    // rows go one after another, each for its share of the height, so the
+    // group's edge moves as one: down opening, up shutting, easing out over
+    // SLIDE. (Rows shrinking all at once would each clip their own top into
+    // view, like blinds.) The two boxes are there either way, so the ids
+    // inside keep their paths.
+    const slide = (el, key, group, at = 0, total = 0) => {
+      const box = div().id(`slide-${key}`).flex_none();
+      // on_size_change is in window px; .h() and offset() are in the px a script writes.
+      const inner = div().id(`fit-${key}`).flex_none().on_size_change((size) => { this.natural[key] = size.height / (settings().zoom || 1); }).child(el);
+      const mo = group && this.motion.get(group);
+      if (!mo) return box.child(inner);
+      const shown = mo.open === Boolean(mo.step);
+      const full = this.natural[key];
+      const len = full ?? 0;
+      // The time the edge, easing out, reaches `d` of the way.
+      const when = (d) => SLIDE * (1 - Math.sqrt(1 - Math.min(1, d / total)));
+      const gone = mo.open ? at : total - at - len;
+      const policy = total ? { duration: Math.max(1, when(gone + len) - when(gone)), delay: when(gone), easing: "linear" } : SLIDE;
+      return box.opacity(shown ? 1 : 0).transition("opacity", policy)
+        .when(full !== undefined, (b) => b.h(shown ? full : 0).overflow_hidden().transition("height", policy))
+        .child(inner);
+    };
+    // A space's rows make one card in its colour, faint enough that a red
+    // or purple box inside still reads as attention: `color`, the space's;
+    // `first` and `last`, the card's ends; `wrap`, around the padded row, so
+    // a space's fold eases the padding with it. One element per row, so the
+    // list stays flat for scroll_to_item.
+    const piece = (el, color, first, last, wrap = (c) => c) => div().flex_none().px(4).bg(color + "0d").border_l(1).border_r(1).border_color(color + "30")
+      .when(first, (d) => d.rounded_t(10).border_t(1))
+      .when(last, (d) => d.rounded_b(10).border_b(1))
+      .child(wrap(div().pt(first ? 4 : 0).pb(last ? 4 : 2).child(el)));
     const out = [];
+    const keys = []; // out[i]'s key, stable while the row is drawn
+    const groups = []; // the machine fold out[i] eases with, if any
+    const push = (key, el, group = null) => {
+      out.push(el);
+      keys.push(key);
+      groups.push(group);
+    };
+    this.bands = [];
     // Notes every agent in `order`, whether drawn or not.
     const note = (m, w, draw) => {
       for (const p of this.panesOf(w)) {
@@ -1298,44 +1402,67 @@ export default class Tree extends View {
     }
     let n = 0;
     for (const m of [null, ...remote]) {
+      const mk = m ?? "local";
+      const mg = `machine-${mk}`;
       const mine = listed.filter((r) => (r.w.machine ?? null) === m);
       const machine = this.machines.find((k) => k.name === m);
       const connected = !m || machine?.state === "connected";
       const folded = this.folded.has(m);
+      const hidden = folded && !this.motion.has(mg);
       if (collapsed) {
-        out.push(this.railMachine(m, machine, connected, folded, mine.map((r) => r.w), t));
+        push(`rail-${mk}`, this.railMachine(m, machine, connected, folded, mine.map((r) => r.w), t));
         for (const { w } of mine) note(m, w, false);
-        if (!folded) out.push(...(mine.length ? mine.map((r) => this.compact(r, t)) : [loading(m) ? loadingRow(m) : emptyRow(m)]));
+        if (hidden) continue;
+        if (!mine.length) push(`empty-${mk}`, loading(m) ? loadingRow(m) : emptyRow(m), mg);
+        for (const r of mine) push(`compact-${r.w.id}`, this.compact(r, t), mg);
         continue;
       }
-      if (out.length) out.push(div().flex_none().mx(4).my(2).h(1).bg(t.border));
-      out.push(this.machineRow(m, machine, connected, folded, mine.map((r) => r.w), t));
-      if (!folded && !mine.length) out.push(loading(m) ? loadingRow(m) : emptyRow(m));
-      let after = false; // the space above has its terminals drawn
+      if (out.length) push(`gap-${mk}`, div().flex_none().h(18));
+      this.bands.push({ at: out.length, m, machine, connected, folded, list: mine.map((r) => r.w) });
+      push(mg, this.machineRow(m, machine, connected, folded, mine.map((r) => r.w), t));
+      if (!hidden && !mine.length) push(`empty-${mk}`, loading(m) ? loadingRow(m) : emptyRow(m), mg);
       for (const { w } of mine) {
-        const open = !this.closed.has(`sp-${w.id}`);
+        const id = `sp-${w.id}`;
+        const open = !this.closed.has(id) || this.motion.has(id);
         const ps = this.panesOf(w).filter((p) => {
           const a = this.byPane.get(p.pane);
           // A sub-agent kept as a pane is drawn under its parent.
           return !a || this.topSet.has(a.address);
         });
         // A machine that is away keeps its spaces, dimmed, without terminals.
-        const draw = !folded && open && connected;
-        if (!folded) {
-          if (after) out.push(div().flex_none().mt(6).mb(2).mx(4).h(1).bg(t.border));
-          out.push(this.spaceRow(t, w, m, n++, ps.length, !connected));
+        const draw = !hidden && open && connected;
+        if (hidden) {
+          note(m, w, false);
+          continue;
         }
+        const color = this.spaceColor(w, t);
+        const rows = draw ? ps.flatMap((p) => {
+          const a = this.byPane.get(p.pane);
+          const els = a ? this.agentRows(t, a, p, now, cx) : [this.shellRow(t, p, now)];
+          return els.map((el, i) => ({ el, key: `${w.id}:${p.pane}${i ? `:${i}` : ""}` }));
+        }) : [];
+        push(`gap-${w.id}`, div().flex_none().h(6), mg);
+        push(id, piece(this.spaceRow(t, w, m, n++, ps.length, !connected), color, true, !rows.length), mg);
         note(m, w, draw);
-        if (draw) {
-          for (const p of ps) {
-            const a = this.byPane.get(p.pane);
-            out.push(...(a ? this.agentRows(t, a, p, now, cx) : [this.shellRow(t, p, now)]).map(inSpace));
-          }
+        const fit = (r) => this.natural[`s:${r.key}`] ?? 0;
+        const total = rows.reduce((sum, r) => sum + fit(r), 0);
+        let at = 0;
+        for (const [i, r] of rows.entries()) {
+          const from = at;
+          at += fit(r);
+          push(r.key, piece(r.el, color, false, i === rows.length - 1, (c) => slide(c, `s:${r.key}`, id, from, total)), mg);
         }
-        after = draw && ps.length > 0;
       }
     }
-    return out;
+    this.keys = keys;
+    const heights = {}, starts = []; // a machine fold's height; where each of its rows starts
+    keys.forEach((key, i) => {
+      const g = groups[i];
+      if (!g) return;
+      starts[i] = heights[g] ?? 0;
+      heights[g] = starts[i] + (this.natural[`m:${key}`] ?? 0);
+    });
+    return out.map((el, i) => slide(el, `m:${keys[i]}`, groups[i], starts[i], heights[groups[i]]));
   }
 
   render(cx) {
@@ -1362,6 +1489,7 @@ export default class Tree extends View {
     this.readAgents(now);
     this.readShells(now);
     const rows = this.rows(t, collapsed, now, cx);
+    const pin = collapsed ? null : this.pinned();
     setAgentOrder(this.order.map((o) => o.a.address));
     // goTo opened the agent's machine and space, so its own row is drawn now.
     if (this.reveal) {
@@ -1384,9 +1512,14 @@ export default class Tree extends View {
           .when(done > 0, (el) => el.child(chip("done", done, "done"))))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => this.newSpaceOn(active?.machine ?? null)).child(svg("mods/workspace-chrome/plus.svg").size(14))))
-      .child(v_flex().id("tree").flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).gap(2).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.over = null; cx.notify(); })
-        .children(rows))
+      // overflow_hidden: the pinned heading, pushed up, goes under the header.
+      .child(div().relative().flex_1().min_h(0).overflow_hidden()
+        .child(v_flex().id("tree").size_full().px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+          .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.over = null; cx.notify(); })
+          .on_scroll_wheel((_e, cx) => cx.notify())
+          .children(rows))
+        .when(Boolean(pin), (el) => el.child(div().id("pinned").absolute().top(pin.y).left(8).right(14)
+          .child(this.machineRow(pin.band.m, pin.band.machine, pin.band.connected, pin.band.folded, pin.band.list, t, true)))))
       .when(collapsed, (el) => el.child(h_flex().h(28).flex_none().items_center().justify_center()
         .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground))
           .on_click(toggleSidebar).child("»"))));

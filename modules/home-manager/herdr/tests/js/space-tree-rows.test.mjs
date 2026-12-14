@@ -47,7 +47,8 @@ async function start(world) {
     ...world.mock,
   });
   const tasks = [];
-  const cx = { timer: { every() {} }, spawn: (fn) => tasks.push(fn(cx)), notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }) };
+  const timers = []; // cx.timer.after's { ms, fn }, in the order they were set
+  const cx = { timer: { every() {}, after: (ms, fn) => timers.push({ ms, fn }) }, spawn: (fn) => tasks.push(fn(cx)), notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }) };
   const view = new Tree();
   view.init({}, cx);
   await Promise.all(tasks);
@@ -56,10 +57,27 @@ async function start(world) {
     for (const [s, g] of world.spaces) view.git[JSON.stringify([s.machine, s.folder])] = g;
     for (const [folder, g] of Object.entries(world.git ?? {})) view.git[key(folder)] = g;
   }
-  return { view, cx, store, tasks, panes };
+  // Runs the one-shot timers set so far for `ms` or less, in order, as if
+  // their time had come.
+  const elapse = (ms = Infinity) => {
+    const due = timers.filter((t) => t.ms <= ms);
+    timers.splice(0, timers.length, ...timers.filter((t) => t.ms > ms));
+    for (const t of due) t.fn(cx);
+  };
+  return { view, cx, store, tasks, panes, elapse, timers };
 }
 
 const drawn = (view, cx, id) => find(view.render(cx), id) !== null;
+// Reports a layout to every row, as GPUI would after drawing: each row's
+// content `size(key)` high (key: the row's, from its fit box's id).
+function layOut(view, cx, size = () => 40) {
+  (function walk(el) {
+    const [, box] = /^fit-(.*)$/.exec(el?.key ?? "") ?? [];
+    if (box !== undefined) el.on.on_size_change?.({ width: 300, height: size(box.replace(/^[ms]:/, "")) });
+    for (const k of el?.kids ?? []) if (typeof k === "object") walk(k);
+  })(view.render(cx));
+}
+const slideOf = (view, cx, key) => find(view.render(cx), `slide-m:${key}`)?.style;
 const ran = () => calls.filter(([name]) => name === "run").map(([, cmd, args]) => [cmd, args]);
 const texts = (el) => (typeof el === "string" ? [el] : (el?.kids ?? []).flatMap(texts));
 const icons = (el) => (el?.kind === "svg" ? [el.arg] : (el?.kids ?? []).flatMap(icons));
@@ -117,13 +135,16 @@ test("a space's terminals hang under it in tab and pane order: agents and shells
 
 test("clicking a space row shows it; its chevron folds it, hiding its terminals", async () => {
   const world = { ...repoWorld(), agents: [agent("t1", "wt1"), agent("t2", "solar")] };
-  const { view, cx, store } = await start(world);
+  const { view, cx, store, elapse } = await start(world);
   assert.deepEqual(press(view, cx, "space-wt1"), [["space.select", { id: "wt1" }]]);
   assert.equal(drawn(view, cx, "ag-t1"), true);
   calls.length = 0;
   find(view.render(cx), "ag-t1").on.on_click({}, cx);
   assert.deepEqual(ran(), [["pane.focus", { pane: "p-t1" }]]);
   find(view.render(cx), "fold-wt1").on.on_mouse_down_left({}, cx);
+  // Its terminals stay drawn while the fold eases them shut.
+  assert.equal(drawn(view, cx, "ag-t1"), true);
+  elapse();
   assert.equal(drawn(view, cx, "ag-t1"), false);
   assert.equal(drawn(view, cx, "ag-t2"), true);
   assert.deepEqual(JSON.parse(store.folded), ["sp-wt1"]);
@@ -596,3 +617,148 @@ test("the dialog lists the sub-agents that end with it, in a box", async () => {
   assert.deepEqual(texts(find(tree, "end-kids")), ["This sub-agent ends with it:", "close-docs"]);
   assert.deepEqual(texts(find(tree, "end-inner")), ["Its own sub-agent inside Claude Code stops too:", "Read hooks reference", "general-purpose"]);
 });
+
+// --- Machines, cards, folding ---
+
+const machineWorld = (extra = {}) => ({
+  spaces: [[space("main", "nixos"), git("nixos")], [space("solar", "solar"), git("solar")]],
+  agents: [agent("t1", "main")],
+  ...extra,
+});
+
+test("folding a machine eases its rows shut and then drops them; unfolding eases them back from 0", async () => {
+  const { view, cx, store, elapse } = await start(machineWorld({ mock: { settings: () => ({ zoom: 1.25 }) } }));
+  // Window px, at zoom 1.25: 40 px as the script writes them.
+  layOut(view, cx, () => 50);
+  find(view.render(cx), "machine-local").on.on_click({}, cx);
+  assert.deepEqual(JSON.parse(store["machines.folded"]), [null]);
+  // One frame at the height it starts from, then the transition runs to 0.
+  assert.equal(slideOf(view, cx, "sp-main").h, 40);
+  assert.ok(slideOf(view, cx, "sp-main").transition.height);
+  elapse(16);
+  assert.equal(slideOf(view, cx, "sp-main").h, 0);
+  assert.equal(drawn(view, cx, "ag-t1"), true);
+  elapse();
+  assert.equal(drawn(view, cx, "space-main"), false);
+  assert.equal(drawn(view, cx, "ag-t1"), false);
+
+  find(view.render(cx), "machine-local").on.on_click({}, cx);
+  assert.deepEqual(JSON.parse(store["machines.folded"]), []);
+  assert.equal(slideOf(view, cx, "sp-main").h, 0);
+  elapse(16);
+  assert.equal(slideOf(view, cx, "sp-main").h, 40);
+  elapse();
+  // At rest a row has no height of its own: its content sets it.
+  assert.equal(slideOf(view, cx, "sp-main").h, undefined);
+  assert.equal(slideOf(view, cx, "sp-main").transition, undefined);
+});
+
+test("a fold's rows go one after another, each for its share of the height: up shutting, down opening", async () => {
+  const { view, cx, elapse } = await start(machineWorld());
+  const rows = ["gap-main", "sp-main", "main:p-t1", "gap-solar", "sp-solar"];
+  const tall = { "main:p-t1": 80 };
+  layOut(view, cx, (key) => tall[key] ?? 20);
+  const timing = () => rows.map((key) => slideOf(view, cx, key).transition.height);
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
+
+  find(view.render(cx), "machine-local").on.on_click({}, cx);
+  const shut = timing();
+  near(shut.at(-1).delay, 0); // the bottom row first
+  for (let i = 0; i < rows.length - 1; i++) near(shut[i + 1].delay + shut[i + 1].duration, shut[i].delay);
+  near(shut[0].delay + shut[0].duration, 180);
+  elapse();
+
+  find(view.render(cx), "machine-local").on.on_click({}, cx);
+  const open = timing();
+  near(open[0].delay, 0); // the top row first
+  for (let i = 0; i < rows.length - 1; i++) near(open[i].delay + open[i].duration, open[i + 1].delay);
+  near(open.at(-1).delay + open.at(-1).duration, 180);
+  // Easing out: of two rows as tall, the first to go goes faster.
+  assert.ok(open[0].duration < open.at(-1).duration);
+  // A taller row takes longer than its neighbours.
+  assert.ok(open[2].duration > open[1].duration && open[2].duration > open[3].duration);
+});
+
+test("a row never drawn before fades in, without a height to ease to", async () => {
+  const { view, cx, elapse } = await start(machineWorld({ folded: [null] }));
+  assert.equal(drawn(view, cx, "space-main"), false);
+  find(view.render(cx), "machine-local").on.on_click({}, cx);
+  assert.equal(slideOf(view, cx, "sp-main").opacity, 0);
+  assert.equal(slideOf(view, cx, "sp-main").h, undefined);
+  elapse(16);
+  assert.equal(slideOf(view, cx, "sp-main").opacity, 1);
+  assert.ok(slideOf(view, cx, "sp-main").transition.opacity);
+});
+
+test("folding again midway turns the ease round from where it is", async () => {
+  const { view, cx, elapse, timers } = await start(machineWorld());
+  layOut(view, cx);
+  const heading = () => find(view.render(cx), "machine-local");
+  heading().on.on_click({}, cx);
+  elapse(16);
+  assert.equal(slideOf(view, cx, "sp-main").h, 0);
+  heading().on.on_click({}, cx);
+  // No frame back at 0: the transition runs from wherever it had got to.
+  assert.equal(slideOf(view, cx, "sp-main").h, 40);
+  assert.deepEqual(timers.map((t) => t.ms > 16), [true, true]);
+  // The shutting fold's end finds a newer ease and leaves it alone.
+  timers.shift().fn(cx);
+  assert.ok(slideOf(view, cx, "sp-main").transition.height);
+  elapse();
+  assert.equal(slideOf(view, cx, "sp-main").transition, undefined);
+  assert.equal(drawn(view, cx, "ag-t1"), true);
+});
+
+test("a space's rows are one card in its colour, closed at its last drawn row", async () => {
+  const colors = { main: "ansi4", solar: "ansi1" };
+  const { view, cx } = await start(machineWorld({ closed: ["sp-solar"], mock: { shared: (k) => (k === "space.colors" ? colors : undefined) } }));
+  const tree = view.render(cx);
+  const card = (key) => find(tree, `fit-m:${key}`).kids[0].style;
+  assert.equal(card("sp-main").bg, "#5b8def0d");
+  assert.equal(card("sp-main").border_color, "#5b8def30");
+  assert.equal(card("main:p-t1").bg, "#5b8def0d");
+  // The space row opens the card; its last terminal closes it.
+  assert.equal(card("sp-main").rounded_t, 10);
+  assert.equal(card("sp-main").rounded_b, undefined);
+  assert.equal(card("main:p-t1").rounded_b, 10);
+  // Folded, the space row is the whole card.
+  assert.equal(card("sp-solar").bg, "#d9649a0d");
+  assert.equal(card("sp-solar").rounded_b, 10);
+});
+
+test("the heading of the machine scrolled past is pinned at the top, and the next one pushes it up", async () => {
+  for (const zoom of [1, 2]) await pinning(zoom);
+});
+
+// Rows report their sizes in window px: at `zoom` 2, twice the px the list
+// scrolls by.
+async function pinning(zoom) {
+  const world = {
+    spaces: [[space("main", "nixos"), git("nixos")], [space("far", "far", { machine: "nexus" }), null]],
+    mock: {
+      machines: () => [{ name: "nexus", layout: "ready" }],
+      hc: async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "nexus", state: "connected" }] }) }),
+      settings: () => ({ zoom }),
+    },
+  };
+  const { view, cx } = await start(world);
+  // Rows 40 high: machine-local, gap-main, sp-main, gap-nexus, machine-nexus (at 160), gap-far, sp-far.
+  layOut(view, cx, () => 40 * zoom);
+  // The list ends at 280 - 100: it scrolls no further than 180.
+  const at = (y, content = 280) => {
+    view.scroll = { offset: () => ({ x: 0, y }), content_size: () => ({ width: 300, height: content }), viewport_size: () => ({ width: 300, height: 100 }), scroll_to_item() {} };
+    const tree = view.render(cx);
+    const pin = find(tree, "pinned");
+    if (!pin) return null;
+    const machine = ["local", "nexus"].find((m) => find(pin, `machine-pin-${m}`));
+    return { top: pin.style.top, machine, bg: find(pin, `machine-pin-${machine}`).style.bg };
+  };
+  assert.equal(at(0), null);
+  assert.deepEqual(at(50), { top: 0, machine: "local", bg: "t.chrome" });
+  assert.deepEqual(at(140), { top: -20, machine: "local", bg: "t.chrome" });
+  assert.deepEqual(at(170), { top: 0, machine: "nexus", bg: "t.chrome" });
+  // A wheel step past the end: where the list stopped counts, not the offset.
+  assert.deepEqual(at(170, 240), { top: -20, machine: "local", bg: "t.chrome" });
+  // The heading in the list is open: no fill of its own.
+  assert.equal(find(view.render(cx), "machine-local").style.bg, undefined);
+}
