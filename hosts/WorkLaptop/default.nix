@@ -21,9 +21,9 @@
     trustedUsers = [
       "@admin"
     ];
-    atticCache = {
+    atticusCache = {
       enable = true;
-      netrcFile = config.age.secrets."worklaptop/attic-netrc".path;
+      netrcFile = config.age.secrets."worklaptop/atticus-netrc".path;
     };
   };
 

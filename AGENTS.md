@@ -32,8 +32,8 @@ nix fmt -- file.nix
 - **Heavy local builds** (a full toplevel, big Rust/Zig packages) go to the
   remote builders: `--max-jobs 0 --builders @/etc/nix/machines`. BrightFalls'
   root holds `/tmp` and the build directory, and such builds have filled it.
-- **`InstallerISO` never goes into CI.** It bakes the attic netrc token in at
-  build time and needs `--impure` with `ATTIC_NETRC_FILE` (see
+- **`InstallerISO` never goes into CI.** It bakes the atticus netrc token in at
+  build time and needs `--impure` with `ATTICUS_NETRC_FILE` (see
   `hosts/InstallerISO/default.nix`).
 - **Old secret values are public.** Every secret committed before 2026-12,
   and every file still on ssh recipients, is classical X25519 ciphertext in

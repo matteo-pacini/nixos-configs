@@ -96,7 +96,7 @@ Single 4 TB NVMe partitioned with [disko](https://github.com/nix-community/disko
 
 One passphrase at boot unlocks everything; the initrd also runs SSH on port 2222 for remote unlock.
 
-**Fresh install** (boot the [InstallerISO](#installeriso--custom-install-media) — ships disko and the attic cache):
+**Fresh install** (boot the [InstallerISO](#installeriso--custom-install-media) — ships disko and the atticus cache):
 
 ```bash
 # 1. Stage the LUKS passphrase (install-time only)
@@ -203,12 +203,12 @@ Both Macs share the desk with BrightFalls through a KVM and show the same pictur
 
 ### InstallerISO — Custom Install Media
 
-Minimal NixOS installer ISO with [disko](https://github.com/nix-community/disko) on the PATH and the private attic cache pre-configured — the netrc token is **baked into the image**, so installs substitute from the cache with zero setup. Keep the ISO private.
+Minimal NixOS installer ISO with [disko](https://github.com/nix-community/disko) on the PATH and the private atticus cache pre-configured — the netrc token is **baked into the image**, so installs substitute from the cache with zero setup. Keep the ISO private.
 
 Local x86_64-linux builds only (impure, needs a host holding the decrypted netrc); deliberately absent from CI:
 
 ```bash
-sudo ATTIC_NETRC_FILE=/run/agenix/brightfalls/attic-netrc \
+sudo ATTICUS_NETRC_FILE=/run/agenix/brightfalls/atticus-netrc \
   nix build --impure .#nixosConfigurations.InstallerISO.config.system.build.isoImage
 ```
 

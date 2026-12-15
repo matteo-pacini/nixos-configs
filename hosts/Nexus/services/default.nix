@@ -26,7 +26,7 @@
     ./polkit.nix
     ./atuin.nix
     ./mosh.nix
-    ./attic.nix
+    ./atticus.nix
     ./immich.nix
     ./tailscale-r53.nix
     ./victoriametrics.nix

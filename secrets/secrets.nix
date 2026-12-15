@@ -34,8 +34,9 @@ in
   "nexus/disk8.age".publicKeys = [ nexusPq ];
   "nexus/disk9.age".publicKeys = [ nexusPq ];
 
-  "nexus/attic-env.age".publicKeys = [ nexusPq ];
-  "nexus/attic-netrc.age".publicKeys = [ nexusPq ];
+  "nexus/atticus-env.age".publicKeys = [ nexusPq ];
+  "nexus/atticus-cache-kek.age".publicKeys = [ nexusPq ];
+  "nexus/atticus-netrc.age".publicKeys = [ nexusPq ];
   # Telegram bot credentials for Nexus's alerts (telegram-notify, smartd).
   "nexus/janitor.env.age".publicKeys = [ nexusPq ];
   "nexus/restic-env.age".publicKeys = [ nexusPq ];
@@ -47,14 +48,14 @@ in
   "nexus/fuel-finder-station.age".publicKeys = [ nexusPq ];
   "nexus/ssh-mesh-ca.age".publicKeys = [ nexusPq ];
 
-  "worklaptop/attic-netrc.age".publicKeys = [ worklaptopPq ];
+  "worklaptop/atticus-netrc.age".publicKeys = [ worklaptopPq ];
 
-  "brightfalls/attic-netrc.age".publicKeys = [ brightfallsPq ];
+  "brightfalls/atticus-netrc.age".publicKeys = [ brightfallsPq ];
   # MQTT broker and Zigbee2MQTT device names for the office panel's desk-mqtt.
   "brightfalls/office-mqtt.age".publicKeys = [ brightfallsPq ];
 
-  "nightsprings/attic-netrc.age".publicKeys = [ nightspringsPq ];
-  "nightsprings-nixos/attic-netrc.age".publicKeys = [ nightspringsNixosPq ];
+  "nightsprings/atticus-netrc.age".publicKeys = [ nightspringsPq ];
+  "nightsprings-nixos/atticus-netrc.age".publicKeys = [ nightspringsNixosPq ];
 
   "shared/openrouter.env.age".publicKeys = [
     nexusPq

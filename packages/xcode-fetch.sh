@@ -9,7 +9,7 @@ Run from a nixos-configs checkout. Makes Xcode <version> installable by
 custom.xcode:
   1. downloads the .xip with xcodes (Apple ID login + 2FA)
   2. adds it to the Nix store as Xcode-<version>.xip
-  3. pushes it to the attic `main` cache (sudo attic-push-closure)
+  3. pushes it to the atticus `main` cache (sudo atticus-push-closure)
   4. records its hash in modules/darwin/xcode-versions.json
 EOF
 }
@@ -45,7 +45,7 @@ hash=$(nix hash file "$xip")
 path=$(nix-store --add-fixed sha256 "$xip")
 echo "added $path"
 
-sudo attic-push-closure main "$path"
+sudo atticus-push-closure main "$path"
 
 jq --arg v "$version" --arg h "$hash" '.[$v] = $h' "$versions_file" >"$tmp/versions.json"
 mv "$tmp/versions.json" "$versions_file"

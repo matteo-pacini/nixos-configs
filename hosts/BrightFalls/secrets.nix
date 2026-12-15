@@ -1,5 +1,5 @@
 {
-  age.secrets."brightfalls/attic-netrc".file = ../../secrets/brightfalls/attic-netrc.age;
+  age.secrets."brightfalls/atticus-netrc".file = ../../secrets/brightfalls/atticus-netrc.age;
   age.secrets."openrouter.env" = {
     file = ../../secrets/shared/openrouter.env.age;
     owner = "matteo"; # opencode launcher runs as the user; default root:root 0400 would block it

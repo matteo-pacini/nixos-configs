@@ -5,7 +5,7 @@ Merges to `master` reach the machines without anyone running `nixos-rebuild` or 
 ## How it works
 
 ```
-PR merged ─► master ─► build.yml builds all 6 configs, pushes closures to attic
+PR merged ─► master ─► build.yml builds all 6 configs, pushes closures to atticus
                                  │ all green
                                  ▼
                         deploy job: git push $GITHUB_SHA → refs/heads/deploy
@@ -13,11 +13,11 @@ PR merged ─► master ─► build.yml builds all 6 configs, pushes closures t
        ┌───────────────┬─────────┴─────┬───────────────┬───────────────┬───────────────┐
        ▼               ▼               ▼               ▼               ▼               ▼
      Nexus      BrightFalls    NightSprings   CauldronLake     WorkLaptop   NightSprings-NixOS   (each runs comin)
-   poll every 60 s, evaluate own config, substitute from attic, activate
+   poll every 60 s, evaluate own config, substitute from atticus, activate
    (NightSprings-NixOS polls only on AC; on battery only on `comin fetch`, below)
 ```
 
-- Hosts track the **`deploy`** branch, never `master`. `deploy` only moves after every matrix entry in `.github/workflows/build.yml` is green, so a host only deploys a commit whose closure is already in attic. A failed build anywhere holds back every host.
+- Hosts track the **`deploy`** branch, never `master`. `deploy` only moves after every matrix entry in `.github/workflows/build.yml` is green, so a host only deploys a commit whose closure is already in atticus. A failed build anywhere holds back every host.
 - The deploy job uses a plain `git push`, which is fast-forward only. A slower, older run finishing last is rejected instead of rolling hosts back. If `master` is ever rewritten, the job fails and `deploy` must be moved by hand.
 - comin is pinned to a release tag in `flake.nix` (`comin.url`), so the weekly flake update cannot pull in an unreleased comin. A broken comin cannot deploy its own fix; that has to be done with a manual rebuild.
 
@@ -32,7 +32,7 @@ PR merged ─► master ─► build.yml builds all 6 configs, pushes closures t
 | WorkLaptop | `switch` | yes | As the mode says (below); Darwin has no `boot` | None |
 | NightSprings-NixOS | `boot` | yes | Fetched while on AC (`pollWhile`, below), on battery only after `comin fetch` on the host; then as the mode says | None |
 
-NightSprings-NixOS is in `build.yml` (built on an `ubuntu-24.04-arm` runner), so attic holds its closure at a `deploy` commit: after a fetch its comin substitutes it from attic instead of building on the Mac.
+NightSprings-NixOS is in `build.yml` (built on an `ubuntu-24.04-arm` runner), so atticus holds its closure at a `deploy` commit: after a fetch its comin substitutes it from atticus instead of building on the Mac.
 
 On the Macs, comin also points `/nix/var/nix/profiles/system` at each system it switches to, before activating it (`patches/comin/002-darwin-set-system-profile.patch`, until nlewo/comin#232 is in a pinned release). nix-darwin's `org.nixos.activate-system` daemon re-applies `/etc` and `/run/current-system` from that profile at boot and whenever activation reloads it, which it does when the daemon's launchd plist has changed. Without the patch a reboot, or such a reload, brings back the system of the last `darwin-rebuild switch`. A `testing-<Host>` deployment (`test`) does not set the profile, so the next reboot returns to the last switched system, and so can such a reload.
 
@@ -47,7 +47,7 @@ Deploys send no messages: the herdr Deploy panel shows each host's state (held, 
 
 ### Confirmed deployments
 
-With `custom.autoDeploy.confirm`, comin fetches and builds each new `deploy` commit (from attic), then holds it: `comin status` shows a deploy confirmation waiting. Nothing is activated until `comin-deploy` releases it. This also holds `testing-<Host>` pushes.
+With `custom.autoDeploy.confirm`, comin fetches and builds each new `deploy` commit (from atticus), then holds it: `comin status` shows a deploy confirmation waiting. Nothing is activated until `comin-deploy` releases it. This also holds `testing-<Host>` pushes.
 
 ```bash
 comin-deploy boot       # stage the held generation for the next boot (NixOS only)
@@ -68,7 +68,7 @@ The herdr Deploy panel shows a held host as **pending**. Right-click its row for
 
 With `custom.autoDeploy.pollWhile = "<unit>"` (NixOS only), comin's own poller is off and `comin-poll.timer` runs `comin fetch` every 60 s, first as soon as it starts, only while that unit is active (the timer is `WantedBy=` and `PartOf=` it, and `WantedBy=timers.target` with `Requisite=` on it, so a switch that adds the timer while the unit already runs starts it). NightSprings-NixOS sets it to `power-ac.service`, which its udev rules start on AC and stop on battery (`hosts/NightSprings-NixOS/power.nix`), so it polls on AC, from boot or from plugging in, and never on battery. comin's poller can't do this itself: its poll job is set up once at startup and nothing pauses it, and `comin suspend` stops builds and deploys, not fetches. The fleet panel reads the timer: a host behind `deploy` with the timer stopped reads `not polling on battery` instead of `has not fetched … yet`. `pollWhile` requires `poll` (the default).
 
-Unplugging during a fetch, evaluation or build lets it finish; only new fetches stop. The commit is one CI built for this host and pushed to attic, so the build is mostly a download, not CPU. Stopping it would take `comin suspend`, which also blocks `comin-deploy` from releasing a held system and has to be undone on AC; aborting it would throw the download away and redo it at the next plug-in.
+Unplugging during a fetch, evaluation or build lets it finish; only new fetches stop. The commit is one CI built for this host and pushed to atticus, so the build is mostly a download, not CPU. Stopping it would take `comin suspend`, which also blocks `comin-deploy` from releasing a held system and has to be undone on AC; aborting it would throw the download away and redo it at the next plug-in.
 
 With `custom.autoDeploy.poll = false` (NixOS only), comin never polls: it fetches, evaluates and builds only when someone runs `comin fetch` on the host (no sudo; it talks to comin's socket). Nothing happens at boot or when comin restarts. With `pollWhile`, `comin fetch` works the same way while the unit is stopped. With `confirm` the built system is then held as above, for `comin-deploy` or the panel to release.
 

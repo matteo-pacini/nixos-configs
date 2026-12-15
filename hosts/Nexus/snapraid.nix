@@ -36,6 +36,9 @@ in
       # anyway. Also omitted from the immich restic repo for the same reason.
       "/immich/thumbs/"
       "/immich/encoded-video/"
+      # The atticus cache on disk8 (services/atticus.nix): every push and
+      # garbage collection rewrites chunks, and the cache is re-creatable.
+      "/atticus/"
     ];
     touchBeforeSync = true;
     scrub = {

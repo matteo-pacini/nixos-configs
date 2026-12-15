@@ -9,8 +9,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ATTIC_CACHE_URL: ${{ secrets.ATTIC_CACHE_URL }}
-  ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
+  # With ATTICUS_ENDPOINT, which the cache steps add from lib/atticus-cache.nix,
+  # this defines the atticus client's server: no `atticus login`.
+  ATTICUS_TOKEN: ${{ secrets.ATTICUS_TOKEN }}
 
 jobs:
   build:
@@ -116,7 +117,7 @@ jobs:
       # Public DNS points the cache at the WAN address, which a runner would
       # reach from outside the tailnet. Pin the cache host to Nexus's tailnet
       # address so requests go over Tailscale.
-      - name: Route attic cache over the tailnet
+      - name: Route atticus cache over the tailnet
         run: |
           # On macOS the action points the system resolver at 100.100.100.100
           # whenever the tailnet has MagicDNS on, regardless of --accept-dns,
@@ -125,21 +126,36 @@ jobs:
             sudo networksetup -setdnsservers Ethernet Empty
             sudo networksetup -setsearchdomains Ethernet Empty
           fi
-          host=$(echo "$ATTIC_CACHE_URL" | sed -E 's#^https?://([^/:]+).*#\1#')
+          endpoint=$(nix eval --raw -f lib/atticus-cache.nix endpoint)
+          echo "ATTICUS_ENDPOINT=$endpoint" >> "$GITHUB_ENV"
+          host=$(echo "$endpoint" | sed -E 's#^https?://([^/:]+).*#\1#')
           ip=$(sudo tailscale ip -4 nexus-ts)
           [ -n "$ip" ] || { echo "::error::nexus-ts is not visible on the tailnet"; exit 1; }
           echo "$ip $host" | sudo tee -a /etc/hosts
 
-      - name: Configure Attic cache
+      # Substitution is configured by hand, before any atticus client: atticus
+      # has no public cache, so the client itself comes from ours once a run
+      # has pushed it (below), and is compiled until then.
+      - name: Configure atticus cache
         run: |
-          nix run nixpkgs#attic-client -- login \
-            nexus "${{ env.ATTIC_CACHE_URL }}" "${{ env.ATTIC_TOKEN }}"
-          nix run nixpkgs#attic-client -- use main
+          host=$(echo "$ATTICUS_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
+          cache=$(nix eval --raw -f lib/atticus-cache.nix cache)
+          key=$(nix eval --raw -f lib/atticus-cache.nix publicKey)
+          mkdir -p ~/.config/nix
+          (umask 077; printf 'machine %s\npassword %s\n' "$host" "$ATTICUS_TOKEN" > ~/.config/nix/netrc)
+          cat >> ~/.config/nix/nix.conf <<EOF
+          extra-substituters = $ATTICUS_ENDPOINT/$cache
+          extra-trusted-public-keys = $key
+          netrc-file = $HOME/.config/nix/netrc
+          EOF
+          client=$(nix build --no-link --print-out-paths --inputs-from . atticus#atticus-client)
+          echo "CACHE_NAME=$cache" >> "$GITHUB_ENV"
+          echo "CACHE_CLIENT=$client" >> "$GITHUB_ENV"
 
       # The .xip archives are deliberately outside the system closure, so the
-      # build below would not notice one missing from attic; hosts would then
+      # build below would not notice one missing from atticus; hosts would then
       # fail at activation instead.
-      - name: Check Xcode archives are in attic
+      - name: Check Xcode archives are in atticus
         if: ${{ matrix.system_attr == 'darwinConfigurations' }}
         run: |
           # cache. accepts only the X25519MLKEM768 TLS group, which the runner's
@@ -147,9 +163,9 @@ jobs:
           curl=$(nix build --no-link --print-out-paths nixpkgs#curl.bin)/bin/curl
           for path in $(nix eval --json ".#darwinConfigurations.${{ matrix.host }}.config.custom.xcode.xipPaths" | jq -r '.[]'); do
             hash=$(basename "$path" | cut -d- -f1)
-            "$curl" -fsS -o /dev/null -H "Authorization: Bearer $ATTIC_TOKEN" \
-              "${ATTIC_CACHE_URL%/}/main/$hash.narinfo" \
-              || { echo "::error::$path is not in attic, run xcode-fetch"; exit 1; }
+            "$curl" -fsS -o /dev/null -H "Authorization: Bearer $ATTICUS_TOKEN" \
+              "${ATTICUS_ENDPOINT%/}/$CACHE_NAME/$hash.narinfo" \
+              || { echo "::error::$path is not in atticus, run xcode-fetch"; exit 1; }
           done
 
       # Aurora's cache is GitHub Pages and answers a burst of narinfo lookups
@@ -182,10 +198,11 @@ jobs:
           timeout_minutes: 60
           max_attempts: 5
           retry_on: error
-          command: nix run nixpkgs#attic-client -- push main result -j 3
+          # The client too, so later runs substitute it instead of compiling it.
+          command: '"$CACHE_CLIENT/bin/atticus" push "$CACHE_NAME" result "$CACHE_CLIENT" -j 3'
 
   # comin on each host tracks `deploy`, so it only ever moves to a commit whose
-  # closures are already in attic. A plain push is fast-forward only: an older
+  # closures are already in atticus. A plain push is fast-forward only: an older
   # run finishing late is rejected rather than rolling hosts back.
   deploy:
     needs: [build]

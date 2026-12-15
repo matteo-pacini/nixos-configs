@@ -19,9 +19,9 @@
       "root"
       "matteo"
     ];
-    atticCache = {
+    atticusCache = {
       enable = true;
-      netrcFile = config.age.secrets."nightsprings/attic-netrc".path;
+      netrcFile = config.age.secrets."nightsprings/atticus-netrc".path;
     };
   };
 

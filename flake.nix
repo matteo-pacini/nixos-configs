@@ -54,6 +54,12 @@
     comin.inputs.nixpkgs.follows = "nixpkgs";
     # Only used by comin's formatter; following avoids a second nixpkgs in the lock.
     comin.inputs.treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
+    # The binary cache: the server on Nexus (hosts/Nexus/services/atticus.nix)
+    # and every host's client (lib/mk-host.nix). Pinned to a release:
+    # atticusd migrates its database when it starts, so rolling a bump back
+    # can leave the older version on a schema it does not know.
+    atticus.url = "github:matteo-pacini/atticus/v2026.12.13";
+    atticus.inputs.nixpkgs.follows = "nixpkgs";
     hex.url = "github:anomalyco/hex/v3.8.1";
     # Must share the system's glibc: Mesa's Vulkan drivers load into Hex's
     # process, and an older glibc leaves it with no GPU adapter.
@@ -120,7 +126,7 @@
       #################
       # Installer ISO #
       #################
-      # Local x86_64-linux impure builds only (bakes the attic netrc token);
+      # Local x86_64-linux impure builds only (bakes the atticus netrc token);
       # deliberately absent from CI. See hosts/InstallerISO/default.nix.
       # No Home Manager, agenix or overlays, so not built with mkHost.
       nixosConfigurations."InstallerISO" = inputs.nixpkgs.lib.nixosSystem {

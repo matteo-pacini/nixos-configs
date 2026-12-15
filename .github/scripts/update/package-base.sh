@@ -5,7 +5,7 @@
 #          workflow_run (lock PR's pr-build succeeded on HEAD_SHA), or
 #          pull_request (lock PR merged).
 # Prints "BRANCH SHA", or nothing when the package PR must wait this run.
-# The lock PR's toplevels reach attic only at the end of its pr-build, so the
+# The lock PR's toplevels reach atticus only at the end of its pr-build, so the
 # package PR, whose "old" build is the lock PR's head, is pushed only after a
 # successful pr-build on that head. Needs GH_TOKEN and GITHUB_REPOSITORY.
 set -euo pipefail

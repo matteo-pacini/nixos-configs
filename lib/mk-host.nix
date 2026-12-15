@@ -119,6 +119,9 @@ in
           extraOverlays
           ++ [
             inputs.nur.overlays.default
+            # pkgs.atticus-client for the cache wrappers in modules/shared. Also
+            # replaces attic-client and attic-server, so no host carries attic.
+            inputs.atticus.overlays.default
             (import ../overlays/shared.nix { inherit inputs; })
           ]
           ++ lib.optional (builtins.pathExists hostOverlay) (import hostOverlay);
