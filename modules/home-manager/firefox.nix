@@ -64,9 +64,18 @@ in
         enable = true;
         package = pkgs.firefox;
         # Pin: HM 26.05's Linux default flipped to ~/.config/mozilla/firefox,
-        # but stock pkgs.firefox still reads ~/.mozilla/firefox. Darwin keeps
-        # HM's default (Library/Application Support/Firefox).
-        configPath = mkIf isLinux ".mozilla/firefox";
+        # but stock pkgs.firefox still reads ~/.mozilla/firefox.
+        #
+        # Darwin: macOS 27 denies a Firefox not signed by Mozilla access to
+        # Library/Application Support/Firefox, so it cannot lock its profile
+        # and reports "a copy of Firefox is already open"
+        # (NixOS/nixpkgs#535123). A non-default configPath also points the
+        # wrapper there (MOZ_APP_DATA). HM makes this path the Darwin default
+        # from home.stateVersion 26.11: drop it once every Darwin host is on
+        # 26.11 or later.
+        # WAIT-FOR manual: https://github.com/nix-community/home-manager/pull/9852 (checked 2026-12-16)
+        configPath =
+          if isLinux then ".mozilla/firefox" else "Library/Application Support/org.nixos.firefox";
         profiles = {
           default = {
             id = 0;
