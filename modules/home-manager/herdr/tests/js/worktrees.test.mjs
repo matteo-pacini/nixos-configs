@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "herdr";
 import { sh } from "../../lib/back.js";
-import { WORKTREE_PROBE, DIRTY_PROBE, parseWorktrees, parseDirty, occupants, worktreeRows, probeFailure, MAX_ROWS } from "../../lib/worktrees.js";
+import { WORKTREE_PROBE, DIRTY_PROBE, CREATE, parseWorktrees, parseDirty, occupants, worktreeRows, matches, probeFailure, worktreesDir, repoName, slug } from "../../lib/worktrees.js";
 
 // The probes run for real: exec is sh/git in throwaway repos, with no user or
 // system git config.
@@ -183,8 +183,7 @@ test("rows: the current one, main, the rest newest first, the gone last; hints i
     w("/home/u/wt/me", { current: true, locked: "" }),
   ];
   const occ = new Map([["/home/u/wt/new", ["cifix"]], ["/home/u/r", ["a", "b"]]]);
-  const { rows, more } = worktreeRows(list, occ, new Map([["/home/u/r", 3]]));
-  assert.equal(more, 0);
+  const rows = worktreeRows(list, occ, new Map([["/home/u/r", 3]]));
   assert.deepEqual(rows.map((r) => [r.label, r.hint, r.disabled]), [
     ["me", "here", true],
     ["master", "main", false],
@@ -197,17 +196,74 @@ test("rows: the current one, main, the rest newest first, the gone last; hints i
     "~/wt/me", "~/r · 3 changed · in use by 2 agents", "~/wt/new · in use by cifix", "~/wt/old", "~/wt/det", "~/wt/gone",
   ]);
   // Before the counts arrive, no "changed".
-  assert.equal(worktreeRows(list, new Map(), null).rows[1].sub, "~/r");
+  assert.equal(worktreeRows(list, new Map(), null)[1].sub, "~/r");
 });
 
-test("past MAX_ROWS the oldest go, the current one stays, and more says how many", () => {
+test("every checkout is a row, however many", () => {
   const list = Array.from({ length: 14 }, (_, i) => w(`/wt/${i}`, { at: i, main: i === 0 }));
   list[3].current = true;
-  const { rows, more } = worktreeRows(list, new Map(), null);
-  assert.equal(rows.length, MAX_ROWS);
-  assert.equal(more, 4);
+  const rows = worktreeRows(list, new Map(), null);
+  assert.equal(rows.length, 14);
   assert.deepEqual(rows.slice(0, 3).map((r) => r.label), ["3", "0", "13"]);
-  assert.equal(rows.at(-1).label, "6");
+  assert.equal(rows.at(-1).label, "1");
+});
+
+test("what is typed matches a row's branch or its folder's name, case ignored; nothing typed matches all", () => {
+  const row = { label: "feat/Auth-x", path: "/home/u/.herdr/worktrees/app/login-fix" };
+  for (const q of ["", "  ", "auth", "AUTH", "feat/", "login", " fix "]) assert.equal(matches(row, q), true, q);
+  for (const q of ["home", "worktrees", "app", "zzz"]) assert.equal(matches(row, q), false, q);
+});
+
+test("the worktrees folder: settings.json's, else ~/.herdr/worktrees; refused unless absolute or under ~/", () => {
+  assert.equal(worktreesDir(null), "~/.herdr/worktrees");
+  assert.equal(worktreesDir("{}"), "~/.herdr/worktrees");
+  assert.equal(worktreesDir(JSON.stringify({ worktrees: { directory: "/srv/wt/" } })), "/srv/wt");
+  assert.equal(worktreesDir(JSON.stringify({ worktrees: { directory: "~/wt" } })), "~/wt");
+  assert.throws(() => worktreesDir(JSON.stringify({ worktrees: { directory: "wt" } })), /absolute path or start with ~\//);
+  assert.throws(() => worktreesDir(JSON.stringify({ worktrees: { directory: " " } })), /non-empty/);
+});
+
+test("names: a repo after its main checkout or its bare folder's project; a branch's folder as the shipped mod names it", () => {
+  assert.equal(repoName("/home/u/r/app/.git"), "app");
+  assert.equal(repoName("/home/u/r/proj/.bare"), "proj");
+  assert.equal(repoName("/srv/git/app.git"), "app.git");
+  assert.equal(slug("feat/login fix"), "feat-login-fix");
+  assert.equal(slug("--x--"), "x");
+  assert.match(slug("///"), /^branch-[0-9a-f]{8}$/);
+  assert.notEqual(slug("///"), slug("***"));
+});
+
+test("CREATE makes a new branch from the folder's HEAD, or checks out one that exists, in <dir>/<repo>/<slug>, ~ being the home", async () => {
+  const main = repo();
+  git(join(home, "wt/a"), "commit", "-q", "--allow-empty", "-m", "on a");
+  const head = git(join(home, "wt/a"), "rev-parse", "HEAD");
+  const made = await sh(CREATE, join(home, "wt/a/sub"), null, ["~/made", "fix/login", "fix-login"]);
+  assert.equal(made.code, 0, made.stderr);
+  const path = join(home, "made/repo/fix-login");
+  assert.equal(made.stdout.trim().split("\n").at(-1), path);
+  assert.equal(git(path, "rev-parse", "--abbrev-ref", "HEAD"), "fix/login");
+  assert.equal(git(path, "rev-parse", "HEAD"), head, "starts from the folder's HEAD");
+  git(main, "branch", "old");
+  const old = await sh(CREATE, main, null, [join(home, "abs"), "old", "old"]);
+  assert.equal(old.code, 0, old.stderr);
+  assert.equal(git(join(home, "abs/repo/old"), "rev-parse", "--abbrev-ref", "HEAD"), "old");
+  // A branch already checked out elsewhere: git refuses, and says why.
+  const again = await sh(CREATE, main, null, [join(home, "abs"), "feat/a", "feat-a"]);
+  assert.notEqual(again.code, 0);
+  assert.match(again.stderr, /feat\/a/);
+});
+
+test("CREATE names a bare repo kept as <project>/.bare after the project", async () => {
+  fresh();
+  const seed = join(home, "seed");
+  mkdirSync(seed);
+  git(seed, "init", "-q");
+  commit(seed, "a");
+  git(home, "clone", "-q", "--bare", seed, join(home, "proj/.bare"));
+  git(join(home, "proj/.bare"), "worktree", "add", "-q", join(home, "proj/master"), "master");
+  const r = await sh(CREATE, join(home, "proj/master"), null, [join(home, "wt"), "b", "b"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim().split("\n").at(-1), join(home, "wt/proj/b"));
 });
 
 test("a rejected list: the time limit, a missing folder, another machine away, else exec's words with no hint", () => {

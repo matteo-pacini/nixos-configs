@@ -25,6 +25,7 @@ async function open(terms, appOf, git = null) {
     panes: () => terms.map((t) => ({ pane: `p_${t.address}`, terminal: t.address, tab: "tab-1", cwd: "/home/u/start",
       app: appOf(t), program: { agent: Boolean(appOf(t)) }, status: "idle" })),
     spaces: () => [{ id: "s1", status: null, tabs: [{ id: "tab-1", status: null, working_since: null }] }],
+    agents: () => terms.filter((t) => appOf(t)).map((t) => ({ address: t.address })),
     exec: async () => (git ? { code: 0, stdout: git, stderr: "" } : { code: 0, stdout: "git=none\n", stderr: "" }),
     keys: () => [],
     theme: () => new Proxy({}, { get: (_t, k) => `t.${String(k)}` }),
@@ -54,29 +55,36 @@ const sub = [
   { address: "t6", parent: "t1", name: "helper", state: "live", labels: { "agent.dir": "/home/u/wt/feat" } },
 ];
 
-test("the longest menu fits: a Claude Code sub-agent's pane in a linked worktree, with Send back, the worktree items, Quit and Close pane", async () => {
-  const list = items(await open(sub, () => "claude-code", probe("1")));
+test("the longest menu fits: a Claude Code sub-agent's pane in a checkout off its default branch, with Send back, Worktree, Back, Quit and Close pane", async () => {
+  const list = items(await open(sub, () => "claude-code", probe("0")));
   assert.deepEqual(list.map((it) => it.label),
     ["Rename", "Copy herdr context", "Split right", "Split down", "Zoom", "Send to space", "Send right-clicks to pane", "Send back to t1",
-      "New worktree", "Open worktree", "Remove worktree", "Quit", "Close pane"]);
+      "Worktree", "Back to master", "Quit", "Close pane"]);
   assert.ok(height(list) <= overlay.height, `${height(list)} px of items in a ${overlay.height} px popup`);
 });
 
-test("a main checkout off its default branch offers Back to it instead of Remove worktree, and fits", async () => {
-  const list = items(await open(sub, () => "claude-code", probe("0")));
-  assert.deepEqual(list.slice(8, 11).map((it) => it.label), ["New worktree", "Open worktree", "Back to master"]);
-  assert.ok(height(list) <= overlay.height);
+test("a linked worktree has Worktree and no Back: the worktree items are in Worktree's popup", async () => {
+  const list = items(await open(sub, () => "claude-code", probe("1")));
+  assert.deepEqual(list.slice(8, 10).map((it) => it.label), ["Worktree", "Quit"]);
+  assert.equal(list[8].sep, true);
 });
 
-test("the checkout items act on where the pane works, Claude Code's reported folder included", async () => {
+test("Back acts on where the pane works, Claude Code's reported folder included; Worktree opens the popup space-tree's agent menu opens", async () => {
   const view = await open(sub, () => "claude-code", probe("0"));
-  for (const label of ["New worktree", "Back to master"]) {
-    calls.length = 0;
-    view.items().find((it) => it.label === label).act();
-    const [, opened] = calls.find((c) => c[0] === "openOverlay");
-    assert.equal(opened.props.folder, "/home/u/wt/feat", label);
-    assert.equal(opened.props.space, "s1", label);
-  }
+  calls.length = 0;
+  view.items().find((it) => it.label === "Back to master").act();
+  const [, back] = calls.find((c) => c[0] === "openOverlay");
+  assert.equal(back.props.folder, "/home/u/wt/feat");
+  assert.equal(back.props.space, "s1");
+  calls.length = 0;
+  view.items().find((it) => it.label === "Worktree").act();
+  const [, popup] = calls.find((c) => c[0] === "openOverlay");
+  assert.deepEqual([popup.mod, popup.kind, popup.width, popup.props], ["pane-menu", "popup", 340, { worktree: { terminal: "t6" } }]);
+  // A shell's popup starts shells.
+  const shellView = await open([{ address: "t6", state: "live", labels: {} }], () => null, probe("0"));
+  calls.length = 0;
+  shellView.items().find((it) => it.label === "Worktree").act();
+  assert.deepEqual(calls.find((c) => c[0] === "openOverlay")[1].props, { worktree: { terminal: "t6", shell: true } });
 });
 
 test("outside git there are no checkout items", async () => {
@@ -110,7 +118,7 @@ const CODEX = [{ key: "codex", name: "Codex", run: ["codex", "--no-daemon"], ins
 // `sleep`: what the wait on knownAgents does; `gone`: the agent has ended.
 // Returns the view and a promise of its started tasks.
 function popup({ address = "t1", space = "s1", list = ok(LIST), dirty = ok("3\t/home/u/r\n0\t/home/u/wt/a\n"), known = async () => CODEX,
-  sleep = async () => ({ code: 0, stdout: "", stderr: "" }), machines = [], gone = false } = {}) {
+  sleep = async () => ({ code: 0, stdout: "", stderr: "" }), machines = [], gone = false, shell = false } = {}) {
   const self = { address, pane: "p1", space, space_name: "nixos", app: "codex", program: { key: "codex", name: "Codex" }, title: "Codex", status: "working" };
   mock({
     agents: () => (gone ? [] : [self]),
@@ -124,13 +132,13 @@ function popup({ address = "t1", space = "s1", list = ok(LIST), dirty = ok("3\t/
     setShared: () => {},
     settings: () => ({}),
     theme: () => new Proxy({}, { get: (_t, k) => `t.${String(k)}` }),
-    props: () => ({ worktree: { terminal: address }, overlay: "ov" }),
+    props: () => ({ worktree: { terminal: address, ...(shell ? { shell: true } : {}) }, overlay: "ov" }),
     openOverlay: () => {},
     closeOverlay: () => {},
     run: () => {},
   });
   const tasks = [];
-  const cx = { focus_handle: () => ({ focus() {} }), spawn: (fn) => tasks.push(fn(cx)), notify() {} };
+  const cx = { focus_handle: () => ({ focus() {} }), spawn: (fn) => tasks.push(fn(cx)), notify() {}, stop_propagation() {} };
   const view = new PaneMenu();
   view.init({}, cx);
   return { view, cx, done: () => Promise.all(tasks) };
@@ -143,7 +151,7 @@ const rows = (view) => {
   for (let i = 0; find(tree, `pm-${i}`); i++) out.push(drawnTexts(find(tree, `pm-${i}`)).filter(Boolean));
   return out;
 };
-const noteOf = (view) => drawnTexts(view.render({})).find((s) => /^(Starts|No other)/.test(s)) ?? null;
+const noteOf = (view) => drawnTexts(view.render({})).find((s) => /^(Opens|No other)/.test(s)) ?? null;
 const started = () => calls.filter((c) => c[0] === "run").map((c) => c.slice(1));
 const execs = () => calls.filter((c) => c[0] === "exec" && c[1] === "sh").map(([, , args, opts]) => ({ list: args[1].includes("--list--"), args: args.slice(3), opts }));
 const settle = () => new Promise((r) => setImmediate(r));
@@ -151,7 +159,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 test("Worktree's popup says it is looking, then lists the checkouts: its own first and off, the gone one last and off", async () => {
   let answer;
   const { view, done } = popup({ list: () => new Promise((r) => { answer = r; }) });
-  assert.deepEqual(rows(view), [["Looking for worktrees…"], ["New worktree…", "new space"]]);
+  assert.deepEqual(rows(view), [["Looking for worktrees…"], ["New worktree…", "new tab"]]);
   assert.equal(view.items()[0].disabled, true);
   answer({ code: 0, stdout: LIST, stderr: "" });
   await done();
@@ -159,12 +167,18 @@ test("Worktree's popup says it is looking, then lists the checkouts: its own fir
     ["feat/a", "~/wt/a", "here"],
     ["master", "~/r · 3 changed", "main"],
     ["gone", "~/wt/gone", "folder gone"],
-    ["New worktree…", "new space"],
+    ["New worktree…", "new tab"],
+    ["Remove this worktree…"],
   ]);
-  assert.deepEqual(view.items().map((it) => Boolean(it.disabled)), [true, false, true, false]);
-  assert.equal(noteOf(view), 'Starts a new Codex as a tab in "nixos". pqkex keeps running where it is.');
+  assert.deepEqual(view.items().map((it) => Boolean(it.disabled)), [true, false, true, false, false]);
+  assert.equal(noteOf(view), 'Opens a new Codex tab in "nixos". pqkex keeps running.');
   const tree = view.render({});
   assert.deepEqual([find(tree, "pm-0").style.h, find(tree, "pm-3").style.h], [44, 31], "a row with a sub line is 44 high");
+  // The rows are in the list that scrolls, the rest under it; the field counts them.
+  const list = find(tree, "wt-list");
+  assert.deepEqual(list.kids.map((k) => k.kids[0].key), ["pm-0", "pm-1", "pm-2"]);
+  assert.equal(list.style.max_h, 6 * 44);
+  assert.ok(drawnTexts(tree).includes("3 worktrees"));
 });
 
 test("the list runs in the agent's folder on its machine within 15 s, the counts within 20 s for the folders still there", async () => {
@@ -275,19 +289,82 @@ test("a list that can't be had says why: away only for another machine herdr rep
 test("inside a submodule: one row saying it isn't supported, and no note", async () => {
   const { view, done } = popup({ list: ok(listOf([block("/home/u/app/vendor/lib", "master")], [], ["super=/home/u/app"]).replace("top=/home/u/wt/a", "top=/home/u/app/vendor/lib")) });
   await done();
-  assert.deepEqual(rows(view), [["Inside submodule lib", "not supported"], ["New worktree…", "new space"]]);
+  assert.deepEqual(rows(view), [["Inside submodule lib", "not supported"]]);
   assert.equal(noteOf(view), null);
 });
 
-test("the note: no other worktrees, or how many older ones still there were left out", async () => {
+test("the note says when there are no other worktrees; every checkout is listed, however many", async () => {
   const alone = popup({ list: ok(listOf([block("/home/u/wt/a", "feat/a"), block("/home/u/wt/gone", "gone", ["prunable"])])) });
   await alone.done();
   assert.equal(noteOf(alone.view), "No other worktrees yet.");
   const many = Array.from({ length: 12 }, (_, i) => block(`/home/u/wt/${i}`, `b${i}`));
   const crowd = popup({ list: ok(listOf([block("/home/u/wt/a", "feat/a"), ...many, block("/home/u/wt/gone", "gone", ["prunable"])])) });
   await crowd.done();
-  assert.equal(noteOf(crowd.view),
-    'Starts a new Codex as a tab in "nixos". pqkex keeps running where it is. +3 older worktrees: Open worktree in the pane menu lists all.');
+  assert.equal(crowd.view.items().filter((it) => it.go).length, 14);
+  assert.equal(noteOf(crowd.view), 'Opens a new Codex tab in "nixos". pqkex keeps running.');
+});
+
+test("typing filters the rows by branch or folder and drops the selection; ↓ scrolls to the row it selects", async () => {
+  const { view, cx, done } = popup();
+  await done();
+  const key = (k) => find(view.render(cx), "pane-menu").on.on_key_down({ key: k, }, cx);
+  const scrolled = [];
+  view.scroll = { scroll_to_item: (i) => scrolled.push(i) };
+  key("down");
+  key("down");
+  assert.deepEqual(scrolled, [0, 1]);
+  view.input.type("MAS", cx);
+  assert.equal(view.at, -1);
+  assert.deepEqual(rows(view), [["master", "~/r · 3 changed", "main"], ["New worktree “MAS”…", "new tab"], ["Remove this worktree…"]]);
+  assert.ok(drawnTexts(view.render(cx)).includes("1 of 3"));
+  calls.length = 0;
+  key("enter");
+  await settle();
+  assert.deepEqual(started(), [], "nothing selected, and a row matches: Enter starts nothing");
+  key("down");
+  key("enter");
+  await settle();
+  assert.deepEqual(started().map(([cmd, a]) => [cmd, a.folder]), [["tab.new", "/home/u/r"]]);
+});
+
+test("a name no checkout has: a row says so, New worktree takes the name, and Enter opens it", async () => {
+  const { view, cx, done } = popup();
+  await done();
+  view.input.type("fix-login", cx);
+  assert.deepEqual(rows(view), [["No worktree matches “fix-login”"], ["New worktree “fix-login”…", "new tab"], ["Remove this worktree…"]]);
+  calls.length = 0;
+  find(view.render(cx), "pane-menu").on.on_key_down({ key: "enter" }, cx);
+  await settle();
+  await settle();
+  const [, spec] = calls.find((c) => c[0] === "openOverlay");
+  assert.deepEqual(spec, { mod: "pane-menu", kind: "dialog", width: 440, height: 250,
+    props: { create: { space: "s1", folder: "/home/u/wt/a", on: null, repo: "r", branch: "fix-login", argv: ["codex", "--no-daemon"] } } });
+});
+
+test("a shell's popup starts a shell: rows and New worktree carry no program, and its note says so", async () => {
+  const { view, done } = popup({ shell: true, gone: true });
+  await done();
+  assert.equal(noteOf(view), 'Opens a new shell tab in "nixos".');
+  calls.length = 0;
+  await view.choose(1);
+  assert.deepEqual(started(), [["tab.new", { space: "s1", folder: "/home/u/r" }]]);
+  const again = popup({ shell: true, gone: true });
+  await again.done();
+  calls.length = 0;
+  await again.view.choose(again.view.items().findIndex((it) => it.fresh));
+  assert.equal(calls.find((c) => c[0] === "openOverlay")[1].props.create.argv, undefined);
+});
+
+test("Remove this worktree… opens the worktree dialog on the terminal's checkout; a main checkout has none", async () => {
+  const { view, done } = popup();
+  await done();
+  calls.length = 0;
+  await view.choose(view.items().findIndex((it) => it.label === "Remove this worktree…"));
+  assert.deepEqual(calls.find((c) => c[0] === "openOverlay")[1],
+    { mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: "s1", action: "remove", folder: "/home/u/wt/a" } });
+  const main = popup({ list: ok(LIST.replace("top=/home/u/wt/a", "top=/home/u/r")) });
+  await main.done();
+  assert.equal(main.view.items().some((it) => it.label === "Remove this worktree…"), false);
 });
 
 test("an agent that has ended: one row saying so", async () => {
@@ -296,17 +373,17 @@ test("an agent that has ended: one row saying so", async () => {
   assert.deepEqual(rows(view), [["That agent is gone"]]);
 });
 
-test("New worktree… opens the worktree dialog with the agent's command, for its space and folder", async () => {
+test("New worktree… opens pane-menu's dialog with the agent's command, for its space, folder and repo", async () => {
   const { view, done } = popup();
   await done();
   calls.length = 0;
-  await view.choose(view.items().length - 1);
+  await view.choose(view.items().findIndex((it) => it.fresh));
   const [, spec] = calls.find((c) => c[0] === "openOverlay");
-  assert.deepEqual(spec, { mod: "worktree", kind: "dialog", width: 440, height: 260,
-    props: { space: "s1", action: "new", folder: "/home/u/wt/a", argv: ["codex", "--no-daemon"] } });
+  assert.deepEqual(spec, { mod: "pane-menu", kind: "dialog", width: 440, height: 250,
+    props: { create: { space: "s1", folder: "/home/u/wt/a", on: null, repo: "r", branch: "", argv: ["codex", "--no-daemon"] } } });
 });
 
-test("the popup opens with nothing selected: Enter starts nothing; → on a row starts it", async () => {
+test("the popup opens with nothing selected: Enter starts nothing; ↓ then Enter starts a row", async () => {
   const { view, cx, done } = popup();
   await done();
   const key = (k) => find(view.render(cx), "pane-menu").on.on_key_down({ key: k }, cx);
@@ -316,7 +393,77 @@ test("the popup opens with nothing selected: Enter starts nothing; → on a row 
   assert.deepEqual(started(), []);
   key("down");
   key("down");
-  key("right");
+  key("enter");
   await settle();
   assert.deepEqual(started().map(([cmd, a]) => [cmd, a.folder]), [["tab.new", "/home/u/r"]]);
+});
+
+// --- New worktree's dialog ---
+
+// The dialog for { create }; `exec`: what CREATE's exec does; `settings`:
+// settings.json's text. Returns the view, its cx and a promise of its tasks.
+function dialog({ exec = ok("Preparing worktree\n/home/u/.herdr/worktrees/r/fix-login\n"), settings = null, argv = ["codex"], on = null } = {}) {
+  mock({
+    exec,
+    readTextFile: async () => settings,
+    appHome: () => "/home/u/.config/herdr-app",
+    spaces: () => [{ id: "s1", name: "nixos", tabs: [{ id: "tab-1" }] }],
+    settings: () => ({}),
+    theme: () => new Proxy({}, { get: (_t, k) => `t.${String(k)}` }),
+    props: () => ({ create: { space: "s1", folder: "/home/u/wt/a", on, repo: "r", branch: "fix-login", ...(argv ? { argv } : {}) }, overlay: "dlg" }),
+    closeOverlay: () => {},
+    run: () => {},
+  });
+  const tasks = [];
+  const cx = { focus_handle: () => ({ focus() {} }), spawn: (fn) => tasks.push(fn(cx)), notify() {} };
+  const view = new PaneMenu();
+  view.init({}, cx);
+  return { view, cx, done: () => Promise.all(tasks) };
+}
+
+test("the dialog says where the checkout goes and opens it as a tab in the space", async () => {
+  const { view, cx, done } = dialog();
+  await done();
+  const words = drawnTexts(view.render(cx));
+  assert.ok(words.includes("New worktree of r"));
+  assert.ok(words.includes("Opens as a new tab in “nixos”, on a checkout in ~/.herdr/worktrees/r/. A branch that exists is checked out; a new one starts from here."));
+  assert.equal(view.branch.value(), "fix-login", "what was typed in the popup");
+});
+
+test("Enter runs CREATE in the folder on its machine with the folder, branch and its slug, then opens the checkout and closes", async () => {
+  for (const [on, argv] of [[null, ["codex"]], ["nexus", null]]) {
+    const { view, cx, done } = dialog({ on, argv, settings: JSON.stringify({ worktrees: { directory: "/srv/wt" } }) });
+    await done();
+    view.branch.type("feat/new thing", cx);
+    view.branch.submit(cx);
+    await done();
+    const [, cmd, args, opts] = calls.find((c) => c[0] === "exec");
+    assert.equal(cmd, "sh");
+    assert.deepEqual(args.slice(3), ["/srv/wt", "feat/new thing", "feat-new-thing"]);
+    assert.deepEqual(opts, { cwd: "/home/u/wt/a", on, timeout: 600000 });
+    assert.deepEqual(calls.filter((c) => c[0] === "run").map((c) => c.slice(1)),
+      [["tab.new", { space: "s1", folder: "/home/u/.herdr/worktrees/r/fix-login", ...(argv ? { argv } : {}) }]]);
+    assert.ok(calls.some((c) => c[0] === "closeOverlay" && c[1] === "dlg"));
+  }
+});
+
+test("git's refusal, an empty name or a bad setting stay in the dialog, saying why", async () => {
+  const refused = dialog({ exec: async () => ({ code: 128, stdout: "", stderr: "fatal: 'feat/a' is already used by worktree at '/x'\n" }) });
+  await refused.done();
+  refused.view.branch.submit(refused.cx);
+  await refused.done();
+  assert.equal(refused.view.error, "'feat/a' is already used by worktree at '/x'");
+  assert.equal(refused.view.busy, false);
+  assert.equal(calls.some((c) => c[0] === "closeOverlay" || c[0] === "run"), false);
+  const empty = dialog();
+  await empty.done();
+  empty.view.branch.type("  ", empty.cx);
+  empty.view.branch.submit(empty.cx);
+  assert.equal(empty.view.error, "Type a branch name.");
+  assert.equal(calls.some((c) => c[0] === "exec"), false);
+  const bad = dialog({ settings: JSON.stringify({ worktrees: { directory: "wt" } }) });
+  await bad.done();
+  assert.match(bad.view.error, /absolute path/);
+  bad.view.branch.submit(bad.cx);
+  assert.equal(calls.some((c) => c[0] === "exec"), false, "no folder to make it in");
 });
