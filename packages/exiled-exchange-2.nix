@@ -23,18 +23,18 @@ let
 in
 buildNpmPackage (finalAttrs: {
   pname = "exiled-exchange-2";
-  version = "0.16.5";
+  version = "1.0.104";
 
   src = fetchFromGitHub {
     owner = "Kvan7";
     repo = "Exiled-Exchange-2";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-CrLZKjxAzvYTROybnNgP/xou6gLmitVu9u63K+O00QU=";
+    hash = "sha256-tBvT/LYve42xZe+kTiVIKDyZB2UvdZAcdIgb3aTtss8=";
   };
 
   sourceRoot = "${finalAttrs.src.name}/main";
 
-  npmDepsHash = "sha256-zJf7eJQc9CuQ2t0dc3gxJ4kVCzna1ExQzphFIK5y8LY=";
+  npmDepsHash = "sha256-ftfUH167xHUoECS2q/cGy11SXJVlQQtQWwmvgRkGykg=";
 
   env = {
     ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
