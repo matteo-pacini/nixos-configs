@@ -60,7 +60,7 @@
     # can leave the older version on a schema it does not know.
     atticus.url = "github:matteo-pacini/atticus/v2026.12.13";
     atticus.inputs.nixpkgs.follows = "nixpkgs";
-    hex.url = "github:anomalyco/hex/v3.8.1";
+    hex.url = "github:anomalyco/hex/v3.9.0";
     # Must share the system's glibc: Mesa's Vulkan drivers load into Hex's
     # process, and an older glibc leaves it with no GPU adapter.
     hex.inputs.nixpkgs.follows = "nixpkgs";

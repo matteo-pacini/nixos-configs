@@ -14,7 +14,7 @@ stdenvNoCC.mkDerivation {
   # URL, so the hash fails until it is updated here.
   src = fetchurl {
     url = "https://github.com/anomalyco/hex/releases/download/v${version}/hex-${version}-macos-arm64.zip";
-    hash = "sha256-3GBGh51pBTsXZqPk3WfqqFcmEEspTq5u+CvpVVdApkg=";
+    hash = "sha256-tva+QWVimvXcknpT2XQPF5anqmTxPKAoRaiUQ9jkvLY=";
   };
 
   nativeBuildInputs = [ unzip ];
