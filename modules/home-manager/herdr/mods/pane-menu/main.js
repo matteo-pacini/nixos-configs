@@ -183,7 +183,7 @@ function worktreeItems({ terminal, shell }, wt, dirty, known, asked, q) {
   const name = q.trim();
   const fresh = { label: name && !listed.some((r) => r.label === name) ? `New worktree “${name}”…` : "New worktree…", icon: "plus", hint: "new tab",
     sep: true, fresh: true,
-    act: async () => openOverlay({ mod: "pane-menu", kind: "dialog", width: 440, height: 250,
+    act: async () => openOverlay({ mod: "pane-menu", kind: "dialog", width: 440, height: 280,
       props: { create: { space, folder, on: machineOf(terminal), repo: wt.common ? repoName(wt.common) : null, branch: name, ...(await command()) } } }) };
   if (wt.state === "loading") return [status("Looking for worktrees…"), fresh];
   if (wt.state === "failed") return [status("Couldn't list worktrees", { hint: wt.hint, sub: wt.sub }), fresh];
@@ -495,12 +495,18 @@ export default class PaneMenu extends View {
       .when(Boolean(note), (el) => el.child(this.note(t, note)));
   }
 
-  // New worktree's dialog: where the checkout goes, the branch, and what's
-  // going on.
+  // New worktree's dialog: where the checkout goes, the branch, and Cancel
+  // and Create. Both are off while it works: closing then would leave the
+  // checkout made but not opened.
   renderCreate(t, c) {
     const mono = settings().font_family ?? "JetBrains Mono";
     const space = spaces().find((s) => s.id === c.space)?.name ?? c.space;
     const where = this.dir ? `${this.dir}/${c.repo ? `${c.repo}/` : ""}` : "…";
+    const button = (id, text, primary, off, act) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
+      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+      .text_color(off ? t.dim : primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium()
+      .when(!off, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(act))
+      .child(text);
     return v_flex()
       .id("pane-menu")
       .track_focus(this.handle)
@@ -516,8 +522,11 @@ export default class PaneMenu extends View {
         .font_family(mono).text_size(12.5).text_color(t.foreground))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
       .child(div().flex_1())
-      .child(h_flex().justify_end().gap(6).text_size(11).text_color(t.dim)
-        .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))
-        .child(this.busy ? "working…" : "↵ create · esc cancel"));
+      .child(h_flex().gap(8).items_center()
+        .when(this.busy, (el) => el.child(h_flex().gap(6).text_size(11).text_color(t.dim)
+          .child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)).child("working…")))
+        .child(div().flex_1())
+        .child(button("create-cancel", "Cancel", false, this.busy, () => closeOverlay(props()?.overlay)))
+        .child(button("create-go", "Create", true, this.busy || !this.dir, (_e, cx) => this.create(cx))));
   }
 }

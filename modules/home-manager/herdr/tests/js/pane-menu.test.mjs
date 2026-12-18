@@ -337,7 +337,7 @@ test("a name no checkout has: a row says so, New worktree takes the name, and En
   await settle();
   await settle();
   const [, spec] = calls.find((c) => c[0] === "openOverlay");
-  assert.deepEqual(spec, { mod: "pane-menu", kind: "dialog", width: 440, height: 250,
+  assert.deepEqual(spec, { mod: "pane-menu", kind: "dialog", width: 440, height: 280,
     props: { create: { space: "s1", folder: "/home/u/wt/a", on: null, repo: "r", branch: "fix-login", argv: ["codex", "--no-daemon"] } } });
 });
 
@@ -379,7 +379,7 @@ test("New worktree… opens pane-menu's dialog with the agent's command, for its
   calls.length = 0;
   await view.choose(view.items().findIndex((it) => it.fresh));
   const [, spec] = calls.find((c) => c[0] === "openOverlay");
-  assert.deepEqual(spec, { mod: "pane-menu", kind: "dialog", width: 440, height: 250,
+  assert.deepEqual(spec, { mod: "pane-menu", kind: "dialog", width: 440, height: 280,
     props: { create: { space: "s1", folder: "/home/u/wt/a", on: null, repo: "r", branch: "", argv: ["codex", "--no-daemon"] } } });
 });
 
@@ -445,6 +445,27 @@ test("Enter runs CREATE in the folder on its machine with the folder, branch and
       [["tab.new", { space: "s1", folder: "/home/u/.herdr/worktrees/r/fix-login", ...(argv ? { argv } : {}) }]]);
     assert.ok(calls.some((c) => c[0] === "closeOverlay" && c[1] === "dlg"));
   }
+});
+
+test("Create runs it as Enter does, Cancel closes; both are off while it works", async () => {
+  let finish;
+  const { view, cx, done } = dialog({ exec: () => new Promise((r) => { finish = r; }) });
+  await done();
+  find(view.render(cx), "create-go").on.on_click({}, cx);
+  assert.ok(calls.some((c) => c[0] === "exec"));
+  const tree = view.render(cx);
+  assert.equal(find(tree, "create-go").on.on_click, undefined, "off while it works");
+  assert.equal(find(tree, "create-cancel").on.on_click, undefined, "closing now would leave the checkout unopened");
+  assert.equal(find(tree, "create-go").style.bg, "t.solid");
+  assert.equal(find(tree, "create-cancel").style.bg, "t.raised");
+  finish({ code: 0, stdout: "/home/u/.herdr/worktrees/r/fix-login\n", stderr: "" });
+  await done();
+  assert.ok(calls.some((c) => c[0] === "run" && c[1] === "tab.new"));
+  const other = dialog();
+  await other.done();
+  calls.length = 0;
+  find(other.view.render(other.cx), "create-cancel").on.on_click({}, other.cx);
+  assert.deepEqual(calls.filter((c) => c[0] === "closeOverlay" || c[0] === "exec").map((c) => c.slice(0, 2)), [["closeOverlay", "dlg"]]);
 });
 
 test("git's refusal, an empty name or a bad setting stay in the dialog, saying why", async () => {
