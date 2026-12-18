@@ -10,7 +10,7 @@
 //   branch's pull request. One that needs you shows what it asks, boxed in
 //   that state's color; one that has finished is boxed too. A terminal's hc
 //   children (sub-agents, commands it ran with `hc run`) hang under it,
-//   folded until its chevron opens them, and a click opens one in its own
+//   shown until its chevron folds them, and a click opens one in its own
 //   peek dialog (the agent-peek mod).
 // Click a space to show it, a terminal to focus it, a machine's, a space's or
 // a terminal's chevron to fold it; right-click for a menu; drag a space within
@@ -198,16 +198,16 @@ export default class Tree extends View {
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
     // Folded spaces (`sp-<id>`).
     this.closed = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
-    // Terminals' folds are kept in `agents.open` (below), where absent means
-    // folded, so `ag-<address>` entries here mean nothing and are dropped.
+    // Terminals' folds are kept in `agents.folded` (below), where absent means
+    // open, so `ag-<address>` entries here mean nothing and are dropped.
     const stale = [...this.closed].filter((id) => id.startsWith("ag-"));
     for (const id of stale) this.closed.delete(id);
     if (stale.length) localStorage.setItem("folded", JSON.stringify([...this.closed]));
-    // Terminals whose hc children are shown, by address; any other is folded.
-    this.opened = new Set(JSON.parse(localStorage.getItem("agents.open") ?? "[]"));
-    // Open folds this app has seen with children while their machine's
-    // terminals were listed, with that machine listed ever since: the only
-    // ones readAgents may forget.
+    // Terminals whose hc children are hidden, by address; any other shows them.
+    this.shut = new Set(JSON.parse(localStorage.getItem("agents.folded") ?? "[]"));
+    // Folds this app has seen with children while their machine's terminals
+    // were listed, with that machine listed ever since: the only ones
+    // readAgents may forget.
     this.hadKids = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
@@ -847,7 +847,7 @@ export default class Tree extends View {
     const kids = this.kids.get(addr) ?? [];
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
-      const open = this.opened.has(k.address) || this.motion.has(`ag-${k.address}`);
+      const open = !this.shut.has(k.address) || this.motion.has(`ag-${k.address}`);
       return [
         { t: k, lines: [...lead, last ? "└" : "├"], chain },
         ...(open ? this.subs(k.address, [...chain, k.address], [...lead, last ? "" : "│"]) : []),
@@ -904,27 +904,27 @@ export default class Tree extends View {
     this.byPane = new Map(list.map((a) => [a.pane, a]));
     this.shellTops = this.ps.filter((p) => p.terminal && !this.byPane.has(p.pane) && !this.under.has(p.terminal) && this.kids.has(p.terminal));
     for (const p of this.shellTops) this.urgency.set(p.terminal, this.subtree(null, p.terminal));
-    // An open fold is forgotten once nothing is under it or its terminal has
-    // gone, so the next children start folded. A machine's terminals are
+    // A fold is forgotten once nothing is under it or its terminal has gone,
+    // so the next children start open. A machine's terminals are
     // listed only while its layout is ready, and another machine's only
     // while it is connected too; even then, a ready layout doesn't mean
     // terminals() is complete (at app start it can lag behind the layout).
     // So a fold is forgotten only once it has been seen with children while
     // its machine was listed; one never seen so is kept.
     let pruned = false;
-    for (const addr of this.opened) {
+    for (const addr of this.shut) {
       const m = machineOf(addr);
       const layout = machines().find((k) => (k.name ?? null) === m)?.layout;
       const listedThere = layout === "ready" && (!m || this.machines.some((k) => k.name === m && k.state === "connected"));
       if (!listedThere) this.hadKids.delete(addr);
       else if (this.kids.has(addr)) this.hadKids.add(addr);
       else if (this.hadKids.has(addr)) {
-        this.opened.delete(addr);
+        this.shut.delete(addr);
         this.hadKids.delete(addr);
         pruned = true;
       }
     }
-    if (pruned) localStorage.setItem("agents.open", JSON.stringify([...this.opened]));
+    if (pruned) localStorage.setItem("agents.folded", JSON.stringify([...this.shut]));
   }
 
   // Stamps when each shell pane's front program changed: a running command's
@@ -946,12 +946,12 @@ export default class Tree extends View {
     let open;
     if (id.startsWith("ag-")) {
       const addr = id.slice(3);
-      open = !this.opened.has(addr);
-      open ? this.opened.add(addr) : this.opened.delete(addr);
+      open = this.shut.has(addr);
+      open ? this.shut.delete(addr) : this.shut.add(addr);
       // A fold whose terminal ended while the app was closed is never seen
-      // to end, so only the 100 opened last are kept.
-      if (this.opened.size > 100) this.opened.delete(this.opened.values().next().value);
-      localStorage.setItem("agents.open", JSON.stringify([...this.opened]));
+      // to end, so only the 100 folded last are kept.
+      if (this.shut.size > 100) this.shut.delete(this.shut.values().next().value);
+      localStorage.setItem("agents.folded", JSON.stringify([...this.shut]));
     } else {
       open = this.closed.has(id);
       open ? this.closed.delete(id) : this.closed.add(id);
@@ -1163,7 +1163,7 @@ export default class Tree extends View {
   fold(t, addr, own) {
     const kids = this.kids.get(addr) ?? [];
     const key = `ag-${addr}`;
-    const open = this.opened.has(addr);
+    const open = !this.shut.has(addr);
     const chips = kids.length ? [div().id(`fold-${key}`).flex_none().flex().items_center()
       .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(key, cx); })
       .child(this.chevron(open, t))] : [];
@@ -1201,7 +1201,7 @@ export default class Tree extends View {
   // `row`, the row of terminal `addr`, then its children's rows while its
   // fold is open or easing: each { el, sub (its subs() entry) }.
   family(t, addr, row, now) {
-    const open = this.opened.has(addr) || this.motion.has(`ag-${addr}`);
+    const open = !this.shut.has(addr) || this.motion.has(`ag-${addr}`);
     return [{ el: row }, ...(open ? this.subs(addr).map((s) => ({ el: this.subRow(t, s, now), sub: s })) : [])];
   }
 

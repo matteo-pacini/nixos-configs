@@ -82,9 +82,9 @@ Rules the mods follow, and new ones should too:
   the one thing in the tree with no box; a space is a card in its color; a
   terminal is a row inside its space's card. Folding a machine, a space or a
   parent's children eases (180 ms), never jumps.
-- **Children start folded.** A terminal with live hc children (sub-agents,
+- **Children start open.** A terminal with live hc children (sub-agents,
   commands it ran with `hc run`) shows a chevron after its name, at any
-  depth, and starts folded. Folded, a pill in place of its state mark counts
+  depth, and starts open. Folded, a pill in place of its state mark counts
   its direct children, in the color of the most urgent state under it
   (quiet when idle), and a child that needs you boxes the nearest row drawn
   and asks through it. Open, a row shows its own state: each child flags

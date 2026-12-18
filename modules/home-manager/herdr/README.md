@@ -289,8 +289,8 @@ symlinks, and activation copies each enabled mod into
 - **Back to the default branch** (`lib/back.js`, `mods/back-to-master`):
   `pane-menu`'s item opens the dialog on the folder the menu probed, where
   the pane works (`lib/place.js` `paneCwd`: for a Claude Code pane, the
-  folder it reports). The same menu has New, Open and Remove worktree on
-  that folder. Its probes and the run are each one
+  folder it reports). The same menu has Worktree on that folder (below).
+  Its probes and the run are each one
   `sh -c`, so a remote pane costs one round trip per step. The run (save,
   switch, fast-forward, delete) must stay one exec: Esc closes the dialog
   even while it runs, and that ends the dialog's tasks but not an exec
@@ -378,13 +378,13 @@ has what isn't drawing):
   the commands it ran with `hc run`, agent or shell alike) hang under it with
   connectors, their address lines only where they work elsewhere than it; a
   click opens one in its own peek dialog (`agent-peek`). Children start
-  folded, at every depth: a chevron follows the parent's name, and folded, a
+  open, at every depth: a chevron follows the parent's name, and folded, a
   pill counts its direct children in the color of the most urgent state
   under it. A child that needs you boxes the nearest row drawn and asks
-  through it; a click on that question peeks the child. Open folds are kept
-  by terminal address (`agents.open` in the mod's storage), the 100 opened
+  through it; a click on that question peeks the child. Folds are kept by
+  terminal address (`agents.folded` in the mod's storage), the 100 folded
   last, until the app sees the terminal with children and then without
-  them or gone. A row's tooltip is off from a
+  them or gone, so its next children start open. A row's tooltip is off from a
   right-click until the pointer leaves it, so it can't come up over the
   row's menu.
 
@@ -415,19 +415,27 @@ old space, with a notification. A terminal under another is off, saying
 what it goes with; so is one on another machine, and one with no other space
 to go to.
 
-**Worktree** (`lib/worktrees.js`), in the agent menu after Send to space for
-Claude Code, Codex and opencode, starts another agent of the same kind in a
-checkout of the repo the agent works in, as a new tab in its space; the agent
-itself is left as it is, nothing sent to it. It is left out where the sidebar
-found no repo, and off while git is unknown and the agent's machine is away.
-Its popup (`pane-menu`'s `{ worktree }`) asks git afresh on every open, in one
-`sh -c` with a 15 s limit: the agent's own checkout first (`here`, off), then
-the main one, then the rest by their branch's last commit, those whose folder
-is gone last and off; at most 10. Each row's second line has the path, how
-many files changed there (a second probe, after the list) and the other
-agents working in it. A click runs `tab.new` with knownAgents' `run` for the
-agent's program, else its command; New worktree… opens the shipped
-`worktree` dialog with that command, which makes a new space.
+**Worktree** (`lib/worktrees.js`) is one item, with one popup, in two menus:
+the agent menu after Send to space for Claude Code, Codex and opencode, and
+the pane menu of any pane in a git checkout. It starts another agent of the
+same kind (a shell, from a shell's pane) in a checkout of the repo the
+terminal works in, as a new tab in its space; the terminal itself is left as
+it is, nothing sent to it. The agent menu leaves it out where the sidebar
+found no repo, and has it off while git is unknown and the agent's machine is
+away. Its popup (`pane-menu`'s `{ worktree }`) asks git afresh on every open,
+in one `sh -c` with a 15 s limit: the terminal's own checkout first (`here`,
+off), then the main one, then the rest by their branch's last commit, those
+whose folder is gone last and off. Every checkout is listed, in a list that
+scrolls past six, under a field that filters by branch or folder name. Each
+row's second line has the path, how many files changed there (a second
+probe, after the list) and the other agents working in it. A click runs
+`tab.new` with knownAgents' `run` for the agent's program, else its command.
+New worktree… (named from the field when no branch matches it) opens
+`pane-menu`'s `{ create }` dialog, which makes the checkout where the shipped
+`worktree` mod would (settings.json's `worktrees.directory`/<repo>/<branch>,
+in one `sh -c`) and opens it the same way, in the same space. Remove this
+worktree…, in a linked worktree, opens the shipped dialog, which closes the
+space.
 
 The header's + and a machine's + open the **New space** dialog: a name
 (required) and the folder its first terminal starts in, at first the focused

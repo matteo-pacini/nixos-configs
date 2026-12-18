@@ -1,21 +1,26 @@
-// Worktree ▸ on space-tree's agent menu: its second popup (pane-menu's
-// { worktree: { terminal } }) lists the checkouts of the repo the agent works
-// in, and a click starts another agent of the same kind in one of them, as a
-// new tab in the agent's space; the agent itself is left as it is. What git is
-// asked and what is made of the answers lives here. No drawing here, so Node
-// tests can load it.
+// Worktree ▸, on space-tree's agent menu and on pane-menu's: its second popup
+// (pane-menu's { worktree: { terminal, shell } }) lists every checkout of the
+// repo the terminal works in, under a field that filters them, and a click
+// starts another agent of the same kind in one of them (a shell, for a shell),
+// as a new tab in the terminal's space; the terminal itself is left as it is.
+// New worktree makes a checkout and opens it the same way. What git is asked
+// and what is made of the answers lives here. No drawing here, so Node tests
+// can load it.
 
 import { machines, openOverlay } from "herdr";
 import { paneCwd, folderName } from "./place.js";
 import { agentName } from "./name.js";
 
-/** How long the list (PROBE_MS) and the changed-file counts (DIRTY_MS) may take, in ms. */
+/** How long the list (PROBE_MS), the changed-file counts (DIRTY_MS) and
+ *  making a checkout (CREATE_MS) may take, in ms. */
 export const PROBE_MS = 15000;
 export const DIRTY_MS = 20000;
-/** The most checkouts the popup lists, the agent's own included. */
-export const MAX_ROWS = 10;
+export const CREATE_MS = 600000;
+/** How many checkout rows the popup shows before its list scrolls, and that list's height. */
+export const LIST_ROWS = 6;
 const ROW = 31;
 const SUB_ROW = 44;
+export const LIST_H = LIST_ROWS * SUB_ROW;
 
 const machineOf = (address) => (address?.includes("/") ? address.split("/")[0] : null);
 
@@ -126,15 +131,13 @@ export function occupants(list, { agents, panes, terms, self, on }) {
  * The popup's rows from `list` (parseWorktrees'), `occ` (occupants()) and
  * `dirty` (parseDirty(), null until known): the current checkout, then the
  * main one, then the rest by their branch's last commit, newest first, with
- * the ones whose folder is gone last. At most MAX_ROWS, the current one
- * always among them. { rows, more (how many left out still have their
- * folder) }; each row is
+ * the ones whose folder is gone last. Every checkout, each
  * { path, label (the branch, or "@ <sha>" detached), hint, sub, disabled }.
  */
 export function worktreeRows(list, occ, dirty) {
   const rank = (w) => (w.current ? 0 : w.prunable != null ? 3 : w.main ? 1 : 2);
   const sorted = [...list].sort((x, y) => rank(x) - rank(y) || y.at - x.at);
-  const rows = sorted.slice(0, MAX_ROWS).map((w) => {
+  return sorted.map((w) => {
     const n = dirty?.get(w.path) ?? 0;
     const who = occ.get(w.path) ?? [];
     const sub = [
@@ -145,7 +148,14 @@ export function worktreeRows(list, occ, dirty) {
     const hint = w.current ? "here" : w.prunable != null ? "folder gone" : w.main ? "main" : w.locked != null ? "locked" : "";
     return { path: w.path, label: w.branch ?? `@ ${w.sha.slice(0, 7)}`, hint, sub, disabled: w.current || w.prunable != null };
   });
-  return { rows, more: sorted.slice(MAX_ROWS).filter((w) => w.prunable == null).length };
+}
+
+/** Whether worktreeRows' `row` matches what was typed in the popup's field,
+ *  `q`: its branch or its folder's name holds it, case ignored. An empty `q`
+ *  matches every row. */
+export function matches(row, q) {
+  const s = q.trim().toLowerCase();
+  return !s || `${row.label} ${row.path.split("/").pop()}`.toLowerCase().includes(s);
 }
 
 /** The row a rejected list leaves, `ms` after it started, as { hint, sub }:
@@ -160,17 +170,19 @@ export function probeFailure(err, ms, on, away) {
   return { hint: on && away ? `${on} is away` : "", sub: said };
 }
 
-/** The popup's height: room for MAX_ROWS checkouts with their sub line,
- *  a status row and New worktree…, the line above it and the note. A popup
- *  is only as tall as its items, so a shorter list shrinks it. */
-export const worktreeHeight = () => MAX_ROWS * SUB_ROW + 2 * ROW + 10 + 9 + 50;
+/** The popup's height: its field, LIST_ROWS checkouts with their sub line,
+ *  the line under them, New worktree… and Remove this worktree…, and a
+ *  two-line note. A popup is only as tall as its items, so a shorter list
+ *  shrinks it. */
+export const worktreeHeight = () => 10 + 32 + 6 + LIST_H + 9 + 2 * ROW + 50;
 
 /**
- * The agent menu's Worktree item, for `p`, the menu's props: `p.git` is what
- * the sidebar knows of the agent's folder, "repo", "unknown" or "none" (the
- * menu leaves the item out then). Off, saying so, while git is unknown and
- * the agent is on another machine that is away; else it opens the popup of
- * checkouts.
+ * The Worktree item of space-tree's agent menu and of pane-menu's, for `p`:
+ * `p.menu` is the terminal's address; `p.git` is what is known of its folder,
+ * "repo", "unknown" or "none" (the menus leave the item out then); `p.shell`
+ * says the terminal is no agent, so the popup starts shells. Off, saying so,
+ * while git is unknown and the terminal is on another machine that is away;
+ * else it opens the popup of checkouts.
  */
 export function worktreeItem(p) {
   const on = machineOf(p.menu);
@@ -180,6 +192,60 @@ export function worktreeItem(p) {
     icon: "git-branch",
     hint: away ? `${on} is away` : "▸",
     disabled: away,
-    act: () => openOverlay({ mod: "pane-menu", kind: "popup", width: 320, height: worktreeHeight(), props: { worktree: { terminal: p.menu } } }),
+    act: () => openOverlay({ mod: "pane-menu", kind: "popup", width: 340, height: worktreeHeight(),
+      props: { worktree: { terminal: p.menu, ...(p.shell ? { shell: true } : {}) } } }),
   };
 }
+
+// --- New worktree: the dialog pane-menu draws for { create } ---
+
+/** The folder checkouts are made in, from the text of herdr-app's
+ *  settings.json (`raw`, null when there is none): its `worktrees.directory`,
+ *  else ~/.herdr/worktrees, as the shipped worktree mod reads it. `~` is left
+ *  for CREATE to expand on the repo's machine. Throws, saying why, when the
+ *  setting isn't an absolute path or one under `~/`. */
+export function worktreesDir(raw) {
+  const dir = (raw === null ? {} : JSON.parse(raw))?.worktrees?.directory ?? "~/.herdr/worktrees";
+  if (typeof dir !== "string" || !dir.trim()) throw new Error("worktrees.directory must be a non-empty path.");
+  if (!(dir.startsWith("/") || dir === "~" || dir.startsWith("~/"))) throw new Error("worktrees.directory must be an absolute path or start with ~/.");
+  return dir.replace(/\/+$/, "") || "/";
+}
+
+/** The repo's name from its git folder (parseWorktrees' `common`): the main
+ *  checkout's folder, or for a bare repo kept as <project>/.bare, the project's. */
+export function repoName(common) {
+  const main = common.endsWith("/.git") ? common.slice(0, -5) : common;
+  const parts = main.split("/");
+  return parts.at(-1) === ".bare" ? parts.at(-2) : parts.at(-1);
+}
+
+/** The folder name the shipped worktree mod gives branch `branch`'s checkout:
+ *  letters, digits, `.`, `_` and `-` kept, runs of anything else one `-`; a
+ *  branch of symbols alone gets a hash of its name. */
+export function slug(branch) {
+  const normalized = branch.normalize("NFC");
+  const name = normalized.replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+  if (name) return name;
+  // A hash, so branches of symbols alone don't share a folder.
+  let hash = 2166136261;
+  for (const char of normalized) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
+  return `branch-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** Makes branch $2's checkout in <$1>/<the repo's name>/<$3>, run in a folder
+ *  of the repo: $1 is worktreesDir()'s (`~` is the machine's home), $3 is
+ *  slug($2). A branch that exists is checked out; a new one starts from that
+ *  folder's HEAD. Prints the checkout's path last; exits non-zero, git's
+ *  error on stderr, when git refuses. One exec, so a dialog closed meanwhile
+ *  can't leave it half done. */
+export const CREATE = `
+case $1 in "~") dir=$HOME ;; "~/"*) dir=$HOME/\${1#"~/"} ;; *) dir=$1 ;; esac
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+main=\${common%/.git}
+name=\${main##*/}
+if [ "$name" = .bare ]; then main=\${main%/.bare}; name=\${main##*/}; fi
+path=$dir/$name/$3
+if git show-ref --verify --quiet "refs/heads/$2"; then git worktree add "$path" "$2" || exit 1
+else git worktree add -b "$2" "$path" HEAD || exit 1; fi
+printf '%s\\n' "$path"
+`;

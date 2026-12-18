@@ -22,6 +22,7 @@ export const exec = stub("exec");
 export const hc = stub("hc");
 export const notify = stub("notify");
 export const readTextFile = stub("readTextFile");
+export const appHome = stub("appHome");
 export const focused = stub("focused");
 export const layout = stub("layout");
 export const panes = stub("panes");
