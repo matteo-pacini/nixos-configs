@@ -256,4 +256,7 @@
   "CMYK_Halftone@cmyk_halftone_dot.fx": { cat: "Stylise", name: "CMYK halftone print" }
   "MMJCelShader@MMJCelShader.fx": { cat: "Stylise", name: "Cel shading (MMJ)" }
   "JPEGCompression@JPEG.fx": { cat: "Stylise", name: "JPEG compression artifacts" }
+
+  # notpeelz/reshade-xhair
+  "xhair@xhair.fx": { cat: "Tools", name: "Crosshair overlay (xhair)", tip: "Draws a configurable crosshair at the centre of the screen." }
 }

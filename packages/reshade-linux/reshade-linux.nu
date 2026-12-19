@@ -8,7 +8,7 @@
 # up with that script keep working.
 
 const COMMON_DLLS = [dxgi d3d9 d3d11 d3d8 ddraw dinput8 opengl32]
-const DEFAULT_REPOS = "https://github.com/CeeJayDK/SweetFX|sweetfx-shaders;https://github.com/martymcmodding/qUINT|martymc-shaders;https://github.com/BlueSkyDefender/AstrayFX|astrayfx-shaders;https://github.com/prod80/prod80-ReShade-Repository|prod80-shaders;https://github.com/crosire/reshade-shaders|reshade-shaders|slim;https://github.com/martymcmodding/iMMERSE|immerse-shaders;https://github.com/EndlesslyFlowering/ReShade_HDR_shaders|lilium-hdr-shaders;https://github.com/AlucardDH/dh-reshade-shaders|dh-shaders;https://github.com/FransBouma/OtisFX|otisfx-shaders;https://github.com/Fubaxiusz/fubax-shaders|fubax-shaders;https://github.com/Matsilagi/RSRetroArch|rsretroarch-shaders"
+const DEFAULT_REPOS = "https://github.com/CeeJayDK/SweetFX|sweetfx-shaders;https://github.com/martymcmodding/qUINT|martymc-shaders;https://github.com/BlueSkyDefender/AstrayFX|astrayfx-shaders;https://github.com/prod80/prod80-ReShade-Repository|prod80-shaders;https://github.com/crosire/reshade-shaders|reshade-shaders|slim;https://github.com/martymcmodding/iMMERSE|immerse-shaders;https://github.com/EndlesslyFlowering/ReShade_HDR_shaders|lilium-hdr-shaders;https://github.com/AlucardDH/dh-reshade-shaders|dh-shaders;https://github.com/FransBouma/OtisFX|otisfx-shaders;https://github.com/Fubaxiusz/fubax-shaders|fubax-shaders;https://github.com/Matsilagi/RSRetroArch|rsretroarch-shaders;https://github.com/notpeelz/reshade-xhair|xhair-shaders"
 # Shader repos are pulled at most this often unless `update` is run explicitly.
 const UPDATE_INTERVAL = 4hr
 const CATEGORY_ORDER = [Setup Colour Tone HDR Anti-aliasing Sharpen Clean-up Light Depth Film Stylise Retro Tools]
@@ -116,7 +116,7 @@ def update-repos [--force] {
             repo: $repo.name
             status: (if $res.exit_code == 0 { $"(ansi green)($res.action)(ansi reset)" } else { $"(ansi red)failed(ansi reset)" })
             commit: $commit
-            effects: (if ($dir | path exists) { glob $"($dir)/Shaders/**/*.fx" | length } else { 0 })
+            effects: (if ($dir | path exists) { glob $"($dir)/{Shaders,shaders}/**/*.fx" | length } else { 0 })
             error: ($res.stderr | str trim | lines | last 1 | str join)
         }
     }
@@ -169,8 +169,9 @@ def merge-shaders [] {
     mut seen = {}
     for src in $sources {
         for kind in [Shaders Textures] {
-            let root = $src | path join $kind
-            if not ($root | path exists) { continue }
+            # Some repos (reshade-xhair) use lowercase folder names.
+            let root = [$kind ($kind | str lowercase)] | each {|d| $src | path join $d } | where ($it | path exists) | get 0?
+            if $root == null { continue }
             for f in (glob $"($root)/**/*" --no-dir) {
                 let rel = $kind | path join ($f | path relative-to $root)
                 let name = $f | path basename
