@@ -34,9 +34,9 @@ PR merged ─► master ─► build.yml builds all 6 configs, pushes closures t
 
 NightSprings-NixOS is in `build.yml` (built on an `ubuntu-24.04-arm` runner), so atticus holds its closure at a `deploy` commit: after a fetch its comin substitutes it from atticus instead of building on the Mac.
 
-On the Macs, comin also points `/nix/var/nix/profiles/system` at each system it switches to, before activating it (`patches/comin/002-darwin-set-system-profile.patch`, until nlewo/comin#232 is in a pinned release). nix-darwin's `org.nixos.activate-system` daemon re-applies `/etc` and `/run/current-system` from that profile at boot and whenever activation reloads it, which it does when the daemon's launchd plist has changed. Without the patch a reboot, or such a reload, brings back the system of the last `darwin-rebuild switch`. A `testing-<Host>` deployment (`test`) does not set the profile, so the next reboot returns to the last switched system, and so can such a reload.
+On the Macs, comin also points `/nix/var/nix/profiles/system` at each system it switches to, before activating it (since comin v0.15.0, nlewo/comin#232). nix-darwin's `org.nixos.activate-system` daemon re-applies `/etc` and `/run/current-system` from that profile at boot and whenever activation reloads it, which it does when the daemon's launchd plist has changed. Without that, a reboot, or such a reload, brings back the system of the last `darwin-rebuild switch`. A `testing-<Host>` deployment (`test`) does not set the profile, so the next reboot returns to the last switched system, and so can such a reload.
 
-After the commit that brings the patched comin reaches a Mac, run this once on it: the old comin deployed that commit and did not set the profile.
+If the profile lags behind the running system (a deployment made by a comin that did not set it, such as one before v0.15.0), run this once on the Mac:
 
 ```bash
 sudo nix-env --profile /nix/var/nix/profiles/system --set "$(readlink -f /run/current-system)"

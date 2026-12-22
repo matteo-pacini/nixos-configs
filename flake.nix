@@ -50,7 +50,7 @@
     # comin #
     #########
     # Pinned to a release: a broken comin cannot deploy its own fix.
-    comin.url = "github:nlewo/comin/v0.14.0";
+    comin.url = "github:nlewo/comin/v0.15.0";
     comin.inputs.nixpkgs.follows = "nixpkgs";
     # Only used by comin's formatter; following avoids a second nixpkgs in the lock.
     comin.inputs.treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
