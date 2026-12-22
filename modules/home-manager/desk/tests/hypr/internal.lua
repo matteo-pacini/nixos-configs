@@ -1366,19 +1366,18 @@ do
     local rule = ok and find(INTERNAL).rule or {}
     local got = ok
             and string.format(
-                "%s %s %s scale %s cm %s",
+                "%s %s %s scale %s",
                 tostring(rule.disabled),
                 rule.mode,
                 rule.position,
-                rule.scale,
-                rule.cm
+                rule.scale
             )
         or ("error: " .. tostring(err))
-    local want = "false preferred auto scale 2 cm srgb"
+    local want = "false preferred auto scale 2"
     if got == want then
-        print("ok   the panel takes over with host.lua's rule: scale 2, preferred mode, sRGB")
+        print("ok   the panel takes over with host.lua's rule: scale 2, preferred mode")
     else
-        print("FAIL the panel takes over with host.lua's rule: scale 2, preferred mode, sRGB")
+        print("FAIL the panel takes over with host.lua's rule: scale 2, preferred mode")
         print("     want " .. want)
         print("     got  " .. got)
         failed = 1

@@ -69,12 +69,12 @@
     # Aurora's own pin, which its binary cache matches. Pinned to a
     # channel-testing commit so `nix flake update` leaves it alone: it carries
     # the boot chain, so bump it by hand after reading what changed.
-    aurora.url = "github:aurora-silicon/nixos-aurora/fd6219cd121d77ac0e23dbfe52299d712df90dc1";
-    # Home Manager for NightSprings-NixOS only, on Aurora's hand-pinned 26.11
-    # nixpkgs. HM master is at 27.05 and may use what 26.11 lacks, so this
-    # tracks the HM release branch matching Aurora's nixpkgs: move it with
-    # an `aurora` bump that changes Aurora's release.
-    home-manager-aurora.url = "github:nix-community/home-manager/release-26.11";
+    aurora.url = "github:aurora-silicon/nixos-aurora/2b7287dcb2a789ab2c94f41b93f410fd27d3f99a";
+    # Home Manager for NightSprings-NixOS only, on Aurora's hand-pinned nixpkgs
+    # (nixos-unstable, 27.05). It tracks the HM branch matching that nixpkgs'
+    # release, master while Aurora follows unstable: move it with an `aurora`
+    # bump that changes Aurora's release.
+    home-manager-aurora.url = "github:nix-community/home-manager";
     home-manager-aurora.inputs.nixpkgs.follows = "aurora/nixpkgs";
   };
 

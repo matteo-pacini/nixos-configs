@@ -19,10 +19,6 @@ in
     # Externals by description: connector numbers depend on port and boot
     # order.
     monitors = [
-      # cm stays sRGB (also the default) here and in the catch-all because the
-      # display controller refuses BT2020 modes, so wide colour must never be
-      # picked.
-      # WAIT-FOR closed: aurora-silicon/linux#3570
       {
         output = "eDP-1";
         # 3456x2160 at 120 Hz; scale 2 for the 254 dpi panel: 1728x1080
@@ -30,7 +26,6 @@ in
         mode = "preferred";
         position = "auto";
         scale = 2;
-        extra.cm = "srgb";
         wallpaper = ../../../../assets/wallpapers/left.png;
       }
       (
@@ -52,7 +47,6 @@ in
         mode = "preferred";
         position = "auto";
         scale = 1;
-        extra.cm = "srgb";
       }
     ];
 
