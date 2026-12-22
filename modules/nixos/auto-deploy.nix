@@ -57,7 +57,7 @@ in
                 };
               }
               # comin starts no poll job for a remote whose period is 0
-              # (internal/scheduler/scheduler.go in comin v0.14).
+              # (internal/scheduler/scheduler.go in comin v0.15).
               // lib.optionalAttrs (!cfg.poll || cfg.pollWhile != null) { poller.period = 0; }
             )
           ];

@@ -63,6 +63,9 @@ pkgs.writeShellApplication {
     busy() { [[ $(q '(.deployer.is_deploying // false) or (.deployer.generation_to_deploy != null)') == true ]]; }
     suspended() { [[ $(q '(.is_suspended // false) or (.deployer.is_suspended // false)') == true ]]; }
     dep() { q ".deployer.deployment.$1 // \"\""; }
+    # comin v0.15 prints a generation's commit under source.git and leaves the
+    # old field empty; v0.14 has only the old field.
+    dep_commit() { q '.deployer.deployment.generation | .source.git.selected_commit_id // .selected_commit_id // ""'; }
 
     # Waits until comin's current deployment is a finished one other than
     # <uuid>. Between a confirmation and the deployer picking it up, comin
@@ -103,7 +106,7 @@ pkgs.writeShellApplication {
         echo "Reboot to run it."
         return 2
       fi
-      echo "Done: $(dep operation) of $(q '.deployer.deployment.generation.selected_commit_id // "" | .[0:7]')."
+      echo "Done: $(dep operation) of $(dep_commit | cut -c1-7)."
     }
 
     # Resubmits comin's latest deployment, a finished boot of the staged
@@ -146,7 +149,7 @@ pkgs.writeShellApplication {
         # Retry: comin redeploys its latest deployment's generation, the one
         # that failed, as a new deployment.
         prev=$(dep uuid)
-        echo "Retrying the failed deployment of $(dep generation.selected_commit_id | cut -c1-7) with $branch_operation…"
+        echo "Retrying the failed deployment of $(dep_commit | cut -c1-7) with $branch_operation…"
         timeout 20 comin deployment submit-latest --operation "$branch_operation"
         wait_new "$prev" || return 1
       elif [[ $target == boot ]]; then

@@ -209,6 +209,23 @@ def sections(text):
     return {k: "\n".join(v).strip() for k, v in out.items()}
 
 
+def lift_git_source(node):
+    """Copies each generation's source.git fields up onto the generation, in place.
+
+    comin v0.15 moved a generation's commit and branch fields into source.git
+    and prints the old ones empty; v0.14 has only the old ones. Lifted, both
+    read the same."""
+    if isinstance(node, dict):
+        git = get(node, "source", "git")
+        if isinstance(git, dict):
+            node.update(git)
+        for v in node.values():
+            lift_git_source(v)
+    elif isinstance(node, list):
+        for v in node:
+            lift_git_source(v)
+
+
 def parse_probe(text):
     """The facts in a probe's output (PROBE). Anything missing or malformed is None."""
     s = sections(text)
@@ -216,6 +233,7 @@ def parse_probe(text):
     if s.get("status"):
         try:
             status = json.loads(s["status"])
+            lift_git_source(status)
         except (ValueError, RecursionError):
             status = None
         if not isinstance(status, dict):
@@ -300,7 +318,8 @@ def comin_facts(st, current):
         "suspended": any(x is True for x in (get(st, "is_suspended"), get(st, "deployer", "is_suspended"),
                                              get(st, "store", "deployer", "is_suspended"))),
         "suspend_reason": get(st, "store", "deployer", "suspend_reason") or "",
-        "repo": get(st, "fetcher", "repository_status") or {},
+        # git_repository_status since comin v0.15.
+        "repo": get(st, "fetcher", "git_repository_status") or get(st, "fetcher", "repository_status") or {},
     }
 
 

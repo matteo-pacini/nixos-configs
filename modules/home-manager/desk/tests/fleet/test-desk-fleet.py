@@ -94,6 +94,29 @@ def status(deps=(), gens=(), builder=None, held="", deployment=None, deploying=F
     }
 
 
+GIT_FIELDS = ("repository_subdir", "system_attr", "hostname", "selected_remote_url", "selected_remote_name",
+              "selected_branch_name", "selected_commit_id", "selected_commit_msg", "selected_branch_is_testing",
+              "main_commit_id", "main_remote_name", "main_branch_name")
+
+
+def v015(node):
+    """`node` as comin v0.15 prints it: each generation's commit and branch
+    fields under source.git, the old ones still printed but empty, and the
+    fetcher's status as git_repository_status."""
+    if isinstance(node, list):
+        return [v015(x) for x in node]
+    if not isinstance(node, dict):
+        return node
+    out = {k: v015(v) for k, v in node.items()}
+    if "uuid" in out and "out_path" in out:
+        git = {k: out[k] for k in GIT_FIELDS if k in out}
+        out.update({k: None if k == "selected_branch_is_testing" else "" for k in git})
+        out["source"] = {"git": git}
+    if "repository_status" in out:
+        out["git_repository_status"] = out.pop("repository_status")
+    return out
+
+
 def probe_text(st, current, booted=None, bk=K1, ck=K1, profile_ago=600, mode="manual", efi=(), poll=()):
     profile = "" if profile_ago is None else str(int((NOW - timedelta(minutes=profile_ago)).timestamp()))
     return "\n".join([
@@ -338,6 +361,24 @@ def model_tests():
     expect("real nexus", r, "pending", runs="deploy-by-hand", has=[("held", "073c52e · same system")])
     r = real("nightsprings.probe", MAC)
     expect("real nightsprings", r, "up-to-date", keys=["mode", "ssh"], runs="deploy", lacks=["boot"])
+
+    # comin v0.15's shape of the same states reads the same as v0.14's.
+    g_t = G(12, CT, T, testing=True, ago=5)
+    for name, st, cur, host in [
+        ("failed", status(base + [D(g_b, status="failed", ago=5, error="exit 4")], gens=[g_a, g_b], builder=g_b), A,
+         LINUX),
+        ("held", status(base, gens=[g_a, g_b], builder=g_b, held=g_b["uuid"]), A, LINUX),
+        ("testing", status(base + [D(g_t, op="test", ago=4)], gens=[g_a, g_t], builder=g_t), T, LINUX),
+        ("darwin", status([D(m_a, op="switch", ago=2900)], gens=[m_a, m_b], builder=m_b, held=m_b["uuid"]),
+         m_a["out_path"], MAC),
+    ]:
+        new = v015(st)
+        check(f"v0.15 {name} reshaped", json.dumps(new) != json.dumps(st))
+        old_r = row(probe_text(st, cur, profile_ago=6000), host)
+        new_r = row(probe_text(new, cur, profile_ago=6000), host)
+        check(f"v0.15 {name}", new_r == old_r, f"{new_r['runs']} {new_r['lines']} != {old_r['runs']} {old_r['lines']}")
+        if name == "testing":
+            check("v0.15 testing runs", new_r["runs"]["source"] == "testing", new_r["runs"])
 
     pend = row(probe_text(status(base, gens=[g_a, g_b], builder=g_b, held=g_b["uuid"]), A, profile_ago=6000))
     def gate(r, cmd):
