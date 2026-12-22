@@ -20,13 +20,6 @@
 
   aurora.desktop = "minimal";
 
-  # Aurora's boot-splash.nix guards only plymouth-start's preStart with
-  # boot.plymouth.enable, so with Plymouth off it still declares the unit,
-  # which systemd refuses for having no ExecStart. Nothing requires it.
-  # WAIT-FOR merged: https://github.com/aurora-silicon/nixos-aurora/pull/388
-  systemd.services.plymouth-start.enable = lib.mkIf (!config.boot.plymouth.enable) false;
-  boot.initrd.systemd.services.plymouth-start.enable = lib.mkIf (!config.boot.plymouth.enable) false;
-
   custom.bluetooth.enable = true;
   custom.fonts.enable = true;
   custom.nix-index.enable = true;

@@ -105,16 +105,6 @@
     # WAIT-FOR unstable: NixOS/nixpkgs#596873
     tailscale = masterPkgs.tailscale;
 
-    # Herdr from the master pin: core 0.1.21 and app 0.1.16 carry the pane size
-    # fixes for terminals shown on more than one machine. nixos-unstable has
-    # both, but NightSprings-NixOS builds on aurora's hand-pinned 26.11
-    # nixpkgs, which has core 0.1.15 and app 0.1.10, with no backport. Drop
-    # these once aurora's nixpkgs has both. A `version` tag would not do: it
-    # checks only nixpkgs and nixpkgs-master.
-    # WAIT-FOR manual: none (checked 2026-12-10)
-    herdr-core = masterPkgs.herdr-core;
-    herdr-desktop = masterPkgs.herdr-desktop;
-
     # jellyfin-mpv-shim, all platforms: the shim's health check only checks
     # that its DeviceId is listed in GET /Sessions, but the server keeps a
     # session listed after the WebSocket dies while dropping remote control
