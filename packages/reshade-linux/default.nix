@@ -9,16 +9,16 @@
   gnugrep,
 }:
 let
-  version = "6.8.0";
+  version = "6.9.1";
 
   setup = {
     reshade = fetchurl {
       url = "https://reshade.me/downloads/ReShade_Setup_${version}.exe";
-      hash = "sha256-IHrqFiBfv5UryP4YeZZmckVM8EAC5600I3x5kKWzwLQ=";
+      hash = "sha256-ODNU2Xurg3i8wTLi4hQBD3Ig9FAhkDEIdUvE2sAbjso=";
     };
     reshade-addon = fetchurl {
       url = "https://reshade.me/downloads/ReShade_Setup_${version}_Addon.exe";
-      hash = "sha256-r+TI8TBIMGMHmDuLPUHVvwCoaCBECw5X3qEJUOEXZEU=";
+      hash = "sha256-u8F21WexxPaLkfE2L7JPP2BxBKSU9DHZlCfC2BlVH1o=";
     };
   };
 
