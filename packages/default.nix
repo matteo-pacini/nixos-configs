@@ -22,7 +22,6 @@ let
   pkgs = import nixpkgs { inherit system; };
 in
 {
-  maicord = pkgs.callPackage ./maicord/package.nix { };
   exiled-exchange-2 = pkgs.callPackage ./exiled-exchange-2.nix { };
   path-of-building-poe2 = pkgs.callPackage ./path-of-building-poe2.nix { };
   reshade-linux = pkgs.callPackage ./reshade-linux { };

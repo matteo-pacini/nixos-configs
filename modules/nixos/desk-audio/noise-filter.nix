@@ -7,7 +7,7 @@
 # DeepFilterNet in front of one microphone, as a WirePlumber smart filter
 # targeting that microphone by node name.
 #
-# maicord has no noise suppression of its own on Linux and leaves it to the
+# A program with no noise suppression of its own leaves it to the
 # audio server. A smart filter with a target sits in front of that source
 # (filter.smart in WirePlumber's docs, policies/smart_filters): a program
 # recording from it, by default or by name, is linked to this filter's output

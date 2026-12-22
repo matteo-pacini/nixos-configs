@@ -39,7 +39,7 @@
     heroic
     exiled-exchange-2
     path-of-building-poe2
-    maicord
+    discord
   ];
 
   custom.nvf.enable = true;

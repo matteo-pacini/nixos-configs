@@ -78,8 +78,6 @@ looked.
   bar's weather item should show the outdoor temperature within a minute or
   two. Until the owner has seen that, everything with the real helper is
   expected only.
-- maicord's binds (Super+Ctrl+M, Super+Ctrl+D): one `hyprctl reload`, then
-  `hyprctl configerrors`, if the running Hyprland has not loaded them.
 
 From earlier deploys, done or not by now, no report says:
 - One `hyprctl reload` (then `hyprctl configerrors`) for Super+O, Super+G
@@ -91,15 +89,6 @@ From earlier deploys, done or not by now, no report says:
   only); then check its log is clean.
 
 **Never tested:**
-- maicord's mute and deafen binds (`custom.desk.maicord`, BrightFalls;
-  README, "maicord"): simulated only, by the `desk-maicord` check (a fake
-  `busctl` answering with menus hand-written from maicord 0.8.5's source);
-  expected only, as config logic: `hypr-config` accepting BrightFalls'
-  `host.lua` with the gated binds. Never run against the real maicord: its
-  tray name and `GetLayout` reply (Mute 3, Deafen 4), a press toggling
-  mute or deafen focused, unfocused and hidden to the tray, how soon
-  `toggle-state` reads back the new state, and nothing happening while
-  locked or under a window that inhibits shortcuts.
 - NightSprings-NixOS' built-in panel (README, "Built-in panel"): simulated
   only, by the `hypr-internal` check's model of Hyprland's events, and
   `hypr-config` accepting its `host.lua`; the bar's `desc:` matching and all
@@ -181,7 +170,7 @@ From earlier deploys, done or not by now, no report says:
   a crash, the start limit), N pressed for real, "heard by" through the
   filter, a device-volume microphone's meter through it, Asahi's
   `effect_output.j316-mic` as a target, the "Noise filter" entry in
-  maicord's list, a move while maicord records, and two N presses within
+  a recording program's list, a move while it records, and two N presses within
   the unit's restart on a real host (simulated only, in the check).
 - Tray menus: running a real entry, real pointer hover, a real application's
   submenu, check or radio entries (none of the tray apps here has them; a

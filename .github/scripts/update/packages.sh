@@ -18,7 +18,7 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 
 updaters=(
-  maicord exiled-exchange-2 path-of-building-poe2
+  exiled-exchange-2 path-of-building-poe2
   petlibro metron calendar-card-pro zp-cards
   reshade-linux hex
 )
@@ -33,7 +33,7 @@ for name in "${updaters[@]}"; do
     *) cmd=("$dir/nix-update.sh" "$name") ;;
   esac
   case $name in
-    maicord | exiled-exchange-2 | path-of-building-poe2 | reshade-linux) scope=brightfalls ;;
+    exiled-exchange-2 | path-of-building-poe2 | reshade-linux) scope=brightfalls ;;
     hex) scope=hex ;;
     *) scope=nexus ;;
   esac
