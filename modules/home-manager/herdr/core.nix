@@ -161,14 +161,23 @@ in
       )
     );
 
+    # The service's first `hc` call starts the core, whose terminals inherit
+    # the user manager's environment as it is at that moment. With the app on
+    # this machine there is a graphical session, so start after it: before
+    # it, that environment has no WAYLAND_DISPLAY or DISPLAY, and programs in
+    # the terminals cannot reach the clipboard. An `hc` call before the
+    # session (from another machine) still starts the core without them.
     systemd.user.services.herdr-claude-resume = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-      Unit.Description = "Resume Claude sessions in recovered herdr-core terminals";
+      Unit = {
+        Description = "Resume Claude sessions in recovered herdr-core terminals";
+      }
+      // lib.optionalAttrs cfg.desktop { After = [ "graphical-session.target" ]; };
       Service = {
         ExecStart = lib.getExe claudeResume;
         Restart = "always";
         RestartSec = 5;
       };
-      Install.WantedBy = [ "default.target" ];
+      Install.WantedBy = [ (if cfg.desktop then "graphical-session.target" else "default.target") ];
     };
 
     launchd.agents.herdr-claude-resume = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
