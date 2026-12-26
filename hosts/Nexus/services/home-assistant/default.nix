@@ -156,7 +156,6 @@ in
       # Long-term metrics export to VictoriaMetrics (Influx v1 line protocol)
       "influxdb"
       "shelly"
-      "smartthings"
       # Volvo (core integration, OAuth via Application Credentials)
       "volvo"
       # MCP server (exposes Assist-exposed entities at /api/mcp)

@@ -41,7 +41,7 @@
     nzbhydra2 = super.callPackage ../packages/nzbhydra2-native.nix { };
     pythonPackagesExtensions = super.pythonPackagesExtensions ++ [
       (pySelf: pySuper: {
-        # Home Assistant's smartthings and mcp_server need it. Its tests abort
+        # Home Assistant's mcp_server needs it. Its tests abort
         # under pytest-asyncio 1.5 while the default fixture loop scope is
         # unset. Same flag as the nixpkgs fix.
         # WAIT-FOR unstable: NixOS/nixpkgs#607301
