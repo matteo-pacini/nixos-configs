@@ -105,6 +105,36 @@
     # WAIT-FOR unstable: NixOS/nixpkgs#596873
     tailscale = masterPkgs.tailscale;
 
+    # gnustep-base (Bottles needs it, through patool and unar): its configure
+    # script rejects Clang 23. Same two upstream patches as the nixpkgs fix.
+    # WAIT-FOR unstable: NixOS/nixpkgs#607236
+    gnustep-base = super.gnustep-base.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [
+        (super.fetchpatch {
+          url = "https://github.com/gnustep/libs-base/commit/bace6f54fd5fb882cb3adc79c87cc82d5c6d9c70.patch";
+          hash = "sha256-+dYOpMulyB2A4O2yILrE0EhrerEmhmN1jY4xwgdxcYo=";
+        })
+        (super.fetchpatch {
+          url = "https://github.com/gnustep/libs-base/commit/4a61eee44f537e5f83f68d447c29a6e5b6e40fdc.patch";
+          hash = "sha256-f3v4JxHnUnIoyfecXx4B051OKyWXLLpHrUZbP9N4WYI=";
+        })
+      ];
+    });
+
+    # zig 0.16 (herdr-core needs it), Darwin only: Clang 23 rejects the C that
+    # zig bootstraps from, which passes uintptr_t * (unsigned long) where
+    # uint64_t * (unsigned long long) is expected. Both are 64-bit there.
+    # WAIT-FOR manual: none (checked 2026-12-26)
+    zig_0_16 =
+      if super.stdenv.hostPlatform.isDarwin then
+        super.zig_0_16.overrideAttrs (old: {
+          env = old.env // {
+            NIX_CFLAGS_COMPILE = "-Wno-error=incompatible-pointer-types";
+          };
+        })
+      else
+        super.zig_0_16;
+
     # jellyfin-mpv-shim, all platforms: the shim's health check only checks
     # that its DeviceId is listed in GET /Sessions, but the server keeps a
     # session listed after the WebSocket dies while dropping remote control
