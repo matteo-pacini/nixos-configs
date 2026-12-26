@@ -79,7 +79,7 @@ action:
             seconds: !input repeat_delay
 
       # Must exit on anything that is not "on", not just on "off". These sensors
-      # come from SmartThings, which goes unavailable from time to time; testing
+      # go unavailable when their integration loses the appliance; testing
       # for "off" alone never matches "unavailable", so a door open when the
       # integration dropped would notify every repeat_delay for ever.
       until:
