@@ -179,6 +179,7 @@ in
         patches = (old.patches or [ ]) ++ [ ./patches/smartthinq-sensors-retry-setup.patch ];
       }))
       octopus_energy
+      localthings
       localtuya
       (pkgs.callPackage ../../../../packages/home-assistant/petlibro.nix { })
       # Metron: food diary and weight tracking, with its own cards, which it

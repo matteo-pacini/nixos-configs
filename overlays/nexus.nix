@@ -39,6 +39,25 @@
     });
     # GraalVM native image of nzbhydra2 in place of nixpkgs' JVM build.
     nzbhydra2 = super.callPackage ../packages/nzbhydra2-native.nix { };
+    pythonPackagesExtensions = super.pythonPackagesExtensions ++ [
+      (pySelf: pySuper: {
+        # Home Assistant's smartthings and mcp_server need it. Its tests abort
+        # under pytest-asyncio 1.5 while the default fixture loop scope is
+        # unset. Same flag as the nixpkgs fix.
+        # WAIT-FOR unstable: NixOS/nixpkgs#607301
+        aiohttp-sse = pySuper.aiohttp-sse.overridePythonAttrs {
+          pytestFlags = [ "-oasyncio_default_fixture_loop_scope=function" ];
+        };
+        # Home Assistant's ipp needs it. Its tests load pytest-asyncio 0.26
+        # through aresponses, and that version fails under pytest 9.2. nixpkgs
+        # pinned forecast-solar to pytest 9.1 for the same reason
+        # (NixOS/nixpkgs#607345), but has no PR for pyipp.
+        # WAIT-FOR manual: none (checked 2026-12-26)
+        pyipp = pySuper.pyipp.override {
+          pytestCheckHook = pySelf.pytest9_1CheckHook;
+        };
+      })
+    ];
     # snapraid 14.9 and 15.0: the direct-I/O test invoked with
     # --test-io-advise-direct fails with EINVAL because O_DIRECT is unsupported
     # on the Nix build sandbox filesystem. This is an environment limitation,
