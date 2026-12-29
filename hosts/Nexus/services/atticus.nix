@@ -56,6 +56,8 @@
       # URL makes the client connect as "anonymous", breaking peer auth.
       # https://github.com/zhaofengli/attic/issues/352
       database.url = "postgresql:///atticd?host=/run/postgresql&user=atticd";
+      # The default 30s ran out during a disk stall on 2026-12-26: uploads failed with HTTP 500.
+      database.acquire-timeout = "90s";
 
       storage = {
         type = "local";
