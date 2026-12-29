@@ -58,7 +58,7 @@
     # and every host's client (lib/mk-host.nix). Pinned to a release:
     # atticusd migrates its database when it starts, so rolling a bump back
     # can leave the older version on a schema it does not know.
-    atticus.url = "github:matteo-pacini/atticus/v2026.12.13";
+    atticus.url = "github:matteo-pacini/atticus/v2026.12.28";
     atticus.inputs.nixpkgs.follows = "nixpkgs";
     hex.url = "github:anomalyco/hex/v3.9.1";
     # Must share the system's glibc: Mesa's Vulkan drivers load into Hex's

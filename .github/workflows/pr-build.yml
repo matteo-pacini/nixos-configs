@@ -355,14 +355,11 @@ jobs:
       # build.yml is a cache hit. Chunks dedup globally with what build.yml
       # already pushed, so this costs only the PR's delta; merged paths get
       # re-pinned by build.yml, abandoned-PR paths age out under GC retention.
-      - uses: nick-fields/retry@v4
-        name: Push new configuration
-        with:
-          timeout_minutes: 60
-          max_attempts: 5
-          retry_on: error
-          # The client too, so later runs substitute it instead of compiling it.
-          command: '"$CACHE_CLIENT/bin/atticus" push "$CACHE_NAME" result "$CACHE_CLIENT" -j 3'
+      - name: Push new configuration
+        timeout-minutes: 180
+        # The client too, so later runs substitute it instead of compiling it.
+        run: |
+          "$CACHE_CLIENT/bin/atticus" push "$CACHE_NAME" result "$CACHE_CLIENT" -j 3
 
   # One comment for all hosts, written once the matrix is done so the
   # parallel host jobs never race on it.

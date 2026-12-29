@@ -192,14 +192,11 @@ jobs:
         run: |
           nix build ".#${{ matrix.system_attr }}.${{ matrix.host }}.${{ matrix.build_attr }}" --fallback
 
-      - uses: nick-fields/retry@v4
-        name: Push system
-        with:
-          timeout_minutes: 60
-          max_attempts: 5
-          retry_on: error
-          # The client too, so later runs substitute it instead of compiling it.
-          command: '"$CACHE_CLIENT/bin/atticus" push "$CACHE_NAME" result "$CACHE_CLIENT" -j 3'
+      - name: Push system
+        timeout-minutes: 180
+        # The client too, so later runs substitute it instead of compiling it.
+        run: |
+          "$CACHE_CLIENT/bin/atticus" push "$CACHE_NAME" result "$CACHE_CLIENT" -j 3
 
   # comin on each host tracks `deploy`, so it only ever moves to a commit whose
   # closures are already in atticus. A plain push is fast-forward only: an older

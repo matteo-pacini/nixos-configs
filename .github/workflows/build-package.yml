@@ -198,11 +198,8 @@ jobs:
           NIXPKGS_ALLOW_UNFREE=${{ inputs.allow-unfree && '1' || '0' }} \
             nix build ".#${{ matrix.system_attr }}.${{ matrix.host }}.pkgs.${{ inputs.package }}" --fallback
 
-      - uses: nick-fields/retry@v4
-        name: Push package
-        with:
-          timeout_minutes: 60
-          max_attempts: 5
-          retry_on: error
-          # The client too, so later runs substitute it instead of compiling it.
-          command: '"$CACHE_CLIENT/bin/atticus" push "$CACHE_NAME" result "$CACHE_CLIENT" -j 3'
+      - name: Push package
+        timeout-minutes: 180
+        # The client too, so later runs substitute it instead of compiling it.
+        run: |
+          "$CACHE_CLIENT/bin/atticus" push "$CACHE_NAME" result "$CACHE_CLIENT" -j 3
