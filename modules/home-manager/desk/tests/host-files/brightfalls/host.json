@@ -3,12 +3,8 @@
     "audio": true,
     "calendar": true,
     "office": true,
-    "recording": true,
     "system": true,
     "weather": true
-  },
-  "recording": {
-    "directory": "/games/Recordings"
   },
   "system": {
     "ac": null,

@@ -149,7 +149,6 @@ let
           secrets
           ;
         fleet.repo = data.fleet.repo;
-        recording.directory = data.recording.directory;
         internalOutput =
           if data.internalOutput == null then null else renames.${data.internalOutput} or null;
         drmDevices = null;
@@ -161,7 +160,6 @@ let
         weather = data.panels.weather;
         office = data.panels.office;
         calendar = data.panels.calendar;
-        recording = data.panels.recording;
         power = data.power.enable;
       };
       panels = lib.filter (p: panelOn.${p} or true) indexPanels;
@@ -209,12 +207,7 @@ let
         export DESK_VM_STATE=$HOME/.local/state/desk-vm
         mkdir -p "$DESK_VM_STATE"
         ln -sfn /run/desk-vm/control "$DESK_VM_STATE/control"
-        ${lib.concatMapStrings (p: "${fakes}/bin/desk-vm-place ${p}\n") (
-          lib.intersectLists [
-            "calendar"
-            "recording"
-          ] panels
-        )}
+        ${lib.optionalString (lib.elem "calendar" panels) "${fakes}/bin/desk-vm-place calendar"}
         ${lib.optionalString (lib.elem "audio" panels) "${fakes}/bin/desk-vm-place audio || true"}
       '';
     in
@@ -280,8 +273,6 @@ let
             audiotestsrc = "audiotestsrc/libspa-audiotestsrc";
           };
           custom.fonts.enable = true;
-          # The recording panel's assertion; gsr itself never runs here.
-          programs.gpu-screen-recorder.enable = data.panels.recording;
           home-manager = {
             useGlobalPkgs = true;
             useUserPackages = true;
@@ -298,10 +289,6 @@ let
               custom.desk = deskData;
               # There is no server; desk-vm-place writes the export instead.
               systemd.user.timers.calendar-sync.Install.WantedBy = lib.mkForce [ ];
-              # No gsr in the guest; desk-vm-place writes the recorder's state instead.
-              systemd.user.services.desk-replay = lib.mkIf data.panels.recording {
-                Install.WantedBy = lib.mkForce [ ];
-              };
               systemd.user.services.quickshell.Service = {
                 Environment = [
                   "DESK_VM_STATE=%h/.local/state/desk-vm"

@@ -6,15 +6,12 @@
 # host name; desk-config-links reads each, and the checks of the Hyprland
 # config and the generated per-host files read BrightFalls' and
 # NightSprings-NixOS'.
-# systems: BrightFalls' NixOS system (nixosSystem's result), whose tmpfiles
-# rules host-files reads, as is and with its replays folder under home.
 # deskOptions: the custom.desk option declarations, which readme-options
 # checks the README documents.
 # deskVMs: the desk VMs (lib/desk-vm.nix), which desk-vm-eval evaluates.
 {
   pkgs,
   homes,
-  systems,
   deskOptions,
   deskVMs,
 }:
@@ -28,34 +25,6 @@ let
   ns = homes."NightSprings-NixOS";
   nsHostLua = pkgs.writeText "host.lua" ns.xdg.dataFile."desk/hypr/host.lua".text;
   nsHostJson = pkgs.writeText "host.json" ns.xdg.dataFile."desk/host.json".text;
-  # The tmpfiles lines that name a configuration's replays folder, each
-  # after "system " or "user ".
-  recordingTmpfiles =
-    name: config:
-    let
-      home = config.home-manager.users.matteo;
-      naming = pkgs.lib.filter (pkgs.lib.hasInfix " ${home.custom.desk.recording.directory} ");
-    in
-    pkgs.writeText name (
-      pkgs.lib.concatMapStrings (rule: "system ${rule}\n") (naming config.systemd.tmpfiles.rules)
-      + pkgs.lib.concatMapStrings (rule: "user ${rule}\n") (naming home.systemd.user.tmpfiles.rules)
-    );
-  bfRecordingTmpfiles = recordingTmpfiles "tmpfiles.conf" systems.BrightFalls.config;
-  # BrightFalls with its replays folder under the home directory: an
-  # evaluation, nothing of it is built.
-  bfHomeRecordingTmpfiles =
-    recordingTmpfiles "tmpfiles-home.conf"
-      (systems.BrightFalls.extendModules {
-        modules = [
-          (
-            { lib, ... }:
-            {
-              home-manager.users.matteo.custom.desk.recording.directory =
-                lib.mkForce "/home/matteo/Videos/Recordings";
-            }
-          )
-        ];
-      }).config;
   # A host.lua as the login screen gets it (modules/nixos/desk-greeter).
   greeterHostLua =
     hostLua:
@@ -67,49 +36,6 @@ let
   khalConfig = calendarExport.khalConfig {
     workDir = "@workDir@";
     timeZone = "Europe/London";
-  };
-  # desk-replay and desk-share-picker built against the fakes in
-  # replay/fakes/ (their protocol is at the top of each), and coreutils'
-  # own stdbuf. fake-gsr-info prints a file through C stdio, so a pipe
-  # gets it only when its stdout is line-buffered (stdbuf -oL), as gsr's;
-  # with a second argument it then hangs, as gsr waiting on the portal.
-  replayFakes = pkgs.symlinkJoin {
-    name = "desk-replay-fakes";
-    paths =
-      map (name: pkgs.writeShellScriptBin name (builtins.readFile (./replay/fakes + "/${name}"))) [
-        "gpu-screen-recorder"
-        "gsr-cli"
-        "hyprctl"
-        "pw-play"
-        "busctl"
-        "qs"
-        "hyprland-share-picker"
-      ]
-      ++ [
-        (pkgs.writeCBin "fake-gsr-info" ''
-          #include <stdio.h>
-          #include <unistd.h>
-          int main(int argc, char **argv) {
-            char line[512];
-            FILE *f = fopen(argv[1], "r");
-            if (!f)
-              return 1;
-            while (fgets(line, sizeof line, f))
-              fputs(line, stdout);
-            if (argc > 2)
-              pause();
-            return 0;
-          }
-        '')
-      ];
-  };
-  replayTools = pkgs.callPackage ../desk-replay.nix {
-    gpu-screen-recorder = replayFakes;
-    hyprland = replayFakes;
-    pipewire = replayFakes;
-    systemd = replayFakes;
-    quickshell = replayFakes;
-    xdg-desktop-portal-hyprland = replayFakes;
   };
 in
 pkgs.lib.fix (self: {
@@ -310,33 +236,6 @@ pkgs.lib.fix (self: {
         touch $out
       '';
 
-  # desk-replay (the replay buffer): its pure functions, then the daemon and
-  # its command line against the fakes, with the test playing desk-gamemode's
-  # file and Hyprland's event socket: once per session, off until the next
-  # game, the stop at a session's end (after a save in progress), the wait
-  # for the game's window, the window closing (waiting again mid-session),
-  # saves and their held notification, gsr failing, a restart mid-session;
-  # the settings (`set`, refused while recording, persisted), gsr's --info
-  # and --list-monitors, and a monitor through the portal. About 35 s.
-  replay-helper = pkgs.runCommand "replay-helper-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-    mkdir work
-    python3 -I ${./replay/test-desk-replay.py} \
-      ${pkgs.lib.getExe' replayTools.desk-replay "desk-replay"} ${../desk-replay.py} "$PWD/work"
-    touch $out
-  '';
-
-  # desk-share-picker (xdph's picker on a host with recording) against xdph's
-  # window and output list formats and desk-replay's files: a pending request
-  # for a window or an output, none (the fake dialog), the desk's window or
-  # output gone, a malformed list.
-  share-picker = pkgs.runCommand "share-picker-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-    mkdir work
-    python3 -I ${./replay/test-desk-share-picker.py} \
-      ${pkgs.lib.getExe' replayTools.desk-share-picker "desk-share-picker"} ${../desk-share-picker.py} \
-      "$PWD/work"
-    touch $out
-  '';
-
   # The bar's workspaces per monitor (quickshell/common/workspaces.js): by
   # connector, by description, and every one on a built-in panel.
   bar-workspaces = pkgs.runCommand "bar-workspaces-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
@@ -346,12 +245,11 @@ pkgs.lib.fix (self: {
 
   # The bar's panel items under the mouse (quickshell/common/bar.js): each
   # button's action, the tooltip's lines, the cheat sheet's Bar group; each
-  # chord against its bind in hypr/bindings.lua, gated as its item; Super+R
-  # bound once across bindings.lua, rescue.lua and BrightFalls' host.lua;
+  # chord against its bind in hypr/bindings.lua, gated as its item;
   # Bar.qml's clicks through the module, with no middle click.
   bar-items = pkgs.runCommand "bar-items-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
     node ${./bar-items/test-bar-items.js} ${../user/quickshell/common} ${../user/hypr/bindings.lua} \
-      ${../defaults/hypr/rescue.lua} ${bfHostLua} ${../user/quickshell/Bar.qml}
+      ${../user/quickshell/Bar.qml}
     touch $out
   '';
 
@@ -422,18 +320,6 @@ pkgs.lib.fix (self: {
     pkgs.runCommand "tailscale-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; }
       ''
         node ${./tailscale-panel}/test-tailscale-panel.js ${../user/quickshell/tailscale}
-        touch $out
-      '';
-
-  # The recording panel's library (quickshell/recording/recording.js)
-  # against hand-written replay.json and gamemode.json files in
-  # recording-panel/fixtures/, and its chords against the binds in
-  # hypr/bindings.lua.
-  recording-panel =
-    pkgs.runCommand "recording-panel-tests" { nativeBuildInputs = [ pkgs.nodejs ]; }
-      ''
-        node ${./recording-panel}/test-recording-panel.js ${../user/quickshell/recording} \
-          ${../user/hypr/bindings.lua}
         touch $out
       '';
 
@@ -558,11 +444,8 @@ pkgs.lib.fix (self: {
   '';
 
   # BrightFalls' generated per-host files against the frozen copies in
-  # host-files/brightfalls/: host.lua as text, host.json as JSON, the
-  # hyprpaper config with store paths written as @store@, and the tmpfiles
-  # lines that create the replays folder: BrightFalls' (outside home, the
-  # system's) and, with the folder moved under home, the user's alone. A
-  # change to
+  # host-files/brightfalls/: host.lua as text, host.json as JSON, and
+  # the hyprpaper config with store paths written as @store@. A change to
   # custom.desk's generators or to BrightFalls' values must update them.
   # NightSprings-NixOS' host.lua and host.json likewise, in
   # host-files/nightsprings-nixos/ (its hyprpaper config is an aarch64
@@ -585,8 +468,6 @@ pkgs.lib.fix (self: {
         same host.json <(jq -S . $want/host.json) <(jq -S . ${bf.xdg.dataFile."desk/host.json".source})
         same hyprpaper.conf $want/hyprpaper.conf \
           <(sed -E 's#/nix/store/[a-z0-9]{32}-#@store@/#' ${pkgs.lib.last (pkgs.lib.splitString " " (toString bf.systemd.user.services.hyprpaper.Service.ExecStart))})
-        same tmpfiles.conf $want/tmpfiles.conf ${bfRecordingTmpfiles}
-        same tmpfiles-home.conf $want/tmpfiles-home.conf ${bfHomeRecordingTmpfiles}
         ns=${./host-files/nightsprings-nixos}
         same "NightSprings-NixOS host.lua" $ns/host.lua ${nsHostLua}
         same "NightSprings-NixOS host.json" <(jq -S . $ns/host.json) <(jq -S . ${nsHostJson})
@@ -738,11 +619,6 @@ pkgs.lib.fix (self: {
   # The config links and the reload hook, read from every desk host's Home
   # Manager configuration at evaluation; builds nothing of the system.
   desk-config-links = import ./desk-config-links.nix { inherit pkgs homes; };
-
-  # xdph's share-picker drop-in restarts xdph when it changes, read from every
-  # desk host's Home Manager configuration at evaluation, and the xdph.conf it
-  # points at sets the picker.
-  xdph-restart = import ./xdph-restart.nix { inherit pkgs homes; };
 
   quickshell-lint = import ./quickshell-lint {
     inherit pkgs;

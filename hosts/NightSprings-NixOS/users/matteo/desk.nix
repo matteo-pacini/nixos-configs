@@ -86,7 +86,6 @@ in
     panels = {
       audio = true;
       calendar = true;
-      recording = true;
       system = true;
       weather = true;
     };

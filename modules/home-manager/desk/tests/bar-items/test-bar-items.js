@@ -1,17 +1,16 @@
 // The bar's mouse rules and chords (quickshell/common/bar.js): what each
 // button does on each panel item, the tooltip's lines, the cheat sheet's Bar
 // group; each item's chord against its bind in hypr/bindings.lua, gated as the
-// item is; Super+R bound once across the binds; and Bar.qml taking its clicks
-// from the module, with no middle click.
+// item is; and Bar.qml taking its clicks from the module, with no middle
+// click.
 // Run: node test-bar-items.js <directory holding bar.js> <bindings.lua>
-//        <rescue.lua> <a host.lua> <Bar.qml>
+//        <Bar.qml>
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const [dir, bindingsPath, rescuePath, hostPath, barPath] = process.argv.slice(2);
+const [dir, bindingsPath, barPath] = process.argv.slice(2);
 const B = require(path.join(path.resolve(dir), "bar.js"));
 const BINDINGS = fs.readFileSync(bindingsPath, "utf8");
-const BINDS = [BINDINGS, fs.readFileSync(rescuePath, "utf8"), fs.readFileSync(hostPath, "utf8")];
 const BAR = fs.readFileSync(barPath, "utf8");
 let n = 0;
 let failed = 0;
@@ -25,13 +24,12 @@ const t = (name, f) => {
     }
 };
 
-const PANEL_ITEMS = ["calendar", "recording", "weather", "fleet", "office", "system", "power", "bluetooth", "tailscale", "network", "audio"];
-const QUICK = ["audio", "bluetooth", "recording", "office"];
+const PANEL_ITEMS = ["calendar", "weather", "fleet", "office", "system", "power", "bluetooth", "tailscale", "network", "audio"];
+const QUICK = ["audio", "bluetooth", "office"];
 // The Lua condition each item's bind sits under, as Bar.qml gates the item
 // (Host.panels.<name>, Host.power); null: bound on every host.
 const GATES = {
     calendar: "panels.calendar",
-    recording: "panels.recording",
     weather: "panels.weather",
     fleet: null,
     office: "panels.office",
@@ -52,7 +50,7 @@ t("left click opens the item's panel on every item", () => {
         assert.equal(B.action(id, B.LEFT), "panel", id);
 });
 
-t("right click is the quick action on Audio, Bluetooth, Recording and Office only", () => {
+t("right click is the quick action on Audio, Bluetooth and Office only", () => {
     for (const id of PANEL_ITEMS)
         assert.equal(B.action(id, B.RIGHT), QUICK.includes(id) ? "quick" : "none", id);
 });
@@ -82,7 +80,6 @@ t("Qt's button values", () => {
 t("the tooltip lines: one per mouse action the item has", () => {
     assert.deepEqual(B.hints("audio"), [["Left click", "panel"], ["Right click", "mute"], ["Wheel", "volume"]]);
     assert.deepEqual(B.hints("bluetooth"), [["Left click", "panel"], ["Right click", "Bluetooth on/off"]]);
-    assert.deepEqual(B.hints("recording"), [["Left click", "panel"], ["Right click", "buffer on/off"]]);
     assert.deepEqual(B.hints("office"), [["Left click", "panel"], ["Right click", "light on/off"]]);
     assert.deepEqual(B.hints("weather"), [["Left click", "panel"]]);
     assert.deepEqual(B.hints("calendar"), [["Left click", "calendar"]]);
@@ -91,7 +88,6 @@ t("the tooltip lines: one per mouse action the item has", () => {
 
 t("chord text joins the keys with +", () => {
     assert.equal(B.chordText("system"), "Super+Y");
-    assert.equal(B.chordText("recording"), "Super+R");
     assert.equal(B.chordText("nothing"), "");
 });
 
@@ -134,20 +130,6 @@ t("each chord's bind is gated as its bar item", () => {
         const item = B.ITEMS[id];
         assert.equal(gate(bindLine(luaKeys(item.chord), `qs ipc call ${item.ipc} toggle`)), GATES[id], id);
     }
-});
-
-t("Recording's chord is Super+R, in Session after Weather", () => {
-    assert.deepEqual(B.ITEMS.recording.chord, ["Super", "R"]);
-    const lines = BINDINGS.split("\n");
-    const rec = lines.findIndex(l => l.includes('"SUPER + R"'));
-    const weather = lines.findIndex(l => l.includes("qs ipc call weather toggle"));
-    assert.ok(rec > weather, "Super+R comes after Weather");
-    assert.match(lines[rec], /bind\("Session", "SUPER \+ R", "Recording"/);
-});
-
-t("nothing else binds Super+R", () => {
-    const count = BINDS.reduce((k, text) => k + (text.match(/"SUPER \+ R"/g) ?? []).length, 0);
-    assert.equal(count, 1);
 });
 
 t("no two items share a chord", () => {

@@ -25,29 +25,6 @@ the radio off at every boot through `wifi-radio-off-at-boot` in
 quality and the outdoor sensor's battery and link row, and the radar page
 on M, through `desk-weather`).
 
-**Recording settings in the shell** (README, "Recording" and "Recording
-panel"): length, codec, rate mode, bitrate or quality, file and microphone
-move from Nix to a Settings page behind E; desk-replay keeps them in
-`~/.local/state/desk/replay-settings.json`. gsr always holds 10 min and a save
-keeps the chosen length; the encoder settings change only while nothing
-records. Simulated: desk-replay against fake gsr, gsr-cli and hyprctl
-(`replay-helper`), the picker's output answers (`share-picker`), the panel's
-decisions in node (`recording-panel`), the Settings page drawn offscreen
-with nixpkgs Qt. Checked by hand on NightSprings-NixOS: its gsr lists only
-`h264_software` and no KMS monitor (the display controller has no render
-node); a 15 s portal capture of eDP-1 with CPU H.264 at 40 Mb/s held 60 fps
-on about 3.9 of its 10 cores. Seen on BrightFalls from `testing-BrightFalls`:
-the codec list (H.264, HEVC, HEVC 10-bit) and both monitors for KMS; gsr
-started on a game's window through the portal and on DP-1 through KMS with
-the new command line, the microphone track included; the reload loading
-the new panel; a setting changed from the panel and kept; a save. Seen on
-NightSprings-NixOS from `testing-NightSprings-NixOS`: the reload, choices
-of `h264_software` with CBR and QP only, no KMS monitor; `desk-replay start
-monitor:eDP-1` captured through the portal with desk-share-picker answering
-(no dialog), CPU H.264 on about 4.1 cores, and a save of 18.45 s at
-3456×2160 and 60 fps. Not done: a clip cut to the chosen length (each save
-came before the buffer held the length); a length change while recording.
-
 **The login screen** (README, "Login screen"), replacing tuigreet after a
 logout, on both desk hosts. Simulated: `greeter.qml` in a headless sway
 (two 2560x1440 outputs, then one 3456x2160 at scale 2) against
@@ -251,19 +228,18 @@ From earlier deploys, done or not by now, no report says:
   its figures fall in useful bands is expected only.
 - Bar interactions (README, "Bar interactions"): left click opens each
   item's panel, right click its quick action (Audio mute, Bluetooth power,
-  Recording `desk-replay toggle`, Office light), no middle click, Super+R for
-  the recording panel, the tooltips, System's card footer and the cheat
+  Office light), no middle click, the tooltips, System's card footer and the cheat
   sheet's Bar group. Tested: `common/bar.js`, the chords against
   `bindings.lua` (gates included) and `Bar.qml`'s wiring under node
   (`bar-items`); `quickshell-lint` and `hypr-config` accept the change.
   Seen only in BrightFalls' desk-vm (headless, fixtures), with the
   tooltips opened through a temporary IPC hook since removed: the Audio,
-  Bluetooth, Recording and Calendar tooltips, none while the audio panel is
-  open, System's card with `Super+Y panel`, the cheat sheet with Recording
-  on Super+R and the Bar group (52 of 52). Never done: a real pointer
-  (hover timing, a click of any button), Super+R in a reloaded session, the
+  Bluetooth and Calendar tooltips, none while the audio panel is
+  open, System's card with `Super+Y panel`, the cheat sheet with
+  the Bar group. Never done: a real pointer
+  (hover timing, a click of any button), the
   filter matching the Bar rows, NightSprings-NixOS' bar (Power's tooltip),
-  Bluetooth power and `desk-replay toggle` from the bar. Office's right
+  Bluetooth power from the bar. Office's right
   click switches the real light: never without the owner's eyes; the owner
   presses it first, including its no-helper and locked cases.
 - Calendar big view (Super+Shift+C, F from the drop-down): built and
@@ -299,10 +275,10 @@ change what the user sees need the user's look first):
      so they need splitting into parse and apply first.
 2. **Shared drop-down window, row selection, bar open mark** (3 to 4 h):
    the `PanelWindow` shell (layer, focus, click-off, key forwarding) is
-   copied in thirteen files, the twelve panels and `tray/TrayMenu.qml`, with
+   copied in twelve files, the eleven panels and `tray/TrayMenu.qml`, with
    seven different ways of forwarding keys (four `key()` signatures);
    Network, Audio and Bluetooth have identical selection code; `Bar.qml`
-   draws the 14×2 open mark twelve times.
+   draws the 14×2 open mark eleven times.
 3. **Small ones** (minutes each): `#191a21` (text on purple) is hard-coded
    in `Polkit.qml:303`, `BluetoothPanel.qml:1023` and `Power.qml:288`;
    `lock/LockFace.qml` copies the "soft" formula (leave it until the lock

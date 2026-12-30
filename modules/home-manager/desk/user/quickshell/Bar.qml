@@ -15,7 +15,6 @@ import qs.fleet
 import qs.network
 import qs.office
 import qs.power
-import qs.recording
 import qs.system
 import qs.tailscale
 import qs.tray
@@ -25,7 +24,6 @@ import "common/workspaces.js" as Workspaces
 import "fleet/fleet.js" as FleetView
 import "office/office.js" as OfficeView
 import "power/power.js" as PowerView
-import "recording/recording.js" as RecordingView
 import "tailscale/tailscale.js" as TailscaleView
 import "network/wifi.js" as WifiView
 import "system/profile.js" as SystemProfile
@@ -42,7 +40,6 @@ Scope {
             menu: "\u{f035c}",
             chip: "\u{f061a}",
             gamepad: "\u{f0297}",
-            replay: "\u{f0459}",
             bluetooth: "\u{f00af}",
             bluetoothConnected: "\u{f00b1}",
             bluetoothOff: "\u{f00b2}",
@@ -141,7 +138,6 @@ Scope {
     // Each panel item's singleton shared with its panel, by its id in bar.js.
     readonly property var shared: ({
             calendar: CalendarPanel,
-            recording: RecordingShared,
             weather: WeatherShared,
             fleet: FleetShared,
             office: OfficeShared,
@@ -160,10 +156,6 @@ Scope {
                 root.sink.audio.muted = !root.sink.audio.muted;
         } else if (id === "bluetooth") {
             BluetoothShared.powerRequested();
-        } else if (id === "recording") {
-            // As Super+Ctrl+R: with the buffer off and no game, desk-replay
-            // opens the panel on its target picker.
-            Quickshell.execDetached(["desk-replay", "toggle"]);
         } else if (id === "office") {
             OfficeShared.lightRequested(screen);
         }
@@ -524,93 +516,6 @@ Scope {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.glyph.gamepad
                         color: Theme.green
-                    }
-
-                    Item {
-                        id: recording
-
-                        readonly property bool panelOpen: RecordingShared.screen === bar.modelData.name
-                        readonly property var shown: RecordingView.bar(RecordingShared.replay, panelOpen)
-
-                        visible: Host.panels.recording === true
-                        width: recordingGlyph.implicitWidth
-                        height: parent.height
-
-                        Component.onCompleted: Dropdowns.anchor("recording", bar.modelData.name, recording, bar)
-
-                        // Three cyan blinks after each save.
-                        Connections {
-                            target: RecordingShared
-
-                            function onBlinkCountChanged() {
-                                blink.restart();
-                            }
-                        }
-
-                        SequentialAnimation {
-                            id: blink
-
-                            onStopped: recordingGlyph.opacity = 1
-
-                            SequentialAnimation {
-                                loops: 3
-
-                                PropertyAction {
-                                    target: recordingGlyph
-                                    property: "opacity"
-                                    value: 0.15
-                                }
-
-                                PauseAnimation {
-                                    duration: 250
-                                }
-
-                                PropertyAction {
-                                    target: recordingGlyph
-                                    property: "opacity"
-                                    value: 1
-                                }
-
-                                PauseAnimation {
-                                    duration: 250
-                                }
-                            }
-                        }
-
-                        Hover {
-                            hovered: recordingArea.containsMouse
-                        }
-
-                        Glyph {
-                            id: recordingGlyph
-
-                            readonly property string colour: blink.running ? "cyan" : recording.shown.colour
-
-                            anchors.centerIn: parent
-                            text: root.glyph.replay
-                            color: colour === "purple" ? Theme.purple : colour === "green" ? Theme.green : colour === "cyan" ? Theme.cyan : colour === "yellow" ? Theme.yellow : colour === "orange" ? Theme.orange : Theme.comment
-                        }
-
-                        Rectangle {
-                            visible: recording.panelOpen
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 3
-                            width: 14
-                            height: 2
-                            radius: 1
-                            color: Theme.purple
-                        }
-
-                        MouseArea {
-                            id: recordingArea
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: BarItems.buttons("recording")
-                            onClicked: mouse => bar.click("recording", mouse.button)
-                            onContainsMouseChanged: tip.hover(containsMouse, "recording", recording)
-                        }
                     }
 
                     Row {

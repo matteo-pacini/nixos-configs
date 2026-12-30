@@ -1,2 +1,0 @@
-# Fake hyprland-share-picker: says it ran, with its arguments and config home.
-echo "dialog $* config=${XDG_CONFIG_HOME-unset}"

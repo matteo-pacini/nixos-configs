@@ -2,7 +2,6 @@
 # its helpers, the Quickshell service and the wallpapers.
 {
   config,
-  options,
   osConfig,
   lib,
   pkgs,
@@ -57,45 +56,6 @@ let
   }) (lib.filterAttrs (_: host: host ? tailscale) mesh.hosts);
 
   cfg = config.custom.desk;
-
-  # The replay buffer (README.md, "Recording"). The recording locked.json's
-  # last row is what desk-replay.py's gsr_args() fixes; the Recording panel
-  # sets the rest (`desk-replay set`).
-  replay = pkgs.callPackage ./desk-replay.nix {
-    xdg-desktop-portal-hyprland = osConfig.programs.hyprland.portalPackage;
-  };
-  # xdph reads only $XDG_CONFIG_HOME/hypr/xdph.conf, and ~/.config/hypr is
-  # the shared user/hypr tree, so the portal service alone gets this as its
-  # XDG_CONFIG_HOME (the drop-in below).
-  xdphConfigHome = pkgs.writeTextDir "hypr/xdph.conf" ''
-    screencopy {
-        custom_picker_binary = ${lib.getExe replay.desk-share-picker}
-    }
-  '';
-  repo = toString ../../..;
-  # The repo files that define an option, relative to the repo root. A
-  # module imported as a directory is reported as the directory.
-  setIn =
-    option:
-    lib.concatStringsSep ", " (
-      map (f: lib.removePrefix "${repo}/" f + lib.optionalString (lib.pathIsDirectory f) "/default.nix") (
-        lib.filter (lib.hasPrefix "${repo}/") (map toString option.files)
-      )
-    );
-  recordingRows =
-    let
-      o = options.custom.desk.recording;
-    in
-    [
-      {
-        label = "Clips in ${cfg.recording.directory}";
-        file = setIn o.directory;
-      }
-      {
-        label = "60 fps, the last 10 min in RAM";
-        file = "modules/home-manager/desk/desk-replay.py";
-      }
-    ];
 
   # Lua literals for the generated host.lua. Strings go through toJSON, whose
   # escapes for quotes, backslashes, tabs and newlines Lua reads the same;
@@ -210,7 +170,6 @@ let
   // lib.optionalAttrs (cfg.internalOutput != null) { inherit (cfg) internalOutput; }
   // lib.optionalAttrs (cfg.backlight != null) { inherit (cfg) backlight; }
   // lib.optionalAttrs (cfg.lidLock != null) { lidLock = true; }
-  // lib.optionalAttrs cfg.panels.recording { recording = { inherit (cfg.recording) directory; }; }
   // lib.optionalAttrs cfg.power.enable {
     power = {
       inherit (cfg.power) low critical efficientRefresh;
@@ -410,7 +369,7 @@ in
       description = "Hyprland's monitor rules, in order, with each monitor's workspaces and wallpaper. Include a catch-all (`output = \"\"`) rule.";
     };
 
-    panels = lib.genAttrs [ "audio" "calendar" "office" "recording" "system" "weather" ] (
+    panels = lib.genAttrs [ "audio" "calendar" "office" "system" "weather" ] (
       name: lib.mkEnableOption "the ${name} panel, its bar item, its binds and the helpers it runs"
     );
 
@@ -498,15 +457,6 @@ in
         description = "The power-profiles profiles the panel offers as presets (Efficient, Balanced, Performance), of those the service offers; shown and keyed 1, 2, 3 in that order whatever this list's order. An active profile not in the list shows as the nearest one, without changing it.";
       };
       sysfsCapacity = lib.mkEnableOption "showing the battery driver's `capacity` in /sys/class/power_supply instead of UPower's Percentage, for a driver whose figure is the one its charge limit acts on (macsmc-battery: UPower computes MacBooks' percent from energy, which can read 79 while the battery is held at 80)";
-    };
-
-    recording = {
-      directory = lib.mkOption {
-        type = lib.types.strMatching "/[^[:space:]%\\\\\"']+";
-        default = "${config.home.homeDirectory}/Videos/Recordings";
-        defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/Videos/Recordings"'';
-        description = "Where saved replays go (gpu-screen-recorder's `-o`), and the folder the recording panel's O opens, with `panels.recording`: an absolute path with no spaces, `%`, `\\`, `\"` or `'`, as it is written into a tmpfiles.d line. Created when missing, owned by the desk user with mode 0755, by Home Manager's user tmpfiles under the home directory and by the system's (`modules/nixos/desk.nix`) elsewhere; an existing folder keeps its owner and mode.";
-      };
     };
 
     gaming = lib.mkEnableOption "the Steam bind, the games window rule, and Game mode (animations and blur off) while Feral GameMode has a session, through the `desk-gamemode` user service (README.md, \"Game mode\")";
@@ -737,10 +687,6 @@ in
         message = "custom.desk.kvm.hub and a monitor with `kvm = true` go together.";
       }
       {
-        assertion = cfg.panels.recording -> osConfig.programs.gpu-screen-recorder.enable;
-        message = "custom.desk.panels.recording needs programs.gpu-screen-recorder.enable on the system: KMS capture needs its gsr-kms-server wrapper.";
-      }
-      {
         assertion = cfg.power.efficientRefresh != null -> cfg.internalOutput != null;
         message = "custom.desk.power.efficientRefresh needs custom.desk.internalOutput.";
       }
@@ -881,8 +827,7 @@ in
       ]
       ++ lib.optional cfg.panels.weather (
         callPackage ./desk-weather.nix { configFile = secretPath cfg.secrets.weather; }
-      )
-      ++ lib.optional cfg.panels.recording replay.desk-replay;
+      );
 
     # The desktop shell, from user/quickshell/ (installed at
     # ~/.config/quickshell, the default config `qs` runs and `qs ipc` talks to).
@@ -919,68 +864,6 @@ in
         Restart = "on-failure";
       };
       Install.WantedBy = [ "graphical-session.target" ];
-    };
-
-    # The replay buffer's daemon (README.md, "Recording"): gpu-screen-recorder
-    # is its child. KillMode=mixed: the daemon stops gsr itself on SIGTERM.
-    systemd.user.services.desk-replay = lib.mkIf cfg.panels.recording {
-      Unit = {
-        Description = "Replay buffer (GPU Screen Recorder) for the desk";
-        PartOf = [ "graphical-session.target" ];
-        After = [ "graphical-session.target" ];
-      };
-      Service = {
-        ExecStart = lib.escapeShellArgs [
-          (lib.getExe replay.desk-replay)
-          "daemon"
-          "--directory"
-          cfg.recording.directory
-        ];
-        KillMode = "mixed";
-        Restart = "on-failure";
-      };
-      Install.WantedBy = [ "graphical-session.target" ];
-    };
-    # The replays' folder when it is the home directory or under it; elsewhere
-    # the system creates it (modules/nixos/desk.nix, the same test negated).
-    # ":" applies the mode only to a folder tmpfiles creates.
-    systemd.user.tmpfiles.rules = lib.mkIf (
-      cfg.panels.recording
-      && (
-        cfg.recording.directory == config.home.homeDirectory
-        || lib.hasPrefix "${config.home.homeDirectory}/" cfg.recording.directory
-      )
-    ) [ "d ${cfg.recording.directory} :0755 - - -" ];
-    # A drop-in, not systemd.user.services: that would write a whole unit over
-    # the portal package's own. %E is the user's own config home, which
-    # desk-share-picker gives back to xdph's dialog.
-    xdg.configFile."systemd/user/xdg-desktop-portal-hyprland.service.d/desk-share-picker.conf" =
-      lib.mkIf cfg.panels.recording
-        {
-          text = ''
-            [Service]
-            Environment=XDG_CONFIG_HOME=${xdphConfigHome}
-            Environment=DESK_SHARE_PICKER_CONFIG_HOME=%E
-          '';
-          onChange = "deskRestartXdph=1";
-        };
-    # xdph reads its environment only when it starts, and sd-switch restarts
-    # only units whose unit file is in ~/.config/systemd/user, never a unit
-    # that has only a drop-in there. xdph.conf is in the store path the
-    # drop-in names, so a change to either changes the drop-in. try-restart
-    # leaves an xdph that is not running alone.
-    home.activation.deskRestartXdph = lib.mkIf cfg.panels.recording (
-      lib.hm.dag.entryAfter [ "onFilesChange" "reloadSystemd" ] ''
-        if [[ -v deskRestartXdph ]]; then
-          run env XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
-            ${config.systemd.user.systemctlPath} --user daemon-reload || true
-          run env XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
-            ${config.systemd.user.systemctlPath} --user try-restart xdg-desktop-portal-hyprland.service || true
-        fi
-      ''
-    );
-    xdg.dataFile."desk/recording/locked.json" = lib.mkIf cfg.panels.recording {
-      text = builtins.toJSON recordingRows;
     };
 
     # The KVM switch (README.md, "KVM switch"). The system's udev rule makes

@@ -19,7 +19,7 @@ Singleton {
     readonly property var file: parse(view.text())
 
     // The optional panels this host runs, by name: audio, calendar, office,
-    // recording, system, weather. Every other component is always on.
+    // system, weather. Every other component is always on.
     readonly property var panels: file.panels ?? ({})
     // Each monitor's own workspaces, by its match in custom.desk.monitors: a
     // connector name or "desc:" and the start of its description.
@@ -40,9 +40,6 @@ Singleton {
     readonly property var power: file.power ?? null
     // Unplugging the AC with the lid closed locks (custom.desk.lidLock).
     readonly property bool lidLock: file.lidLock === true
-    // The folder saved replays go to (custom.desk.recording.directory), ""
-    // on a host without the recording panel.
-    readonly property string recordingDirectory: file.recording?.directory ?? ""
 
     // shell.qml's components that belong to an optional panel.
     readonly property var componentPanels: ({
@@ -52,7 +49,6 @@ Singleton {
             Reminders: "calendar",
             System: "system",
             Office: "office",
-            Recording: "recording",
             Weather: "weather"
         })
 

@@ -107,14 +107,6 @@ screenshot("SUPER + Print", 5, "Edit region in Satty", hl.dsp.exec_cmd(slurped .
 screenshot("SUPER + SHIFT + Print", 6, "Edit monitor in Satty", function()
     hl.dispatch(hl.dsp.exec_cmd("grim -o " .. hl.get_active_monitor().name .. " - | " .. satty))
 end)
--- The replay buffer (desk-replay). dont_inhibit: they fire even while a
--- fullscreen game holds a keyboard-shortcuts inhibitor.
-if panels.recording then
-    bind("Recording", "SUPER + CTRL + R", "Replay buffer on/off", hl.dsp.exec_cmd("desk-replay toggle"),
-        { dont_inhibit = true })
-    bind("Recording", "SUPER + ALT + S", "Save replay", hl.dsp.exec_cmd("desk-replay save"),
-        { dont_inhibit = true })
-end
 -- Hyprland gives the portal shortcuts Hex registers no key, so these run
 -- Hex's commands instead. Dictation records while the chord is held: the
 -- release bind matches the modifiers held at press, so letting go of Ctrl or
@@ -155,10 +147,6 @@ bind("Session", "SUPER + G", "Fleet", hl.dsp.exec_cmd("qs ipc call fleet toggle"
 bind("Session", "SUPER + V", "Tailscale", hl.dsp.exec_cmd("qs ipc call tailscale toggle"))
 if panels.weather then
     bind("Session", "SUPER + H", "Weather", hl.dsp.exec_cmd("qs ipc call weather toggle"))
-end
--- Super+Ctrl+R is the replay buffer on/off, Super+Shift+R the reload.
-if panels.recording then
-    bind("Session", "SUPER + R", "Recording", hl.dsp.exec_cmd("qs ipc call recording toggle"))
 end
 -- Super+Shift+B is Firefox.
 bind("Session", "SUPER + CTRL + B", "Bluetooth on/off", hl.dsp.exec_cmd("qs ipc call bluetooth power"))
