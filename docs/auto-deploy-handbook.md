@@ -60,7 +60,7 @@ comin-deploy mode boot  # manual | boot | switch (Darwin: manual | switch)
 
 If the new system changes a switch-inhibitor, comin stages it for boot instead of switching; `comin-deploy` reports that and never forces it. Every comin call has a timeout and survives comin restarting itself, which it does after a deployment that changes its own unit.
 
-The mode (`/var/lib/comin-deploy/mode`, writable by `wheel` / `admin`) decides what happens without anyone: `manual` (the default, also when the file is missing) waits; `boot` and `switch` are released that way by `comin-deploy auto`, which a timer (systemd on NixOS, launchd on Darwin, log in `/var/log/comin-deploy.log`) runs every minute. In every mode, `auto` also releases a held system that equals the staged one: comin holds commits that leave a host alone, and the same commit again after a restart. No sudo is needed: comin's socket is world-writable and the root daemon does the activation.
+The mode (`/var/lib/comin-deploy/mode`, writable by `wheel` / `admin`) decides what happens without anyone: `manual` (the default, also when the file is missing) waits; `boot` and `switch` are released that way by `comin-deploy auto`, which a timer (systemd on NixOS, launchd on Darwin, log in `/var/log/comin-deploy.log`) runs every minute. In every mode, `auto` also releases a held system that equals the staged one: comin holds commits that leave a host alone, and the same commit again after a restart. No sudo is needed for members of the group that owns comin's socket (`users` on NixOS, `admin` on Darwin): the root daemon does the activation.
 
 The herdr Deploy panel shows a held host as **pending**. Right-click its row for Switch now (asks first), Schedule for next boot (both hidden while comin is busy or suspended), Check diff (`dix diff` of `/run/current-system` against the newest system comin has for the host, held, built or staged; any enrolled host) and the three modes. A host with a boot deployment that is not running yet also gets Switch now. After a live switch that changed the kernel, the row shows **Reboot (kernel)**.
 
@@ -95,6 +95,8 @@ tail -f /var/log/comin.log        # Darwin
 **Trying a change on one host without merging:** push it to `testing-<Host>` (for example `testing-Nexus`). comin deploys it with `test`, so it is live until the next reboot and never becomes the boot default. Then merge it to `master` as usual and delete the branch.
 
 **Macs: is /etc current?** `readlink -f /nix/var/nix/profiles/system` and `readlink -f /run/current-system` should print the same path, and `readlink /etc/static` should equal `readlink -f /run/current-system/etc`. If not: `sudo nix-env --profile /nix/var/nix/profiles/system --set "$(readlink -f /run/current-system)"`, then `sudo launchctl kickstart -k system/org.nixos.activate-system`.
+
+**Macs: comin has no socket.** If `/var/log/comin.log` says `GRPC server didn't start`, `comin status` and `comin-deploy` cannot reach comin, so it cannot release its own fix. Once the fix is on `deploy`, run this once on the Mac: `sudo darwin-rebuild switch --flake github:matteo-pacini/nixos-configs/deploy#<Host>`.
 
 **Manual rebuilds** still work, but `deploy` is the source of truth: the next commit comin deploys replaces whatever was activated by hand.
 

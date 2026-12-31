@@ -29,6 +29,9 @@ in
           enable = true;
           # Prometheus metrics; nothing scrapes them yet, so keep them off the LAN.
           exporter.listen_address = "127.0.0.1";
+          # The default, `users`, does not exist on macOS, and comin runs without its
+          # gRPC server when the group lookup fails.
+          grpc.unix_socket_group = "admin";
           remotes = [
             {
               name = "origin";
