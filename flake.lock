@@ -52,16 +52,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798499916,
-        "narHash": "sha256-qlmxv3UmvoglXExMr/H4McDQrKXC3U9zG5+GSz1A2r4=",
+        "lastModified": 1798732552,
+        "narHash": "sha256-Y348PuX/iMgI/5YEDZbOjx/Ol2VWu0y7gWPco70kTrs=",
         "owner": "matteo-pacini",
         "repo": "atticus",
-        "rev": "96694ac0b0d642f439e46612cac4e3f72bb27d8d",
+        "rev": "3567c8fcdc42bc8630f1eb3c8855daa13e08c571",
         "type": "github"
       },
       "original": {
         "owner": "matteo-pacini",
-        "ref": "v2026.12.28",
+        "ref": "v2026.12.31",
         "repo": "atticus",
         "type": "github"
       }
