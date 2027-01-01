@@ -175,7 +175,9 @@ each new test break the code once and watch the test fail before trusting it.
    starts a separate herdr-core session (here and on each machine named), a
    separate app home, and herdr-app on an Xvfb display. Your own window,
    terminals and spaces are never touched.
-   - Run `. /run/user/$UID/herdr-e2e/env` to point the session at it.
+   - Run `. /run/user/$UID/herdr-e2e/env` to point the session at it. In a
+     script, exit when `up` fails or that file is missing: without it,
+     `herdr-app` and `hc` drive your real window.
    - Drive it with `herdr-app do <command>`, `click X Y [3]` (window
      coordinates, as `herdr-app shot` shows them; 3 is right-click) and
      `$XDO key Escape`.

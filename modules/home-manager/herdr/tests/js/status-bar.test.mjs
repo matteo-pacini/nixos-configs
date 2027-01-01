@@ -228,3 +228,18 @@ test("every job a menu can ask for is one the bar knows", async () => {
   assert.ok(asked.length >= 4);
   for (const name of asked) assert.match(known, new RegExp(`\\b${name}\\b`), name);
 });
+
+test("the palette's Files and Changes: show that view of the side panel, switch to it, hide it", () => {
+  const { view } = stage();
+  const press = (name, panel, active) => {
+    mock({ layout: () => ({ id: "root", children: [{ id: "panel", hidden: !panel, children: [{ id: "panel-body", active }] }] }), run: () => {} });
+    view.command(name);
+    return did();
+  };
+  const show = (child) => [["layout.select", { stack: "panel-body", child }], ["layout.show", { id: "panel" }]];
+  assert.deepEqual(press("files", false, "files"), show("files"));
+  assert.deepEqual(press("changes", true, "files"), show("changes"));
+  assert.deepEqual(press("changes", true, "changes"), [["layout.hide", { id: "panel" }]]);
+  const { palette } = JSON.parse(readFileSync(new URL("../../mods/status-bar/mod.json", import.meta.url), "utf8"));
+  assert.deepEqual(palette.map((e) => e.command), ["status-bar.files", "status-bar.changes"]);
+});

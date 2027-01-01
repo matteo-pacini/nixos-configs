@@ -7,12 +7,13 @@
 // always shown, it also takes the keys of scripts/keys.jq: `status-bar.float`
 // shows or hides the floating shell of the agent on screen, `status-bar.close`
 // closes the terminal on screen. And it finishes the work of menus that have
-// closed (lib/later.js).
+// closed (lib/later.js), and shows or hides the side panel's Files and Changes
+// for the command palette's entries (mod.json).
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, terminals, focused, theme, run, window, keys, settings, nextCommand } from "herdr";
-import { location, openUrl } from "./lib/ui.js";
+import { spaces, agents, panes, terminals, focused, layout, theme, run, window, keys, settings, nextCommand } from "herdr";
+import { find, location, openUrl } from "./lib/ui.js";
 import { gitInfo, origin, plain } from "./lib/git.js";
 import { lookup, nextDelay, counts, tooltip, checksUrl, onGitHub } from "./lib/pr.js";
 import { paneCwd } from "./lib/place.js";
@@ -124,6 +125,12 @@ export default class StatusBar extends View {
     if (name === "later") {
       for (const job of takeJobs()) LATER[job.name](...job.args);
       return;
+    }
+    if (name === "files" || name === "changes") {
+      const root = layout();
+      if (!find(root, "panel")?.hidden && find(root, "panel-body")?.active === name) return run("layout.hide", { id: "panel" });
+      run("layout.select", { stack: "panel-body", child: name });
+      return run("layout.show", { id: "panel" });
     }
     const f = focused()?.terminal;
     // A floating shell on screen has the keyboard: its dialog is on top.

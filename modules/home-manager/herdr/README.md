@@ -483,6 +483,8 @@ splits, no zoom. The sidebar is the only list of what is open.
 - **Back**, first in the status bar, returns to what was on screen before, a
   terminal or the cards, and names it. It goes back through the last 50 and
   skips what has ended.
+- **Files and Changes**, the side panel's two views, open and close from the
+  command palette (`status-bar`'s `mod.json`).
 - **New terminals** (`space-menu`) start in a space: New shell in the folder
   of the terminal last on screen there, New agent… in a popup that picks the
   agent (those installed on the space's machine, or a shell) and the folder:
@@ -570,8 +572,9 @@ switches to the layout (`herdrWorkbenchLayout`).
    window to the copy; switch back afterwards.
 2. Copy it over `layouts/workbench.json` and delete the clone.
 3. `nix build .#checks.x86_64-linux.herdr-layout` fails by name if a node
-   `layout.nix` or the mods rely on (`main`, `tabs`, `work`, `work-body`, `sidebar-lists`,
-   `spaces`, `agents`, `sidebar`, `status`) was renamed.
+   `layout.nix` or the mods rely on (`main`, `tabs`, `work`, `work-body`,
+   `sidebar-lists`, `spaces`, `agents`, `sidebar`, `status`, `panel`,
+   `panel-body`) was renamed.
 
 ## Tests
 

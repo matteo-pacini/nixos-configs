@@ -1,1 +1,7 @@
-{ "place": "none" }
+{
+  "place": "none",
+  "palette": [
+    { "title": "Files", "command": "status-bar.files", "group": "Panel", "words": "side panel folder tree" },
+    { "title": "Changes", "command": "status-bar.changes", "group": "Panel", "words": "side panel git diff" }
+  ]
+}

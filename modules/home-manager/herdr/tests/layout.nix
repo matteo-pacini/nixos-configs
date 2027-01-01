@@ -34,6 +34,8 @@ lib.runTests {
       "agents"
       "sidebar"
       "status"
+      "panel"
+      "panel-body"
     ];
     expected = true;
   };
