@@ -71,6 +71,12 @@ Rules the mods follow, and new ones should too:
   - `blocked` is an error or "needs you";
   - `working`, `done` and `idle` are agent states only;
   - branch names are mono in `accent`.
+- **One terminal at a time.** The main area holds one terminal or Show all's
+  cards: never a split, a tab bar or a zoom. A mod puts a terminal on screen
+  only through `lib/stage.js` `show()`, and a new terminal always has a row in
+  the tree (a floating shell, which its agent's row marks, is the one
+  exception). Exactly one row is filled (`selected`): what is on screen. A
+  boxed row is filled more instead (`+24`).
 - **Quiet by default.** A space or machine row shows a status marker only
   while something is going on (working spinner) or needs you (blocked or
   done dot), and only when folded: open, its agents say it. An idle agent is
@@ -100,6 +106,8 @@ Rules the mods follow, and new ones should too:
     its lines (name 20, folder 17, checkout 17, question 18) are dropped when
     they have nothing to say.
   - The sidebar is 340 px wide.
+  - Show all's card: 340 × 150, radius 10, padding 12/14, 10 apart.
+  - Floating shell: a dialog 860 × 520, its bar 34.
   - Menu item: 31 high (44 with a sub line), px 8, gap 9, radius 7, in a
     popup with p 5.
   - Dialog: p 18, title 15/600, buttons 32 high with radius 8. The primary
@@ -192,6 +200,10 @@ Gotchas from doing this:
   (`$XDG_RUNTIME_DIR`) and the app's (`$HERDR_APP_HOME/herdr-app.sock`) go
   over the limit in a long scratch path. That's why the sandbox lives under
   `/run/user/$UID`.
+- **`status` misses drawing errors.** Its `errors` lists mods that failed to
+  load. One that throws while drawing shows an error box in its place, which
+  only `herdr-app shot` tells, and `herdr-app check` draws a mod once with
+  nothing in it.
 - **Claude hooks live in one definition.** `custom.claude-code.extraSettings`
   is `types.attrs`, which merges shallowly: a second `hooks` set would replace
   the first. Every Claude hook is in `core.nix` (README).
@@ -201,7 +213,8 @@ Gotchas from doing this:
   focused space's machine, not this computer. Pass `""` for this computer.
 - **Closing an overlay ends its tasks.** A `cx.spawn` started by a dialog
   stops when the dialog closes, so a dialog that runs a job closes itself only
-  once the job is done.
+  once the job is done. A menu closes first: any function it calls stops at its
+  next `await`, `cx.spawn` or not. Hand such work to `lib/later.js`.
 - **Esc closes a dialog that is still working.** Its `cx.spawn` tasks end,
   but an `exec` already running finishes. Work that must not stop halfway
   goes in one `sh -c` exec, with nothing after it that matters.

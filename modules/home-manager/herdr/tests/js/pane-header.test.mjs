@@ -38,7 +38,10 @@ const pane = (id, cwd, extra = {}) => ({ pane: id, terminal: `t${id.slice(1)}`, 
 function setup(ps, labels = {}) {
   let current = null;
   mock({
-    spaces: () => [{ id: "s1", machine: null, folder: `${H}/r/app`, tabs: [{ id: "tab1" }] }],
+    spaces: () => [{ id: "s1", active: true, machine: null, folder: `${H}/r/app`, tabs: [{ id: "tab1", active: true }] }],
+    layout: () => ({ id: "root", children: [{ id: "stage", active: "main" }] }),
+    focused: () => null,
+    agents: () => [],
     panes: () => ps,
     terminals: () => ps.map((p) => ({ address: p.terminal, labels: labels[p.terminal] ?? {} })),
     props: () => ({ pane: current }),
@@ -146,10 +149,10 @@ test("two headers on one place run git there once", async () => {
   assert.equal(text(find(b.render(), "ph-branch-p7")), "master↑2");
 });
 
-test("the pane buttons keep their place, and act only while the header is hovered", async () => {
+test("close is the only button; it keeps its place, and acts only while the header is hovered", async () => {
   const view = setup([anchor])("p1");
   await view.tick();
-  const ids = ["ph-r-p1", "ph-d-p1", "ph-z-p1", "ph-x-p1"];
+  const ids = ["ph-x-p1"];
   let tree = view.render();
   assert.ok(ids.every((id) => find(tree, id)), "laid out while not hovered");
   calls.length = 0;

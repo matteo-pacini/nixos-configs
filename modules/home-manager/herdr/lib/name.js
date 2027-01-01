@@ -60,6 +60,17 @@ export function paneName(p, term) {
   return p.name || (p.program?.shell && p.program.name) || p.title || p.program?.name || "shell";
 }
 
+/** What a terminal without a pane (`k`, a terminals() entry: a sub-agent, a
+ *  command an agent ran) is called. */
+export const kidName = (k) => k.labels?.[NAME] || k.name || k.template || k.program?.name || k.address;
+
+/** The name of the terminal at `address` wherever it is shown, or null when
+ *  it is gone. `panes` is panes(), `terms` is terminals(). */
+export function terminalName(address, panes, terms) {
+  const k = terms.find((x) => x.address === address), p = panes.find((x) => x.terminal === address);
+  return p ? paneName(p, k) : k ? kidName(k) : null;
+}
+
 /** The name the Rename dialog starts from for `a` (an agents() or panes()
  *  entry): the label, or for Claude Code the name a person gave the
  *  session, since saving renames the session. Never the folder or a made-up

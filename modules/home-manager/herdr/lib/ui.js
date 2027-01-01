@@ -23,7 +23,7 @@ export function icon(program, size, color) {
   return program.tint ? svg(program.icon).size(size).flex_none().text_color(color) : image(program.icon).w(size).h(size).flex_none();
 }
 
-/** An agent's state as the sidebar's rows and the peek bar draw it, in a 14
+/** An agent's state as the sidebar's rows and Show all's cards draw it, in a 14
  *  px slot: working turns (`working`), needs you is a question (`blocked`),
  *  done a circled check (`done`), idle a hollow ring (`dim`); empty for
  *  anything else. */
@@ -65,7 +65,7 @@ export function location() {
 }
 
 /** The keep-cache-warm switch for the terminal at `address`, as pane-header
- *  and the agent peek draw it: `w` is warmth()'s answer, `id` the element's
+ *  draws it: `w` is warmth()'s answer, `id` the element's
  *  id. Off, it is only its flame until `hovered`. A click toggles it (the
  *  branch with it, lib/warm.js) and goes no further. */
 export function warmSwitch(t, id, address, w, hovered) {
@@ -88,8 +88,8 @@ export function warmSwitch(t, id, address, w, hovered) {
     .when(!bare, (el) => el.child(w.text));
 }
 
-/** A pane's branch label (`b`, lib/place.js badge()), as pane-header and the
- *  agent peek draw it: quiet (muted, branch icon) in a main checkout, the
+/** A pane's branch label (`b`, lib/place.js badge()), as pane-header
+ *  draws it: quiet (muted, branch icon) in a main checkout, the
  *  branch in accent unless it is master/main there; the compare icon and an
  *  ansi5 edge for a linked worktree; ahead/behind after the branch, `@ sha`
  *  when detached. `id` is the element's id, `h` its height. It keeps its

@@ -45,3 +45,4 @@ export const home = stub("home");
 export const keys = stub("keys");
 export const knownAgents = stub("knownAgents");
 export const pickFolder = stub("pickFolder");
+export const nextCommand = stub("nextCommand");

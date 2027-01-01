@@ -4,8 +4,9 @@
 // the agent's name (lib/name.js) or the terminal's title, the branch label of
 // where the pane works (lib/placegit.js; none outside git), that folder (for
 // Claude Code, the one it reports: lib/place.js paneCwd), and the
-// agent's status; buttons split, zoom and close
-// this pane. Props from the app: { pane, terminal }. Click: focus the pane.
+// agent's status; a button closes it. While a sub-agent is shown in this pane
+// (lib/stage.js), all of it is the sub-agent's.
+// Props from the app: { pane, terminal }. Click: focus the pane.
 // A Claude Code pane also gets the keep-cache-warm switch (lib/warm.js).
 // Derived from Herdr's shipped `pane` mod: an agent (Claude Code, Codex,
 // opencode) older than the one installed on its machine gets an OUTDATED badge
@@ -13,11 +14,13 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, props, run, theme, home, settings } from "herdr";
+import { agents, panes, terminals, props, run, theme, home, settings } from "herdr";
 import { APPS, agentVersion, restartAgent } from "./lib/agents.js";
 import { icon, warmSwitch, branchLabel } from "./lib/ui.js";
 import { warmth, branch } from "./lib/warm.js";
-import { paneName } from "./lib/name.js";
+import { kidName, paneName } from "./lib/name.js";
+import { closeTerminal, kidStatus } from "./lib/end.js";
+import { onScreen, shownIn } from "./lib/stage.js";
 import { badge } from "./lib/place.js";
 import { Watch, known, places } from "./lib/placegit.js";
 
@@ -41,13 +44,20 @@ export default class Pane extends View {
     });
   }
 
+  // What this pane shows, as a panes() entry; `kid` when it is a sub-agent's
+  // terminal in place of the pane's own.
   me() {
-    return panes().find((p) => p.pane === props()?.pane);
+    const p = panes().find((x) => x.pane === props()?.pane);
+    onScreen();
+    const kid = p && shownIn(p.pane), k = kid && terminals().find((x) => x.address === kid);
+    if (!k) return p;
+    return { pane: p.pane, terminal: kid, kid: true, app: k.report?.app ?? null, program: k.program, title: k.title, name: null, cwd: k.cwd,
+      status: kidStatus(k, new Map(agents().map((a) => [a.address, a.status]))) };
   }
 
   // Always laid out, so what sits left of the buttons keeps its place; unseen
   // and inert until the header is hovered.
-  button(t, id, icon, command, args) {
+  button(t, id, icon, act) {
     return div()
       .id(id)
       .p(3)
@@ -57,7 +67,7 @@ export default class Pane extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        if (this.hovered) run(command, args);
+        if (this.hovered) act();
       })
       .child(svg(`mods/pane/${icon}.svg`).size(14));
   }
@@ -70,7 +80,7 @@ export default class Pane extends View {
     const st = p.status;
     const pane = p.pane;
     const self = p.terminal ? terminals().find((k) => k.address === p.terminal) : null;
-    const name = paneName(p, self);
+    const name = p.kid ? kidName(self) : paneName(p, self);
     const term = APPS[p.app] ? self : null;
     const { app, running, latest, outdated, session } = agentVersion(p.app, p.terminal, term?.labels, cx);
     const busy = st === "working" || st === "blocked";
@@ -111,9 +121,6 @@ export default class Pane extends View {
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
-      .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
-      .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
-      .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
-      .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane }));
+      .child(this.button(t, `ph-x-${pane}`, "close", () => (p.terminal ? closeTerminal(p.terminal) : run("pane.close", { pane }))));
   }
 }

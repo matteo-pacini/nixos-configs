@@ -3,8 +3,8 @@
 // refreshes the agent's prompt cache every 25 idle minutes. The switch covers
 // a branch of the agent tree: flipping it flips the live Claude Code
 // sub-agents under it too (terminals' `parent`).
-// pane-header and space-tree's peek draw the switch, and space-tree marks the
-// agents that have it on.
+// pane-header draws the switch, and space-tree marks the agents that have it
+// on.
 // Everything goes through terminal labels: the person's switch (KEEP), the
 // cache's expiry and lifetime from scripts/claude-statusline.sh, and what the
 // mod reports back.

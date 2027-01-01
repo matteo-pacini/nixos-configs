@@ -7,7 +7,8 @@
 //   when(cond, fn)   -> fn(el) when cond is truthy
 //   on_*(…, fn)      -> el.on[name] = fn (its last argument), e.g. el.on.on_click;
 //                       one given a button first is also el.on[`${name}_${button}`],
-//                       e.g. el.on.on_mouse_down_right
+//                       e.g. el.on.on_mouse_down_right (a mod calling that name
+//                       fails, as in the app)
 //   transition(p, x) -> el.style.transition[p] = x
 //   any other style  -> el.style[name] = its argument (an array of them when
 //                       more than one), the last call's, e.g. el.style.h
@@ -39,6 +40,7 @@ function element(kind, arg) {
       if (name === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
       return (...args) => {
         if (RECORDED[name]) RECORDED[name](target, ...args);
+        else if (/^on_mouse_(down|up)_(left|middle|right)$/.test(name)) throw new Error(`unknown element method \`${name}\``);
         else if (name.startsWith("on_")) {
           target.on[name] = args.at(-1);
           if (typeof args[0] === "string") target.on[`${name}_${args[0]}`] = args.at(-1);

@@ -10,34 +10,39 @@
 //   branch's pull request. One that needs you shows what it asks, boxed in
 //   that state's color; one that has finished is boxed too. A terminal's hc
 //   children (sub-agents, commands it ran with `hc run`) hang under it,
-//   shown until its chevron folds them, and a click opens one in its own
-//   peek dialog (the agent-peek mod).
-// Click a space to show it, a terminal to focus it, a machine's, a space's or
-// a terminal's chevron to fold it; right-click for a menu; drag a space within
-// its machine. The header counts the agents that need you or are done; a click
-// goes to the next one. The header's and a machine's + open the New space
+//   shown until its chevron folds them. An agent with a floating shell
+//   (lib/float.js) has a mark after its name, which opens it.
+// One terminal is on screen at a time (lib/stage.js), and its row is filled.
+// Click a terminal to show it alone, a space to go back to the terminal last
+// shown in it, a machine's, a space's or a terminal's chevron to fold it;
+// right-click for a menu, or use a space's + (the space-menu mod) to start a
+// terminal there; drag a space within its machine. The header counts the
+// agents that need you or are done; a click goes to the next one. The header's and a machine's + open the New space
 // dialog.
 // The same mod draws its own overlays, by props: the agent menu ({ menu }),
-// a sub-agent's menu ({ menu, sub }), the Rename agent dialog ({ rename }),
+// a shell's menu ({ menu, shell }), a sub-agent's menu ({ menu, sub }), the
+// Rename agent dialog ({ rename }),
 // the New space dialog ({ newspace }) and the dialog that quits or closes an
-// agent ({ end }, also opened by pane-menu).
+// agent ({ end }, opened through lib/end.js openEnd).
 // Derived from herdr-app's shipped `spaces` and `agents` mods.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, hc, exec, theme, shared, setShared, setAgentOrder, settings, watchFolder, window, layout, notify, props, pickFolder } from "herdr";
+import { spaces, machines, panes, agents, terminals, run, keys, openOverlay, closeOverlay, hc, exec, theme, shared, setShared, setAgentOrder, settings, watchFolder, window, layout, notify, props, pickFolder } from "herdr";
 import { icon, find, narrow, stateMark, MARK, spaceColor } from "./lib/ui.js";
-import { JOB, sendPlan, sendItem, send } from "./lib/send.js";
-import { worktreeItem } from "./lib/worktrees.js";
+import { JOB, sendPlan, send } from "./lib/send.js";
+import { menuItems, openAgentMenu, openShellMenu, openSubMenu } from "./lib/rowmenu.js";
 import { copy } from "./lib/context.js";
 import { paneCwd, placeKey, badge, folderName, shortFolder } from "./lib/place.js";
 import { HOSTS, SELF } from "./lib/hosts.js";
 import { gitInfo, origin, plain } from "./lib/git.js";
 import { lookup, nextDelay, onGitHub } from "./lib/pr.js";
-import { APPS, agentVersion, restartAgent, endAgent } from "./lib/agents.js";
-import { endPlan, endHeight, parseSubagents, quitHint, kidStatus } from "./lib/end.js";
+import { agentVersion, clearFloat, endAgent } from "./lib/agents.js";
+import { endPlan, parseSubagents, kidStatus } from "./lib/end.js";
+import { floatOf, floatRuns, floatsOver, openFloat } from "./lib/float.js";
+import { allShown, keepAlone, onScreen, show, showSpace } from "./lib/stage.js";
 import { KEEP, newWarmFailures } from "./lib/warm.js";
-import { NAME, AUTO_TITLE, agentName, paneName, isClaude, renameValue, renameLabels, openRename } from "./lib/name.js";
+import { NAME, AUTO_TITLE, agentName, kidName, paneName, isClaude, renameLabels } from "./lib/name.js";
 import { top, drop, accepts, next } from "./lib/tree.js";
 import * as metrics from "./lib/metrics.js";
 
@@ -53,6 +58,8 @@ const SHARED = new Set(Object.values(HOSTS).map((h) => h.drawing).filter((d, i, 
 const FALLBACK = 60000;
 // About how many characters of a folder fit on a row's second line.
 const FOLDER_CHARS = 34;
+// How long a floating shell's agent is missing before the shell is cleared up, in ms.
+const STRAY = 10000;
 // How long a fold eases, in ms.
 const SLIDE = 180;
 
@@ -87,75 +94,11 @@ function toggleSidebar() {
   run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 340) : window()?.platform === "macos" ? 76 : 44 });
 }
 
-// Types `text` and Enter into an agent's terminal (`machine/t7` for a remote one).
-async function sendTo(address, text) {
-  const r = await hc(["send", address, text]);
-  if (r.code !== 0) notify({ title: `Couldn't send ${text}`, body: r.stderr || r.stdout, level: "error" });
-}
-
-// The agent menu's items; `p` is the popup's props. The slash commands are
-// Claude-only, and off while the agent waits on a prompt: the Enter after the
-// command would answer that prompt instead.
-function agentItems(p) {
-  const slash = (label, icon, command) =>
-    ({ label, icon, disabled: p.blocked, hint: p.blocked ? "needs you" : command, act: () => sendTo(p.menu, command) });
-  return [
-    { label: "Rename", icon: "square-pen", act: () => openRename(p.menu, p.value ?? "", p.claude) },
-    ...(p.claude ? [slash("Clear", "terminal", "/clear"), slash("Compact", "layers", "/compact")] : []),
-    ...(p.restart ? [{ label: `Restart on ${p.restart.latest}`, icon: "terminal", disabled: p.busy, hint: p.busy ? "wait for idle" : "resume",
-      act: () => restartAgent(p.menu, APPS[p.restart.app], p.restart.session) }] : []),
-    sendItem(p.menu),
-    ...(APPS[p.app] && p.git !== "none" ? [worktreeItem(p)] : []),
-    ...endItems(p, true),
-  ];
-}
-
-// Quit (an app in APPS only; off while it waits on a prompt, which the Enter
-// after the quit would answer) and Close; `sep`: a line above the first.
-// `ends`: the item ends the agent, so a menu that starts with one opens with
-// nothing selected.
-function endItems(p, sep) {
-  const quit = Boolean(APPS[p.app]);
-  return [
-    ...(quit ? [{ label: "Quit", icon: "mods/space-tree/log-out.svg", sep, ends: true, disabled: p.blocked, hint: p.blocked ? "needs you" : quitHint(p.app),
-      act: () => openEnd("quit", p.menu) }] : []),
-    { label: "Close", icon: "x", sep: sep && !quit, ends: true, act: () => openEnd("close", p.menu) },
-  ];
-}
-
 // endPlan's answer, or for an agent already gone what the dialog's gone state
 // needs.
 function planFor(verb, address) {
   return endPlan({ verb, address, agents: agents(), terms: terminals() }) ?? { ask: true, name: address, app: "", addr: address,
     machine: address.includes("/") ? address.split("/")[0] : "this computer", lines: [], kids: [], inner: [] };
-}
-
-// Opens the dialog that quits or closes the agent at `address` (`verb`
-// "quit" or "close"). It asks first when endPlan says so; otherwise it runs
-// at once, shown running, and closes itself when done.
-function openEnd(verb, address) {
-  const plan = planFor(verb, address);
-  openOverlay({ mod: "space-tree", kind: "dialog", width: 420, height: endHeight(plan), props: { end: { verb, address, start: !plan.ask } } });
-}
-
-const menuItems = (p) => (p.sub ? endItems(p, false) : agentItems(p));
-// A popup is as tall as its items, and the lines between them.
-const menuHeight = (list) => list.length * 31 + 10 + 9 * list.filter((it, i) => it.sep && i > 0).length;
-
-// A sub-agent opens in a dialog of its own, the agent-peek bar over its
-// terminal, rather than in Herdr's peek, whose bar a layout can't replace and
-// so can't carry the keep-cache-warm switch. A dialog, as Herdr's peek is: it
-// dims the window behind it and a click beside it closes it. It doesn't take
-// the keyboard until its terminal is clicked: pane.focus finds only the
-// layout's own blocks.
-function peekAgent(address) {
-  openOverlay({
-    kind: "dialog", width: 820, height: 520,
-    layout: { type: "column", children: [
-      { type: "block", size: { px: 30 }, content: { mod: "agent-peek", props: { terminal: address } } },
-      { type: "block", content: { terminal: address } },
-    ] },
-  });
 }
 
 // Turns a folder typed in the New space dialog (`~` allowed) into the whole
@@ -189,7 +132,8 @@ export default class Tree extends View {
     this.prAt = {}; // JSON [repo, branch] -> a place with that branch checked out, { on, cwd }
     this.prWanted = new Set(); // JSON [repo, branch]s to ask gh about next
     this.origins = {}; // repo -> its origin's URL, null without one
-    this.ran = {}; // pane -> { what: what is in front of its shell, at: since when }
+    this.ran = {}; // pane, or a floating shell's address -> { what: what is in front of its shell, at: since when }
+    this.strays = new Map(); // a floating shell whose agent isn't listed -> since when
     this.pressed = null; // the row a drag started on
     this.over = null; // the row it would drop on
     this.hovered = null;
@@ -385,19 +329,9 @@ export default class Tree extends View {
   }
 
   // `restart`: { app, latest, session } when this agent is older than the installed one.
-  // `git`: what the sidebar knows of its folder, "repo", "none" or "unknown".
-  agentMenu(a, restart = null) {
-    const key = this.keyOf(a.address);
-    const p = { menu: a.address, value: renameValue(a, this.terms.get(a.address)), claude: isClaude(a), blocked: a.status === "blocked",
-      restart, busy: a.status === "blocked" || a.status === "working", app: a.app,
-      git: this.git[key] ? "repo" : key in this.git && !this.unsure.has(key) ? "none" : "unknown" };
-    openOverlay({ mod: "space-tree", kind: "popup", width: 220, height: menuHeight(menuItems(p)), props: p });
-  }
-
-  // A sub-agent's menu: Quit and Close.
-  subMenu(k) {
-    const p = { menu: k.address, sub: true, app: k.report?.app, blocked: kidStatus(k, this.listed) === "blocked" };
-    openOverlay({ mod: "space-tree", kind: "popup", width: 200, height: menuHeight(menuItems(p)), props: p });
+  // What the sidebar knows of the place `key`, for a menu: "repo", "none" or "unknown".
+  gitOf(key) {
+    return this.git[key] ? "repo" : key in this.git && !this.unsure.has(key) ? "none" : "unknown";
   }
 
   initMenu(cx) {
@@ -450,12 +384,10 @@ export default class Tree extends View {
     if (this.phase === "confirm" && e.start) this.endRun(e.verb, cx);
   }
 
-  // The agent (or, for Close pane, the pane) isn't there any more.
+  // The agent isn't there any more.
   endGone() {
     const e = props().end;
-    return e.verb === "pane"
-      ? !panes().some((p) => p.pane === e.pane)
-      : !terminals().some((k) => k.address === e.address && k.state === "live");
+    return !terminals().some((k) => k.address === e.address && k.state === "live");
   }
 
   // The dialog owns the job: closing it would end the task, so it closes
@@ -471,8 +403,7 @@ export default class Tree extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        if (verb === "pane") run("pane.close", { pane: e.pane });
-        else await endAgent(e.address, verb);
+        await endAgent(e.address, verb);
         closeOverlay(props().overlay);
       } catch (err) {
         this.phase = err.message === "gone" ? "gone" : err.code === "timeout" ? "stuck" : "failed";
@@ -579,6 +510,7 @@ export default class Tree extends View {
   checkNew(cx) {
     const now = Date.now();
     this.takeJob(cx);
+    keepAlone();
     // A scrollbar drag sends no wheel event: the pinned heading follows here too.
     const top = this.scroll.offset().y;
     if (top !== this.top) {
@@ -586,11 +518,29 @@ export default class Tree extends View {
       cx.notify();
     }
     this.terms = new Map(terminals().map((k) => [k.address, k]));
+    this.clearFloats(now, cx);
     const ps = panes();
     const at = this.places(ps);
     const due = this.due(now, ps, at);
     if (due.size) this.refreshGit(due, cx);
     this.wantPrs(now, new Set(Object.values(at)), cx);
+  }
+
+  // Floating shells whose agent has been missing from the list for a while
+  // (the list can lag behind at start) are ended or given a row.
+  clearFloats(now, cx) {
+    const live = new Set([...this.terms.values()].filter((k) => k.state === "live").map((k) => k.address));
+    for (const k of this.terms.values()) {
+      const agent = k.state === "live" ? floatsOver(k) : null;
+      const m = machineOf(k.address);
+      const listed = machines().find((x) => (x.name ?? null) === m)?.layout === "ready";
+      if (!agent || live.has(agent) || !listed) this.strays.delete(k.address);
+      else if (!this.strays.has(k.address)) this.strays.set(k.address, now);
+      else if (now - this.strays.get(k.address) > STRAY) {
+        this.strays.set(k.address, now);
+        cx.spawn(() => clearFloat(k, agent).catch(() => {}));
+      }
+    }
   }
 
   // Where each terminal works, as placeKey()s: each terminal pane's, by pane,
@@ -937,7 +887,13 @@ export default class Tree extends View {
       const what = p.program?.shell ? null : `${p.program?.key ?? ""}\0${p.title}`;
       if (this.ran[p.pane]?.what !== what) this.ran[p.pane] = { what, at: now };
     }
-    for (const pane of Object.keys(this.ran)) if (!seen.has(pane)) delete this.ran[pane];
+    for (const k of this.terms.values()) {
+      if (k.state !== "live" || !floatsOver(k)) continue;
+      seen.add(k.address);
+      const what = floatRuns(k);
+      if (this.ran[k.address]?.what !== what) this.ran[k.address] = { what, at: now };
+    }
+    for (const key of Object.keys(this.ran)) if (!seen.has(key)) delete this.ran[key];
   }
 
   // Folds or unfolds a space (`sp-<id>`) or a terminal's children
@@ -979,15 +935,14 @@ export default class Tree extends View {
   // Focuses the next agent in `status` after the focused one, opening the
   // machine and space it is in.
   goTo(status, cx) {
-    const to = next(this.order.filter((o) => this.urgency.get(o.a.address) === status).map((o) => ({ ...o, focused: o.a.focused })));
+    const to = next(this.order.filter((o) => this.urgency.get(o.a.address) === status).map((o) => ({ ...o, focused: o.a.address === this.on || this.below(o.a.address).some((k) => k.address === this.on) })));
     if (!to) return;
     if (this.folded.delete(to.machine)) localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
     if (this.closed.delete(to.space)) localStorage.setItem("folded", JSON.stringify([...this.closed]));
     this.reveal = to.a.address;
-    // A shell's row stands for what is under it: go to the terminal in that
-    // state where it has a pane of its own.
-    const under = to.shell && this.below(to.a.address).find((k) => kidStatus(k, this.listed) === status && this.ps.some((p) => p.terminal === k.address));
-    run("pane.focus", { pane: under ? this.ps.find((p) => p.terminal === under.address).pane : to.a.pane });
+    // A shell has no state of its own: its row stands for what is under it.
+    const under = to.shell && this.below(to.a.address).find((k) => kidStatus(k, this.listed) === status);
+    show(under ? under.address : to.a.address);
     cx.notify();
   }
 
@@ -1042,11 +997,11 @@ export default class Tree extends View {
   //   3. in a repo, under an elbow: main checkout or linked worktree, the
   //      branch, and on the right its pull request and running or failed checks;
   //   4. needing you, what it asks.
-  // Needing you or done, it is boxed in that state's color (fill +14, border
-  // +40). `o`: { id, pic, name, mono, quiet (name in muted), chips, side,
+  // Needing you or done, it is boxed in that state's color (fill +14, +24 on
+  // screen, border +40). `o`: { id, pic, name, mono, quiet (name in muted), chips, side,
   // place ({ cwd, g } or null), warm, ask, peek (the address a click on the
-  // question opens, when a child asks), tone ("blocked" | "done" | null),
-  // shown, inside (the focused terminal is folded under it), click, menu
+  // question shows, when a child asks), tone ("blocked" | "done" | null),
+  // shown (it is on screen), inside (what is on screen is folded under it), click, menu
   // (right-click), tip }.
   row(t, o) {
     const mono = settings().font_family ?? "JetBrains Mono";
@@ -1059,7 +1014,7 @@ export default class Tree extends View {
     const pr = b?.branch ? this.prs[JSON.stringify([o.place.g.repo, b.branch])]?.pr : null;
     return v_flex().id(o.id).relative().flex_none().rounded(8).text_color(t.muted).cursor_pointer()
       // The border takes 1 px of each side's padding.
-      .when(Boolean(color), (el) => el.pl(32).pr(9).py(8).bg(color + "14").border_1().border_color(color + "40").hover((s) => s.bg(color + "24")))
+      .when(Boolean(color), (el) => el.pl(32).pr(9).py(8).bg(color + (o.shown ? "24" : "14")).border_1().border_color(color + "40").hover((s) => s.bg(color + "24")))
       .when(!color, (el) => el.pl(33).pr(10).py(9).when(o.shown, (el) => el.bg(t.selected)).when(!o.shown, (el) => el.hover((s) => s.bg(t.hover))))
       .on_click(o.click)
       .when(Boolean(o.menu), (el) => el.on_mouse_down("right", (_e, cx) => {
@@ -1088,7 +1043,7 @@ export default class Tree extends View {
         .child(div().flex_1())
         .when(Boolean(o.warm), (el) => el.child(o.warm))))
       .when(Boolean(b), (el) => el.child(this.checkout(t, o.id, b, pr, mono)))
-      .when(o.tone === "blocked", (el) => el.child(this.question(t, o.ask, mono, o.peek && `ask-${o.id}`, () => peekAgent(o.peek))));
+      .when(o.tone === "blocked", (el) => el.child(this.question(t, o.ask, mono, o.peek && `ask-${o.id}`, () => show(o.peek))));
   }
 
   // A folder name, its slashes in dim; inner folders give way first.
@@ -1158,7 +1113,7 @@ export default class Tree extends View {
   // the chevron that follows its name; folded, `pill`, how many children
   // it has in place of its state mark, `state`, the most urgent under it,
   // `kid`, the first hidden child that needs you, and `inside`, whether the
-  // focused terminal is hidden under it. Open, or with no children, its
+  // terminal on screen is hidden under it. Open, or with no children, its
   // state is its own: drawn children show theirs.
   fold(t, addr, own) {
     const kids = this.kids.get(addr) ?? [];
@@ -1171,9 +1126,8 @@ export default class Tree extends View {
     const all = this.below(addr);
     const state = this.subtree(own, addr, all);
     const needs = all.filter((k) => kidStatus(k, this.listed) === "blocked");
-    const f = focused()?.agent;
     return { chips, pill: this.countPill(t, addr, state, kids.length, all.length, needs.length), state,
-      kid: state === "blocked" && own !== "blocked" ? needs[0] : null, inside: Boolean(f) && all.some((k) => k.address === f) };
+      kid: state === "blocked" && own !== "blocked" ? needs[0] : null, inside: Boolean(this.on) && all.some((k) => k.address === this.on) };
   }
 
   // A folded row's count of its direct children, in place of its state
@@ -1218,23 +1172,31 @@ export default class Tree extends View {
     const { latest, outdated, session } = agentVersion(a.app, a.address, labels, cx);
     const restart = outdated && session ? { app: a.app, latest, session } : null;
     const place = this.placeOf(this.paneKey(p));
+    const shell = floatOf(a.address, this.all);
+    const since = shell && floatRuns(shell) ? this.ran[shell.address]?.at : null;
     const chips = [
       ...fold.chips,
+      ...(shell ? [h_flex().id(`float-${a.address}`).flex_none().h(17).px(5).gap(4).items_center().rounded(4)
+        .bg(t.hover).text_size(10.5).text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground))
+        .tooltip(`Floating shell: ${floatRuns(shell) ?? "at its prompt"}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); show(a.address); cx.spawn(() => openFloat(a.address)); })
+        .child(svg("mods/float-bar/float.svg").size(11).flex_none())
+        .children(since ? [duration(now - since)] : [])] : []),
       ...(inside > 0 ? [h_flex().id(`inner-${a.address}`).flex_none().h(16).px(5).gap(3).items_center().rounded(4)
         .bg(t.hover).text_size(10.5).text_color(t.muted)
         .child(svg("mods/space-tree/subagents.svg").size(10).flex_none())
         .child(String(inside))] : []),
     ];
     const row = this.row(t, {
-      id: key, pic: icon(a.program, 14, t.muted), name, quiet: state === "idle" && !a.focused, chips,
+      id: key, pic: icon(a.program, 14, t.muted), name, quiet: state === "idle" && a.address !== this.on, chips,
       side: [div().flex_none().text_size(11.5).text_color(t.muted).child(when ? duration(now - when) : ""), fold.pill ?? stateMark(t, state)],
       place, warm: this.warmth(t, state, labels, now),
       ask: fold.kid ? this.asked(fold.kid) : labels?.["agent.ask"] ?? null,
       peek: fold.kid?.address,
       tone: state === "blocked" || state === "done" ? state : null,
-      shown: a.focused, inside: fold.inside,
-      click: () => run("pane.focus", { pane: a.pane }),
-      menu: () => this.agentMenu(a, restart),
+      shown: a.address === this.on, inside: fold.inside,
+      click: () => show(a.address),
+      menu: () => openAgentMenu(a, this.terms.get(a.address), this.gitOf(this.keyOf(a.address)), restart),
       tip: this.details(name, labels, now, outdated, latest, isClaude(a)),
     });
     return this.family(t, a.address, row, now);
@@ -1272,15 +1234,16 @@ export default class Tree extends View {
     const name = p.name || (full ? p.program?.name || title : running ? title || p.program?.name : paneName(p, term)) || "shell";
     const since = this.ran[p.pane]?.at;
     return this.row(t, {
-      id: `pane-${p.pane}`, pic: icon(p.program, 14, t.muted), name, mono: running && !p.name, quiet: !front && !p.focused, chips: fold.chips,
+      id: `pane-${p.pane}`, pic: icon(p.program, 14, t.muted), name, mono: running && !p.name, quiet: !front && p.terminal !== this.on, chips: fold.chips,
       side: [...(running && since ? [div().flex_none().text_size(11.5).text_color(t.muted).child(duration(now - since)),
         svg("mods/space-tree/timer.svg").size(14).flex_none().text_color(t.muted)] : []), ...(fold.pill ? [fold.pill] : [])],
       place: this.placeOf(this.paneKey(p)),
       ask: fold.kid ? this.asked(fold.kid) : null, peek: fold.kid?.address,
       tone: fold.state === "blocked" ? "blocked" : null,
-      shown: p.focused, inside: fold.inside,
-      click: () => run("pane.focus", { pane: p.pane }),
-      tip: [name, title && title !== name ? title : "", "Right-click the pane for options"].filter(Boolean).join("\n"),
+      shown: p.terminal === this.on, inside: fold.inside,
+      click: () => show(p.terminal),
+      menu: () => openShellMenu(p, this.gitOf(this.paneKey(p))),
+      tip: [name, title && title !== name ? title : "", "Right-click for options"].filter(Boolean).join("\n"),
     });
   }
 
@@ -1289,7 +1252,7 @@ export default class Tree extends View {
   // folds its own children as a top row does; needing you, it is boxed.
   subRow(t, s, now) {
     const k = s.t;
-    const on = k.address === focused()?.agent;
+    const on = k.address === this.on;
     const own = kidStatus(k, this.listed);
     const fold = this.fold(t, k.address, own);
     const status = fold.state;
@@ -1299,14 +1262,14 @@ export default class Tree extends View {
     const flame = warm ? svg("mods/space-tree/warm.svg").size(12).flex_none().text_color(t.ansi2) : null;
     const row = this.row(t, {
       id: `sub-${k.address}`, pic: icon(k.program, 14, t.muted),
-      name: k.labels?.[NAME] || k.name || k.template || k.program?.name || k.address, quiet: status === "idle" && !on, chips: fold.chips,
+      name: kidName(k), quiet: status === "idle" && !on, chips: fold.chips,
       side: [...(same && flame ? [flame] : []), fold.pill ?? stateMark(t, status)],
       place: same ? null : this.placeOf(key), warm: same ? null : flame,
       ask: fold.kid ? this.asked(fold.kid) : k.labels?.["agent.ask"] ?? null, peek: fold.kid?.address,
       tone: status === "blocked" ? "blocked" : null,
       shown: on, inside: fold.inside,
-      click: () => peekAgent(k.address),
-      menu: () => this.subMenu(k),
+      click: () => show(k.address),
+      menu: () => openSubMenu(k, kidStatus(k, this.listed) === "blocked"),
     });
     const last = s.lines[s.lines.length - 1] === "└";
     return div().flex_none().relative().ml(23 * s.lines.length)
@@ -1388,9 +1351,10 @@ export default class Tree extends View {
     const key = `sp-${w.id}`;
     const open = !this.closed.has(key);
     const mark = open || away ? null : this.marker(this.rollup([w]), t);
+    const lit = allShown() ? allShown() === w.id : w.active;
     const row = h_flex().id(`space-${w.id}`).h(32).flex_none().pl(2).pr(12).gap(8).items_center().rounded(8)
-      .when(w.active, (el) => el.bg(t.selected))
-      .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(lit, (el) => el.bg(t.selected))
+      .when(!lit, (el) => el.hover((s) => s.bg(t.hover)))
       .on_mouse_down("right", () => this.spaceMenu(w))
       .child(div().id(`fold-${w.id}`).flex_none().flex().items_center()
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.toggle(key, cx); })
@@ -1398,13 +1362,19 @@ export default class Tree extends View {
       .child(this.avatar(w, w.name, t, away))
       .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(away ? t.dim : t.foreground).child(w.name))
       .when(Boolean(mark), (el) => el.child(mark))
+      .when(!away && this.hovered === key, (el) => el.child(div().id(`space-add-${w.id}`).size(24).flex_none().rounded(6).flex().items_center().justify_center()
+        .text_color(t.foreground).hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.spaceMenu(w, true); })
+        .child(svg("mods/workspace-chrome/plus.svg").size(14))))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(String(count)));
-    return this.draggable(row, { machine: m, id: w.id }, n, () => run("space.select", { id: w.id }), t);
+    return this.hover(this.draggable(row, { machine: m, id: w.id }, n, () => showSpace(w.id), t), key);
   }
 
-  spaceMenu(w) {
-    // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "space-menu", kind: "popup", width: 220, height: 90, props: { tab: "space", target: { id: w.id } } });
+  // `plus`: the menu of its +, New shell and New agent… only.
+  spaceMenu(w, plus = false) {
+    const machine = this.machines.find((k) => k.name === w.machine);
+    const away = !w.machine || machine?.state === "connected" ? null : (machine?.state ?? "asleep").replace(/_/g, " ");
+    openOverlay({ mod: "space-menu", kind: "popup", width: 220, height: plus ? 72 : 183, props: { target: { id: w.id }, plus, away } });
   }
 
   foldMachine(m, cx) {
@@ -1558,7 +1528,7 @@ export default class Tree extends View {
       .gap(4)
       .when(w.active, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => run("space.select", { id: w.id }))
+      .on_click(() => showSpace(w.id))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
       .when(loud, (el) => el.child(div().text_size(9).text_color(t[w.status]).child("●")));
   }
@@ -1644,9 +1614,7 @@ export default class Tree extends View {
         const a = this.byPane.get(p.pane);
         const at = draw ? out.length : out.length - 1;
         if (a && this.topSet.has(a.address)) this.order.push({ a, machine: m, space: `sp-${w.id}`, at });
-        // A shell has focus, for the chips, while any terminal under it does.
-        else if (this.shellTops.includes(p)) this.order.push({ a: { address: p.terminal, pane: p.pane,
-          focused: p.focused || this.below(p.terminal).some((k) => this.ps.some((q) => q.terminal === k.address && q.focused)) }, shell: true, machine: m, space: `sp-${w.id}`, at });
+        else if (this.shellTops.includes(p)) this.order.push({ a: { address: p.terminal, pane: p.pane }, shell: true, machine: m, space: `sp-${w.id}`, at });
       }
     };
     const listed = sp.map((w, i) => ({ w, i }));
@@ -1736,6 +1704,7 @@ export default class Tree extends View {
     if (props()?.newspace) return this.newSpaceDialog(t);
     if (props()?.menu) return this.menuPopup(t);
     this.ps = panes();
+    this.on = onScreen(); // the address of the terminal on screen, null for none
     this.drawn = Date.now();
     if (this.paused && window()?.visible) this.sample(cx);
     const collapsed = narrow();

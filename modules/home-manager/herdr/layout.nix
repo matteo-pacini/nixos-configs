@@ -5,9 +5,9 @@
 #   import ./layout.nix { inherit lib; } { nixpkgsPrs = false; }
 #
 # The adjustments find nodes by id (`main`, `work-body`, `sidebar`,
-# `sidebar-lists`, `spaces`, `agents`, `status`); if a re-snapshot renames one, the matching
-# adjustment silently stops applying; tests/layout.nix (the herdr-layout check)
-# fails on that.
+# `sidebar-lists`, `spaces`, `agents`, `status`, `tabs`, `work`); if a
+# re-snapshot renames one, the matching adjustment silently stops applying;
+# tests/layout.nix (the herdr-layout check) fails on that.
 { lib }:
 {
   nixpkgsPrs,
@@ -25,7 +25,23 @@ let
   adjust =
     node:
     if node.id or null == "main" then
-      lib.recursiveUpdate node { content.pane.header.content.mod = "pane-header"; }
+      # lib/stage.js shows one of the two: the terminal on screen, or Show all.
+      {
+        id = "stage";
+        type = "stack";
+        active = "main";
+        children = [
+          (lib.recursiveUpdate node { content.pane.header.content.mod = "pane-header"; })
+          {
+            id = "overview";
+            type = "block";
+            content.mod = "overview";
+          }
+        ];
+      }
+    else if node.id or null == "work" then
+      # One terminal is on screen at a time, and the tree lists them all.
+      node // { children = map adjust (lib.filter (n: n.id or null != "tabs") node.children); }
     else if node.id or null == "status" then
       lib.recursiveUpdate node { content.mod = "status-bar"; }
     else if node.id or null == "sidebar" then
