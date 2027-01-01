@@ -1,9 +1,10 @@
 // Send to space: a terminal moves as it is, still running, into another space
 // on this computer, and the terminals under it (its sub-agents, the commands it
-// started) go with it. pane-menu's popup picks the space; space-tree's sidebar
-// does the move, in a task that outlives the popup.
+// started) go with it. What is on screen stays. pane-menu's popup picks the
+// space; space-tree's sidebar does the move, in a task that outlives the popup.
 
-import { run, panes, spaces, terminals, openOverlay } from "herdr";
+import { hc, run, panes, spaces, terminals, openOverlay } from "herdr";
+import { onScreen, show } from "./stage.js";
 
 /** The shared key pane-menu leaves a move under for space-tree: { terminal, target }. */
 export const JOB = "space-tree.send";
@@ -83,15 +84,18 @@ export function sendItem(address) {
   };
 }
 
+// A tab id Herdr doesn't know yet: a terminal labelled with it gets a new tab.
+const newTab = () => `tb${[1, 2].map(() => Math.random().toString(16).slice(2, 14)).join("")}`;
+
 /**
- * Moves `plan.moving` into space `target` and shows it there: parks every
- * pane, shows `target`, keeps the terminals back in their old groups (the first
- * of each old tab as a new tab, the rest split right of it), names the panes
- * someone had named and focuses the first. herdr parks and keeps in the
- * background, so each step waits for the last to show (`wait(ms)` sleeps,
- * 3 s at most a step). A terminal that gets no pane there is kept back in its
- * old space, or where herdr shows when that closed. Resolves with the
- * terminals that didn't arrive.
+ * Moves `plan.moving` into space `target`, each to a tab of its own, without
+ * showing `target`: parks them all, then labels each with the space and a new
+ * tab, which Herdr takes as where it belongs. Names the panes someone had
+ * named. A terminal that was on screen is shown again in `target`. Herdr parks
+ * and adopts in the background, so each step waits for the last to show
+ * (`wait(ms)` sleeps, 3 s at most a step). One that gets no pane there is
+ * labelled back into its old space. Resolves with the terminals that didn't
+ * arrive.
  */
 export async function send(plan, target, wait) {
   const paneOf = (t) => panes().find((p) => p.terminal === t);
@@ -99,28 +103,20 @@ export async function send(plan, target, wait) {
     for (let i = 0; i < 30 && !done(); i++) await wait(100);
     return done();
   };
-  const tabs = [...new Set(plan.moving.map((m) => m.tab))];
-  const order = tabs.flatMap((tab) => plan.moving.filter((m) => m.tab === tab));
-  for (const m of order) run("terminal.park", { terminal: m.terminal });
-  await until(() => order.every((m) => !paneOf(m.terminal)));
-  run("space.select", { id: target.id });
-  await until(() => spaces().find((s) => s.id === target.id)?.active);
+  const put = (m, space) => hc(["label", m.terminal, `herdr.space=${space.id}`, `herdr.tab=${newTab()}`]);
+  const shown = onScreen();
+  for (const m of plan.moving) run("terminal.park", { terminal: m.terminal });
+  await until(() => plan.moving.every((m) => !paneOf(m.terminal)));
   const lost = [];
-  for (const [i, m] of order.entries()) {
-    const prev = i > 0 && order[i - 1].tab === m.tab ? paneOf(order[i - 1].terminal) : null;
-    // A keep to the right splits the focused pane.
-    if (prev) run("pane.focus", { pane: prev.pane });
-    run("terminal.keep", { terminal: m.terminal, place: prev ? "right" : "tab" });
+  for (const m of plan.moving) {
+    await put(m, target);
     if (!(await until(() => paneOf(m.terminal)))) lost.push(m);
     else if (m.name) run("pane.rename", { pane: paneOf(m.terminal).pane, name: m.name });
   }
-  if (lost.length) {
-    if (spaces().some((s) => s.id === plan.from.id)) run("space.select", { id: plan.from.id });
-    for (const m of lost) {
-      run("terminal.keep", { terminal: m.terminal, place: "tab" });
-      await until(() => paneOf(m.terminal));
-    }
+  for (const m of lost) {
+    await put(m, plan.from);
+    await until(() => paneOf(m.terminal));
   }
-  if (paneOf(order[0].terminal)) run("pane.focus", { terminal: order[0].terminal });
+  if (plan.moving.some((m) => m.terminal === shown)) show(shown);
   return lost.map((m) => m.terminal);
 }

@@ -1,5 +1,4 @@
-// Where each pane works: the one rule space-tree, status-bar, pane-header and
-// agent-peek share. A space is tied to no folder; each of its panes works
+// Where each pane works: the one rule the mods share. A space is tied to no folder; each of its panes works
 // where it is. No drawing here, so Node tests can load it.
 
 import { plain } from "./git.js";

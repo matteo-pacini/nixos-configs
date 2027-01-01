@@ -1,40 +1,40 @@
 // The terminal right-click menu of the workbench layout (its `terminal_menu`):
-// the shipped `menu` mod's pane items, plus Rename (an agent's through
-// lib/name.js, any other pane's with pane.rename); where the pane works in a
-// git checkout, Worktree (the same popup as space-tree's agent menu) and Back
-// to the default branch (the back-to-master dialog), acting on that checkout; for a
-// Claude Code, Codex or opencode, Copy herdr context, whose second menu picks
-// how much of herdr to tell it about (lib/context.js); Send to space, whose
-// second menu picks one of this computer's other spaces (lib/send.js); Quit, with Close
-// pane asking first in space-tree's dialog as Quit does; and splits that open a
-// second menu choosing what runs in the new pane: a shell (the default, first
-// and selected) or an agent installed on the pane's machine.
-// Props from the app: { tab: "pane", target: { pane, terminal }, overlay }; the
-// second menus get { context: { terminal, pane } }, { split: { direction, pane } },
-// { send: { terminal } } (also opened from space-tree's agent menu) or
-// { worktree: { terminal, shell } } (also opened from space-tree's agent
-// menu): the checkouts of the terminal's repo under a field that filters
+// for an agent, its floating shell (lib/float.js); Rename (an agent's through
+// lib/name.js, any other terminal's with pane.rename); for a Claude Code,
+// Codex or opencode, Copy herdr context, whose second menu picks how much of
+// herdr to tell it about (lib/context.js); Send to space, whose second menu
+// picks one of this computer's other spaces (lib/send.js); where the terminal
+// works in a git checkout, Worktree (the same popup as space-tree's menus)
+// and Back to the default branch (the back-to-master dialog), acting on that
+// checkout; Quit, and Close, which asks first as Quit does. In a floating
+// shell: Give it its own row, Hide and Close.
+// Props from the app: { tab: "pane", target: { pane, terminal }, overlay };
+// `terminal` is the sub-agent's while one is shown in that pane. The second
+// menus get { context: { terminal, pane } },
+// { send: { terminal } } or { worktree: { terminal, shell } } (both also
+// opened from space-tree's menus): the checkouts of the terminal's repo under a field that filters
 // them, a click starting another agent of its kind (a shell, for a shell) in
-// one as a new tab in its space (lib/worktrees.js). The same mod draws New
+// one with a row of its own in its space (lib/worktrees.js). The same mod draws New
 // worktree's dialog, { create: { space, folder, on, repo, branch, argv } },
 // which makes a checkout and opens it that way.
 
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, terminals, panes, knownAgents, shared, setShared, notify, exec, agents, spaces, machines, settings, readTextFile, appHome } from "herdr";
 import { JOB, sendPlan, sendItem, closingNote, paneCount } from "./lib/send.js";
 import { spaceColor } from "./lib/ui.js";
 import { MENU_PROBE, sh, fields, backItem, lastLine } from "./lib/back.js";
 import { paneCwd } from "./lib/place.js";
-import { APPS, typeAtPrompt } from "./lib/agents.js";
+import { APPS } from "./lib/agents.js";
+import { floatsOver, ownRow } from "./lib/float.js";
+import { later } from "./lib/later.js";
 import { LEVELS, contextPrompt, copy, others } from "./lib/context.js";
 import { isClaude, renameValue, openRename, agentName } from "./lib/name.js";
-import { endPlan, endHeight, quitHint } from "./lib/end.js";
+import { closeTerminal, openEnd, quitHint } from "./lib/end.js";
 import { WORKTREE_PROBE, DIRTY_PROBE, PROBE_MS, DIRTY_MS, CREATE, CREATE_MS, LIST_H, parseWorktrees, parseDirty, occupants, worktreeRows, matches, probeFailure,
   worktreeItem, worktreesDir, repoName, slug } from "./lib/worktrees.js";
 
-// The agents each machine last reported, so the split menu fills at once
-// while knownAgents() checks again.
+// The agents each machine last reported, until knownAgents() has answered.
 const KNOWN = "pane-menu.agents";
 const ROW = 31;
 const SUB_ROW = 44;
@@ -50,37 +50,34 @@ const machineOf = (address) => (address?.includes("/") ? address.split("/")[0] :
 function paneItems(target, probe) {
   const all = terminals();
   const term = all.find((t) => t.address === target.terminal);
-  const pane = panes().find((p) => p.pane === target.pane);
-  const parent = term?.parent && all.find((t) => t.address === term.parent);
+  if (floatsOver(term)) return floatItems(term.address);
+  const at = panes().find((p) => p.pane === target.pane);
+  // A sub-agent shown in this pane has no pane of its own.
+  const own = !term || at?.terminal === term.address;
+  const pane = own ? at : { app: term.report?.app ?? null, cwd: term.cwd, title: term.title, program: term.program, status: agents().find((a) => a.address === term.address)?.status ?? null };
+  const parent = own && term?.parent && all.find((t) => t.address === term.parent);
   const toProgram = term?.labels?.["herdr.right-click"] === "program";
   const agent = Boolean(term && APPS[pane?.app]);
   const blocked = pane?.status === "blocked";
-  const space = spaces().find((s) => (s.tabs ?? []).some((c) => c.id === pane?.tab));
+  const space = spaces().find((s) => (s.tabs ?? []).some((c) => c.id === at?.tab));
   const folder = pane ? paneCwd(pane, term?.labels) : null;
   const git = probe?.git === "yes" && space && folder;
   const back = git ? backItem(probe, space) : null;
-  const split = (direction) => ({
-    label: direction === "right" ? "Split right" : "Split down",
-    icon: "panel-right",
-    hint: "▸",
-    act: () => openOverlay({ mod: "pane-menu", kind: "popup", width: 220, height: splitHeight(target.terminal), props: { split: { direction, pane: target.pane } } }),
-  });
   return [
     ...(term && (pane?.app || pane?.program?.agent)
-      ? [{ label: "Rename", icon: "square-pen", act: () => openRename(term.address, renameValue(pane, term), isClaude(pane)) }]
-      : pane ? [{ label: "Rename", icon: "square-pen", act: () => run("pane.rename", { pane: target.pane }) }] : []),
-    ...(term && APPS[pane?.app]
+      ? [{ label: "Floating shell", icon: "mods/float-bar/float.svg", hint: shortcut("status-bar.float"), act: () => later("openFloat", term.address) }] : []),
+    ...(term && (pane?.app || pane?.program?.agent)
+      ? [{ label: "Rename", icon: "square-pen", sep: true, act: () => openRename(term.address, renameValue(pane, term), isClaude(pane)) }]
+      : pane && own ? [{ label: "Rename", icon: "square-pen", act: () => run("pane.rename", { pane: target.pane }) }] : []),
+    ...(agent && own
       ? [{ label: "Copy herdr context", icon: "layers", hint: "▸", act: () => openOverlay({ mod: "pane-menu", kind: "popup", width: 220,
           height: LEVELS.length * ROW + 10, props: { context: { terminal: term.address, pane: target.pane } } }) }]
       : []),
-    split("right"),
-    split("down"),
-    { label: "Zoom", icon: "square", hint: shortcut("pane.zoom"), act: () => run("pane.zoom", { pane: target.pane }) },
     ...(term ? [sendItem(term.address)] : []),
     ...(term
       ? [toProgram
           ? { label: "Use Herdr right-click menu", icon: "terminal", act: () => run("terminal.right_click", { terminal: term.address, to: "menu" }) }
-          : { label: "Send right-clicks to pane", icon: "terminal", act: () => run("terminal.right_click", { terminal: term.address, to: "program" }) }]
+          : { label: "Send right-clicks to program", icon: "terminal", act: () => run("terminal.right_click", { terminal: term.address, to: "program" }) }]
       : []),
     ...(parent ? [{ label: `Send back to ${parent.name || parent.address}`, icon: "terminal", act: () => run("terminal.park", { terminal: term.address }) }] : []),
     ...(git
@@ -93,20 +90,26 @@ function paneItems(target, probe) {
       ? [{ label: "Quit", icon: "mods/space-tree/log-out.svg", sep: true, disabled: blocked, hint: blocked ? "needs you" : quitHint(pane.app),
           act: () => openEnd("quit", term.address) }]
       : []),
-    { label: "Close pane", icon: "x", sep: !agent, hint: shortcut("pane.close"),
-      act: () => (agent ? openEnd("pane", term.address, target.pane) : run("pane.close", { pane: target.pane })) },
+    { label: "Close", icon: "x", sep: !agent, hint: shortcut("status-bar.close"), act: () => (term ? closeTerminal(term.address) : run("pane.close", { pane: target.pane })) },
   ];
 }
 
-// space-tree's quit or close dialog, which asks first when endPlan says so;
-// a pane with nothing to ask about (or no agent left) closes at once. An
-// agent already gone opens the dialog in its gone state. Returns at once:
-// the dialog owns the job.
-function openEnd(verb, address, pane) {
-  const plan = endPlan({ verb, address, agents: agents(), terms: terminals() });
-  if (verb === "pane" && !plan?.ask) return void run("pane.close", { pane });
-  openOverlay({ mod: "space-tree", kind: "dialog", width: 420, height: endHeight(plan ?? { lines: [], kids: [], inner: [] }),
-    props: { end: { verb, address, ...(pane ? { pane } : {}), start: Boolean(plan) && !plan.ask } } });
+// A floating shell's own menu. Its dialog is the overlay under this one.
+function floatItems(address) {
+  return [
+    { label: "Give it its own row", icon: "mods/pane-menu/send.svg", act: () => {
+      later("ownRow", address);
+      hideFloat();
+    } },
+    { label: "Hide", icon: "mods/float-bar/float.svg", hint: shortcut("status-bar.float"), act: hideFloat },
+    { label: "Close", icon: "x", sep: true, act: () => run("terminal.kill", { terminal: address }) },
+  ];
+}
+
+// Closes this menu, then the dialog under it.
+function hideFloat() {
+  closeOverlay(props().overlay);
+  run("overlay.close", {});
 }
 
 // The levels' popup: each hint counts the other agents its context lists.
@@ -161,8 +164,8 @@ function sendNote({ terminal }) {
 // known, `asked()` resolves with them once knownAgents() has answered or
 // given up, `q` what its field holds. Checkout rows, and the rows standing
 // in for them, carry `row`: they go in the list that scrolls. A checkout's
-// row starts the agent's kind there (a shell, for a shell) as a new tab in
-// the terminal's space; New worktree… opens the dialog that makes one and
+// row starts the agent's kind there (a shell, for a shell), on screen, with a
+// row of its own in the terminal's space; New worktree… opens the dialog that makes one and
 // opens it the same way, named from `q` when no branch is called that. Both
 // use knownAgents' `run` for an agent's program, waiting for the answer when
 // it isn't known yet, and APPS' command only when there is none: Codex run
@@ -181,7 +184,7 @@ function worktreeItems({ terminal, shell }, wt, dirty, known, asked, q) {
     ? worktreeRows(wt.list, occupants(wt.list, { agents: agents(), panes: panes(), terms: terminals(), self: terminal, on: machineOf(terminal) }), dirty)
     : [];
   const name = q.trim();
-  const fresh = { label: name && !listed.some((r) => r.label === name) ? `New worktree “${name}”…` : "New worktree…", icon: "plus", hint: "new tab",
+  const fresh = { label: name && !listed.some((r) => r.label === name) ? `New worktree “${name}”…` : "New worktree…", icon: "plus", hint: "",
     sep: true, fresh: true,
     act: async () => openOverlay({ mod: "pane-menu", kind: "dialog", width: 440, height: 280,
       props: { create: { space, folder, on: machineOf(terminal), repo: wt.common ? repoName(wt.common) : null, branch: name, ...(await command()) } } }) };
@@ -206,42 +209,15 @@ function worktreeNote({ terminal, shell }, wt) {
   if ((!shell && !self) || !pane || wt.git !== "yes" || wt.super) return null;
   if (!wt.list.some((w) => !w.current && w.prunable == null)) return "No other worktrees yet.";
   const space = spaces().find((s) => s.id === self?.space || (s.tabs ?? []).some((c) => c.id === pane.tab))?.name ?? self?.space_name;
-  if (!self) return `Opens a new shell tab in "${space}".`;
+  if (!self) return `Opens a new shell in "${space}".`;
   const name = agentName(self, terminals().find((k) => k.address === terminal));
-  return `Opens a new ${APPS[self.app]?.name ?? self.program?.name ?? "agent"} tab in "${space}". ${name} keeps running.`;
+  return `Opens a new ${APPS[self.app]?.name ?? self.program?.name ?? "agent"} in "${space}". ${name} keeps running.`;
 }
 
-// The new pane is a shell in the split one's current folder. An agent is typed
-// at its prompt rather than run as the pane's program, so it gets what the
-// shell sets up there (direnv's dev shell) and leaves the shell when it exits.
-function splitItems(split, agents) {
-  const open = () => run("pane.split", { direction: split.direction, pane: split.pane });
-  // terminals() lists the split's terminal a moment after pane.split returns.
-  const start = (a) => async () => {
-    const before = new Set(terminals().map((t) => t.address));
-    open();
-    let address;
-    for (let i = 0; i < 50 && !address; i++) {
-      address = terminals().find((t) => !before.has(t.address))?.address;
-      if (!address) await exec("sleep", ["0.1"]);
-    }
-    if (address) await typeAtPrompt(address, a.run, a.name);
-    else notify({ title: `Couldn't start ${a.name}`, body: "the split has no terminal", level: "error" });
-  };
-  return [
-    { label: "Shell", icon: "terminal", act: open },
-    ...agents.map((a, i) => ({ label: a.name, agent: a, sep: i === 0, act: start(a) })),
-  ];
-}
-
-function splitHeight(terminal) {
-  const n = (shared(KNOWN)?.[machineOf(terminal) ?? ""] ?? []).filter((a) => a.installed).length || 3;
-  return (n + 1) * ROW + 19;
-}
-
-// The key bound to a command, for the hint on the right.
+// The key bound to a command, for the hint on the right: the last one, which
+// for Close is the key that closed a pane, not a tab.
 function shortcut(name) {
-  return keys().find((b) => b.section === "global" && b.action === name)?.keys ?? "";
+  return keys().filter((b) => b.section === "global" && b.action === name).at(-1)?.keys ?? "";
 }
 
 export default class PaneMenu extends View {
@@ -249,7 +225,6 @@ export default class PaneMenu extends View {
     this.at = 0;
     this.handle = cx.focus_handle();
     this.handle.focus();
-    const split = props()?.split;
     const target = props()?.target;
     const pane = target && panes().find((p) => p.pane === target.pane);
     if (pane?.terminal) {
@@ -266,8 +241,8 @@ export default class PaneMenu extends View {
     if (props()?.create) return this.initCreate(cx);
     const worktree = props()?.worktree;
     if (worktree) this.initWorktree(worktree, cx);
-    if (!split && !worktree) return;
-    const machine = split ? machineOf(panes().find((p) => p.pane === split.pane)?.terminal) : machineOf(worktree.terminal);
+    if (!worktree) return;
+    const machine = machineOf(worktree.terminal);
     const where = machine ?? "";
     this.agents = shared(KNOWN)?.[where] ?? [];
     this.asking = (async () => {
@@ -331,7 +306,7 @@ export default class PaneMenu extends View {
   }
 
   // New worktree's dialog: its field holds the branch, what the popup's field
-  // held to start with. Enter makes the checkout, opens it as a tab in the
+  // held to start with. Enter makes the checkout, opens it in the
   // space and only then closes: closing ends the dialog's tasks.
   initCreate(cx) {
     this.branch = InputState.new({ value: props().create.branch ?? "", placeholder: "branch name" });
@@ -383,7 +358,7 @@ export default class PaneMenu extends View {
     if (p.context) return contextItems(p.context);
     if (p.worktree) return worktreeItems(p.worktree, this.wt, this.dirty, this.agents ?? [], () => this.knownNow(), this.q);
     if (p.send) return sendItems(p.send);
-    return p.split ? splitItems(p.split, (this.agents ?? []).filter((a) => a.installed)) : paneItems(p.target ?? {}, this.probe);
+    return paneItems(p.target ?? {}, this.probe);
   }
 
   // An act that returns a promise keeps the menu open until it settles:
@@ -403,8 +378,6 @@ export default class PaneMenu extends View {
     return it.avatar
       ? h_flex().size(16).flex_none().rounded(4).bg(spaceColor(it.avatar.id, t)).items_center().justify_center()
         .text_size(9.5).font_bold().text_color("#ffffff").child([...it.avatar.name][0]?.toUpperCase() ?? "?")
-      : it.agent
-      ? (it.agent.tint ? svg(it.agent.icon).size(14).flex_none().text_color(t.muted) : image(it.agent.icon).size(14).flex_none())
       : svg(it.icon.includes("/") ? it.icon : `mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(it.disabled ? t.dim : t.muted);
   }
 
@@ -517,7 +490,7 @@ export default class PaneMenu extends View {
       .text_size(13)
       .child(div().text_size(15).font_semibold().text_color(t.foreground).child(c.repo ? `New worktree of ${c.repo}` : "New worktree"))
       .child(div().line_height("19px").text_color(t.muted)
-        .child(`Opens as a new tab in “${space}”, on a checkout in ${where}. A branch that exists is checked out; a new one starts from here.`))
+        .child(`Opens in “${space}”, on a checkout in ${where}. A branch that exists is checked out; a new one starts from here.`))
       .child(Input.new(this.branch).h(32).px(10).items_center().rounded(6).border(1).border_color(this.error ? t.blocked : t.accent).bg(t.background)
         .font_family(mono).text_size(12.5).text_color(t.foreground))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))

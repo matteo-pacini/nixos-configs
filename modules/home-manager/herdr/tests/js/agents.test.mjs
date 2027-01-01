@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { APPS, atPrompt, fromShell, agentVersion, restartAgent, typeAtPrompt, quitAgent, closeAgent, endAgent } from "../../lib/agents.js";
+import { APPS, atPrompt, fromShell, agentVersion, restartAgent, startAgent, typeAtPrompt, quitAgent, closeAgent, endAgent, clearFloat } from "../../lib/agents.js";
 
 // `hc get --json` shapes, as hc reports them (paths trimmed).
 const shellAtPrompt = { pid: 71910, argv: ["zsh", "-l"], state: "live", foreground: { pid: 71910, argv: ["zsh", "-l"] } };
@@ -229,6 +229,28 @@ test("typeAtPrompt: never types into a terminal that isn't at a prompt", async (
   assert.equal(calls.filter((c) => c[0] === "notify").length, 1);
 });
 
+test("startAgent: types into the shell it opened, not another terminal that came up meanwhile", async () => {
+  const panes = [{ terminal: "t1", tab: "a" }], terms = [{ address: "t1" }], tabs = [{ id: "a" }];
+  mock({
+    spaces: () => [{ id: "s", tabs }, { id: "s2", tabs: [{ id: "x" }] }], panes: () => panes, terminals: () => terms, run: () => {},
+    hc: (args) => (args[0] === "get" ? { code: 0, stdout: JSON.stringify(shellAtPrompt) } : { code: 0, stdout: "", stderr: "" }),
+    exec: () => {
+      if (!panes.some((p) => p.terminal === "t2")) panes.push({ terminal: "t2", tab: "x" });
+      else { panes.push({ terminal: "t3", tab: "b" }); tabs.push({ id: "b" }); }
+      return { code: 0 };
+    },
+  });
+  await startAgent("s", "/w", ["claude"], "Claude Code");
+  assert.deepEqual(calls.filter(([n]) => n === "run"), [["run", "tab.new", { space: "s", folder: "/w" }]]);
+  assert.deepEqual(calls.filter(([n, a]) => n === "hc" && a[0] === "send").map(([, a]) => a), [["send", "t3", "claude"]]);
+});
+
+test("startAgent: says so when no shell opens", async () => {
+  mock({ spaces: () => [{ id: "s", tabs: [] }], panes: () => [], terminals: () => [], run: () => {}, exec: () => ({ code: 0 }), notify: () => null });
+  await startAgent("s", "/w", ["codex"], "Codex");
+  assert.equal(calls.filter(([n]) => n === "notify").length, 1);
+});
+
 // `hc get t1t5 --json` of a sub-agent hc started as `claude …` (argv and
 // labels trimmed): the agent is the terminal's own program, mid-turn.
 const subAgentWorking = {
@@ -431,6 +453,31 @@ test("endAgent: quitting an agent that was its terminal's program removes the te
   });
   await endAgent("t1t5", "quit");
   assert.deepEqual(h.log(), ["rm t1t5"]);
+});
+
+const float = (address, over, program = { shell: true, name: "zsh" }) => ({ address, state: "live", labels: { "workbench.float": over }, program });
+
+test("closeAgent: the floating shells of the agent and its sub-agents end too, whatever runs in them", async () => {
+  const h = fakeHc({ t1: "live", t2: "live", t3: "live", t4: "finished", t5: "live", t7: "live", t8: "live", t9: "live" });
+  mock({ exec: h.exec, terminals: () => [...tree, float("t7", "t1", { shell: false, name: "node" }), float("t8", "t2"), float("t9", "t5")] });
+  await closeAgent("t1");
+  assert.deepEqual([h.left("t7"), h.left("t8"), h.left("t9")], [false, false, true]);
+});
+
+test("clearFloat: nothing while the agent lives; an idle one ends; a running one gets a row in a space of its machine", async () => {
+  const spaces = () => [{ id: "s1", machine: null }, { id: "nexus/s2", machine: "nexus" }];
+  const go = async (k, agentLives) => {
+    const h = fakeHc({ [k.address]: "live" });
+    mock({ exec: h.exec, spaces, terminals: () => [k], hc: (args) => (args[0] !== "get" ? { code: 0, stdout: "" } : agentLives ? { code: 0, stdout: JSON.stringify({ state: "live" }) } : { code: 3, stdout: "" }) });
+    await clearFloat(k, "nexus/t1");
+    return [h.left(k.address), calls.filter(([n, a]) => n === "hc" && a[0] === "label").map(([, a]) => a)];
+  };
+  assert.deepEqual(await go(float("nexus/t7", "t1"), true), [true, []]);
+  assert.deepEqual(await go(float("nexus/t7", "t1"), false), [false, []]);
+  const [left, [label]] = await go(float("nexus/t7", "t1", { shell: false, name: "node" }), false);
+  assert.equal(left, true);
+  assert.deepEqual(label.slice(0, 4), ["label", "nexus/t7", "workbench.float=", "herdr.space=s2"]);
+  assert.match(label[4], /^herdr\.tab=tb[0-9a-f]+$/);
 });
 
 test("endAgent: close is closeAgent", async () => {

@@ -1,4 +1,4 @@
-// The git behind the branch labels pane-header and agent-peek draw. Module
+// The git behind the branch labels pane-header and overview draw. Module
 // code is shared by every copy of a mod, so N headers on one place cause one
 // git run. No drawing here, so Node tests can load it.
 

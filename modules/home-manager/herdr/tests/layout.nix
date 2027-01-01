@@ -26,18 +26,48 @@ lib.runTests {
   testSnapshotHasAnchors = {
     expr = lib.all (id: lib.elem id (ids snapshot)) [
       "main"
+      "tabs"
+      "work"
       "work-body"
       "sidebar-lists"
       "spaces"
       "agents"
       "sidebar"
       "status"
+      "panel"
+      "panel-body"
     ];
     expected = true;
   };
   testPaneHeader = {
     expr = (find "main" off).content.pane.header.content.mod or null;
     expected = "pane-header";
+  };
+  # lib/stage.js switches between the two by these ids.
+  testStageHasTheTerminalAndTheCards = {
+    expr = map (n: n.id) ((find "stage" off).children or [ ]);
+    expected = [
+      "main"
+      "overview"
+    ];
+  };
+  testStageStartsOnTheTerminal = {
+    expr = {
+      type = (find "stage" off).type or null;
+      active = (find "stage" off).active or null;
+    };
+    expected = {
+      type = "stack";
+      active = "main";
+    };
+  };
+  testOverviewDrawsItsMod = {
+    expr = (find "overview" off).content.mod or null;
+    expected = "overview";
+  };
+  testNoTabsBar = {
+    expr = lib.elem "tabs" (ids off);
+    expected = false;
   };
   testStatusBar = {
     expr = (find "status" off).content.mod or null;

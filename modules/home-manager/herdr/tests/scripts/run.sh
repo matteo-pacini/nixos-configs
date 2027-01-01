@@ -458,4 +458,36 @@ check "claude-session: hc failing doesn't fail the hook" "exit 0" \
 check "claude-session: prints nothing" "" \
   "$(echo '{"session_id":"s-1","reason":"prompt_input_exit"}' | HC_TERMINAL_ID=t3 bash -euo pipefail "$scripts/claude-session.sh" end)"
 
+# ---- keys.jq ----
+
+keys=$(
+  cat <<'EOF'
+{
+  "global": {
+    "ctrl-shift-p": "app.palette",
+    "ctrl-shift-d": { "command": "pane.split", "args": { "direction": "right" } },
+    "ctrl-shift-e": "pane.split:down",
+    "ctrl-shift-z": "pane.zoom",
+    "alt-h": "pane.go:left",
+    "alt-shift-h": "pane.swap:left",
+    "f2": "tab.rename",
+    "ctrl-shift-w": "tab.close",
+    "ctrl-shift-x": "pane.close",
+    "ctrl-shift-t": "tab.new",
+    "ctrl-1": { "command": "space.select", "args": { "index": 1 } }
+  },
+  "terminal": { "ctrl-shift-c": "copy" }
+}
+EOF
+)
+bound=$(jq -f "$scripts/keys.jq" <<<"$keys")
+kept='[.global["ctrl-1"], .global["ctrl-shift-t"], .terminal]'
+check "keys.jq drops what splits, zooms, moves between panes or names a tab" \
+  'ctrl-1 ctrl-` ctrl-shift-p ctrl-shift-t ctrl-shift-w ctrl-shift-x' "$(jq -r '.global | keys | join(" ")' <<<"$bound")"
+check "keys.jq: both close keys close the terminal on screen" "status-bar.close status-bar.close" \
+  "$(jq -r '.global | .["ctrl-shift-w"] + " " + .["ctrl-shift-x"]' <<<"$bound")"
+check "keys.jq: ctrl-\` is the floating shell" "status-bar.float" "$(jq -r '.global["ctrl-`"]' <<<"$bound")"
+check "keys.jq leaves the other bindings and sections as they are" "$(jq -cS "$kept" <<<"$keys")" "$(jq -cS "$kept" <<<"$bound")"
+check "keys.jq changes nothing the second time" "$(jq -S . <<<"$bound")" "$(jq -S -f "$scripts/keys.jq" <<<"$bound")"
+
 exit "$failed"

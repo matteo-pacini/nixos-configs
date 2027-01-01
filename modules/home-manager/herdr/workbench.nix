@@ -59,8 +59,9 @@ let
 
   # Installed with the layout; the optional ones only when enabled.
   enabledMods = [
-    "agent-peek"
     "back-to-master"
+    "float-bar"
+    "overview"
     "pane-header"
     "pane-menu"
     "space-menu"
@@ -85,12 +86,14 @@ in
 {
   options.custom.herdr.workbench = {
     enable = lib.mkEnableOption ''
-      the desktop app's `workbench` layout: the `space-tree` sidebar (each machine
+      the desktop app's `workbench` layout: one terminal on screen at a time, with
+      no tabs and no splits (the keys for them are taken out of the app's
+      keys.json), and the `space-tree` sidebar (each machine
       with its device icon, OS and connection state, its repos, the spaces in each
       by branch, and the agents in each space, boxed where they stand when they
       need you or have finished, each named by its `agent.name` terminal label;
-      a space's right-click menu is `space-menu`, whose "Back to <default branch>"
-      opens the `back-to-master` dialog) and the `pane-header` pane header
+      a space's menus, which start terminals in it, are `space-menu`; an agent can
+      have a floating shell, `float-bar`) and the `pane-header` pane header
       (outdated agents restart on the installed version). Draws the SSH mesh's
       hosts, so it needs the system's `custom.sshMesh`, for the main user
       (`custom.host.user`). The first activation with the app open shows it
@@ -141,7 +144,7 @@ in
             run cp -r --no-preserve=mode "${mods}/$mod" "${modsHome}/$mod"
           done
           # Their earlier names, and the mods space-tree replaced.
-          for old in claude-pane agent-tree agent-pane deploy fleet agent-list space-cards; do
+          for old in claude-pane agent-tree agent-pane deploy fleet agent-list space-cards agent-peek; do
             run rm -rf "${modsHome}/$old"
           done
         '';
@@ -160,6 +163,23 @@ in
           run rm -f "$file"
           run install -Dm644 ${workbenchLayout} "$file"
           run install -Dm644 ${workbenchLayout} "$last"
+        '';
+
+        # The layout shows one terminal at a time: scripts/keys.jq drops the keys
+        # that split the screen and adds the layout's own. The rest of the file is
+        # the person's, and is saved as it was before it is changed. The app reads
+        # it again on change. Before its first start there is no file yet, and the
+        # next activation does this.
+        home.activation.herdrWorkbenchKeys = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          keys="${config.xdg.configHome}/herdr-app/keys.json"
+          if [ -f "$keys" ]; then
+            tmp=$(mktemp)
+            if ${lib.getExe pkgs.jq} -f ${./scripts/keys.jq} "$keys" >"$tmp" && ! cmp -s "$tmp" "$keys"; then
+              run install -Dm644 "$keys" "${config.xdg.stateHome}/herdr-app/keys.$(date +%Y%m%d-%H%M%S).json"
+              run install -m644 "$tmp" "$keys"
+            fi
+            rm -f "$tmp"
+          fi
         '';
 
         # Shows the layout once per machine, so a later pick of another layout

@@ -58,54 +58,69 @@ test("the popup's note names the spaces the move empties, which herdr then close
   assert.equal(closingNote(sendPlan("t9", { ...w, panes: [...w.panes, pane("t8", "a3")] }).moving, [...w.panes, pane("t8", "a3")], w.spaces), null);
 });
 
-// herdr as the move sees it: park takes a pane away, keep gives the terminal
-// a new one in the shown space (`refuse`: terminals it gives none anywhere but
-// alpha), each a moment later, as herdr does in the background.
+// herdr as the move sees it: park takes a pane away, and the labels
+// herdr.space and herdr.tab give the terminal a pane in a new tab of that
+// space (`refuse`: terminals it gives none anywhere but alpha), each a moment
+// later, as herdr does in the background. `shown` is the tab on screen.
 function herdr(w, refuse = []) {
-  const state = { panes: w.panes.map((p) => ({ ...p })), shown: "alpha", tick: [], n: 0 };
-  mock({
-    panes: () => state.panes,
-    spaces: () => w.spaces.map((s) => ({ ...s, active: s.id === state.shown })),
+  const state = { panes: w.panes.map((p) => ({ ...p })), shown: w.panes.find((p) => p.terminal === "t9").tab, tick: [], tabs: {} };
+  const spaces = () => w.spaces.map((s) => {
+    const tabs = [...s.tabs, ...(state.tabs[s.id] ?? []).map((id) => ({ id }))].map((c) => ({ ...c, active: c.id === state.shown }));
+    return { ...s, tabs, active: tabs.some((c) => c.active) };
+  });
+  const handlers = {
+    panes: () => state.panes, spaces, terminals: () => w.terms.map((t) => ({ state: "live", ...t })), focused: () => null,
+    layout: () => ({ id: "root", children: [{ id: "stage", active: "main" }] }),
     run: (name, args) => {
       if (name === "terminal.park") state.tick.push(() => (state.panes = state.panes.filter((p) => p.terminal !== args.terminal)));
-      if (name === "terminal.keep" && (state.shown === "alpha" || !refuse.includes(args.terminal)))
-        state.tick.push(() => state.panes.push(pane(args.terminal, `${state.shown}-${++state.n}`, { pane: `new-${args.terminal}` })));
-      if (name === "space.select") state.shown = args.id;
+      if (name === "pane.focus") state.shown = state.panes.find((p) => p.pane === args.pane).tab;
     },
-  });
+    hc: async ([verb, terminal, at, tab]) => {
+      assert.equal(verb, "label");
+      const space = at.replace("herdr.space=", ""), id = tab.replace("herdr.tab=", "");
+      if (space === "alpha" || !refuse.includes(terminal)) state.tick.push(() => {
+        (state.tabs[space] ??= []).push(id);
+        state.panes.push(pane(terminal, id, { pane: `new-${terminal}` }));
+      });
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  };
+  mock(handlers);
   const wait = async () => state.tick.splice(0).forEach((f) => f());
-  return { state, wait };
+  return { state, wait, handlers, spaceOf: (t) => spaces().find((s) => s.tabs.some((c) => c.id === state.panes.find((p) => p.terminal === t)?.tab))?.id };
 }
 
 const ran = () => calls.filter(([n]) => n === "run").map(([, name, args]) => [name, args]);
 
-test("a move parks every pane, shows the space, keeps them there as they were grouped, names them again and focuses the first", async () => {
+test("a move parks every pane and gives each a tab of its own in the space, names them again, and leaves the screen alone", async () => {
   const w = world();
-  const { state, wait } = herdr(w);
-  const plan = sendPlan("t1", w);
-  const lost = await send(plan, w.spaces[3], wait);
+  const { state, wait, spaceOf } = herdr(w);
+  const was = state.shown;
+  const lost = await send(sendPlan("t1", w), w.spaces[3], wait);
   assert.deepEqual(lost, []);
   assert.deepEqual(ran(), [
     ["terminal.park", { terminal: "t1" }], ["terminal.park", { terminal: "t2" }], ["terminal.park", { terminal: "t3" }], ["terminal.park", { terminal: "t5" }],
-    ["space.select", { id: "scratch" }],
-    ["terminal.keep", { terminal: "t1", place: "tab" }],
-    ["pane.focus", { pane: "new-t1" }], ["terminal.keep", { terminal: "t2", place: "right" }], ["pane.rename", { pane: "new-t2", name: "helper" }],
-    ["terminal.keep", { terminal: "t3", place: "tab" }],
-    ["terminal.keep", { terminal: "t5", place: "tab" }],
-    ["pane.focus", { terminal: "t1" }],
+    ["pane.rename", { pane: "new-t2", name: "helper" }],
   ]);
-  assert.equal(state.shown, "scratch");
-  assert.deepEqual(state.panes.map((p) => p.terminal).sort(), ["t1", "t2", "t3", "t5", "t9"]);
+  assert.equal(state.shown, was);
+  assert.deepEqual(["t1", "t2", "t3", "t5"].map(spaceOf), ["scratch", "scratch", "scratch", "scratch"]);
+  assert.equal(new Set(state.panes.map((p) => p.tab)).size, state.panes.length, "no two share a tab");
 });
 
-test("a terminal herdr gives no pane is kept back in its old space, and named among the lost", async () => {
+test("a terminal that was on screen is on screen in its new space", async () => {
   const w = world();
-  const { state, wait } = herdr(w, ["t3"]);
+  const { state, wait } = herdr(w);
+  state.shown = w.panes.find((p) => p.terminal === "t1").tab;
+  await send(sendPlan("t1", { ...w, panes: w.panes.filter((p) => p.terminal !== "t2") }), w.spaces[3], wait);
+  assert.deepEqual(ran().at(-1), ["pane.focus", { pane: "new-t1" }]);
+});
+
+test("a terminal herdr gives no pane goes back to its old space, and is named among the lost", async () => {
+  const w = world();
+  const { wait, spaceOf } = herdr(w, ["t3"]);
   const lost = await send(sendPlan("t1", w), w.spaces[3], wait);
   assert.deepEqual(lost, ["t3"]);
-  const after = ran().slice(ran().findIndex(([n, a]) => n === "terminal.keep" && a.terminal === "t5") + 1);
-  assert.deepEqual(after, [["space.select", { id: "alpha" }], ["terminal.keep", { terminal: "t3", place: "tab" }], ["pane.focus", { terminal: "t1" }]]);
-  assert.equal(state.shown, "alpha");
+  assert.deepEqual([spaceOf("t3"), spaceOf("t1")], ["alpha", "scratch"]);
 });
 
 // pane-menu for a right-click on `terminal`'s pane, or its popup of spaces
@@ -141,7 +156,7 @@ test("the pane menu's Send to space opens the popup of spaces for that terminal,
   const list = view.items();
   const at = list.findIndex((it) => it.label === "Send to space");
   const item = list[at];
-  assert.equal(list[at - 1].label, "Zoom");
+  assert.equal(list[at - 1].label, "Rename");
   assert.equal(item.hint, "▸");
   calls.length = 0;
   item.act();
@@ -171,22 +186,9 @@ test("the popup lists the other spaces with their pane counts and says what clos
 test("the sidebar takes a move once, runs one at a time, and says when a terminal couldn't go", async () => {
   const w = world();
   const store = { [JOB]: { terminal: "t1", target: "scratch" } };
-  const { state, wait } = herdr(w, ["t3"]);
+  const { state, wait, handlers, spaceOf } = herdr(w, ["t3"]);
   const notes = [];
-  const sim = (name, args) => {
-    if (name === "terminal.park") state.tick.push(() => (state.panes = state.panes.filter((p) => p.terminal !== args.terminal)));
-    if (name === "terminal.keep" && (state.shown === "alpha" || args.terminal !== "t3")) state.tick.push(() => state.panes.push(pane(args.terminal, `${state.shown}-x`, { pane: `new-${args.terminal}` })));
-    if (name === "space.select") state.shown = args.id;
-  };
-  mock({
-    panes: () => state.panes,
-    spaces: () => w.spaces.map((s) => ({ ...s, active: s.id === state.shown })),
-    terminals: () => w.terms,
-    shared: (k) => store[k],
-    setShared: (k, v) => (store[k] = v),
-    notify: (n) => notes.push(n),
-    run: sim,
-  });
+  mock({ ...handlers, shared: (k) => store[k], setShared: (k, v) => (store[k] = v), notify: (n) => notes.push(n) });
   const tree = Object.create(Tree.prototype);
   const tasks = [];
   const cx = { spawn: (fn) => tasks.push(fn(cx)), sleep: wait, notify() {} };
@@ -197,7 +199,7 @@ test("the sidebar takes a move once, runs one at a time, and says when a termina
   tree.takeJob(cx);
   assert.equal(tasks.length, 1, "one move at a time");
   await Promise.all(tasks);
-  assert.equal(state.shown, "alpha");
+  assert.equal(spaceOf("t3"), "alpha");
   assert.deepEqual(state.panes.map((p) => p.terminal).sort(), ["t1", "t2", "t3", "t5", "t9"]);
   assert.deepEqual(notes, [{ title: "Couldn't send lead to scratch", body: "herdr gave t3 no pane there; kept back in alpha.", level: "error" }]);
   tree.takeJob(cx);

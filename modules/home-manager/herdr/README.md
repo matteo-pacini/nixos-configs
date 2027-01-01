@@ -35,8 +35,8 @@ decide what this machine's app draws, not which labels its agents set.
 |-------|--------|---------|
 | `agent.model`, `agent.effort`, `agent.ctx`, `agent.ctxk`, `agent.version` | `claude-statusline.sh` (Claude's statusLine), `codex-labels.sh` (Codex hooks), `opencode-labels.js` | `space-tree` |
 | `agent.cache_until`, `agent.cache_ttl`, `agent.cache_session` (the session they describe: a resumed one keeps them until its first request) | `claude-statusline.sh` only | `space-tree` (cache-expiring flag); `lib/warm.js` and the `herdr-keep-warm` mod (see below) |
-| `agent.keep_warm` | the person, from `pane-header`'s or `agent-peek`'s switch, on the terminal and its branch (`lib/warm.js`); copied from its parent by `claude-session.sh` when a sub-agent starts, cleared by it on the terminal and its branch when the session is quit; set again by `lib/agents.js` after a restart | `lib/warm.js` (`pane-header`, `agent-peek`, `space-tree`); the `herdr-keep-warm` mod |
-| `agent.warm_state`, `agent.warm_failed` | the `herdr-keep-warm` mod; cleared by `claude-session.sh` when the session is quit | `lib/warm.js`: `pane-header` and `agent-peek` ("Refreshing", "Cache cold"), `space-tree` (the failure notification) |
+| `agent.keep_warm` | the person, from `pane-header`'s switch, on the terminal and its branch (`lib/warm.js`); copied from its parent by `claude-session.sh` when a sub-agent starts, cleared by it on the terminal and its branch when the session is quit; set again by `lib/agents.js` after a restart | `lib/warm.js` (`pane-header`, `space-tree`); the `herdr-keep-warm` mod |
+| `agent.warm_state`, `agent.warm_failed` | the `herdr-keep-warm` mod; cleared by `claude-session.sh` when the session is quit | `lib/warm.js`: `pane-header` ("Refreshing", "Cache cold"), `space-tree` (the failure notification) |
 | `agent.subagents` (Claude Code's own sub-agents still going: a JSON array of `{ description, type, status }`, at most the newest 8; absent when none) | the `herdr-subagents` mod, on change only, emptied at session end | `lib/end.js`: `space-tree` (the row's count chip, the Quit and Close dialog), `pane-menu` |
 | `agent.ask` | `agent-ask.sh` (Claude and Codex hooks), `opencode-labels.js` | `space-tree` (the second line of an agent that needs you) |
 | `agent.ask_detail` | `agent-ask.sh` | no mod reads it yet |
@@ -45,7 +45,8 @@ decide what this machine's app draws, not which labels its agents set.
 | `claude.name` (the name a person gave the session, by `/rename` or Rename; absent otherwise) | `claude-statusline.sh` | `lib/name.js` |
 | `claude.auto_title` (the title Claude Code made up for a session nobody named; absent once named) | `claude-statusline.sh` | `space-tree` (the row's tooltip) |
 | `claude.title` | `claude-title.sh` (Claude hooks) | `claude-title.sh` |
-| `agent.dir`, `agent.worktree`, `agent.worktree_branch` (the session's working folder, and the worktree it entered: `workspace.current_dir`, `worktree.path`, `worktree.branch`) | `claude-statusline.sh`, only when one of them changed | `lib/place.js` `paneCwd` (`pane-header`, `agent-peek`, `space-tree`, `pane-menu`, `status-bar`); `lib/context.js` |
+| `agent.dir`, `agent.worktree`, `agent.worktree_branch` (the session's working folder, and the worktree it entered: `workspace.current_dir`, `worktree.path`, `worktree.branch`) | `claude-statusline.sh`, only when one of them changed | `lib/place.js` `paneCwd` (`pane-header`, `space-tree`, `pane-menu`, `status-bar`); `lib/context.js` |
+| `workbench.float` (on a floating shell: its agent's address, as its own machine says it) | `lib/float.js` when it makes the shell; removed when the shell gets a row of its own | `lib/float.js`: `space-tree` (the mark on the agent's row), `float-bar`, `pane-menu`, `status-bar`, `lib/agents.js` |
 
 Codex's hooks call `herdr-codex-labels` and `herdr-agent-ask`, and Claude
 Code's call `herdr-agent-ask`, by their path in the Home Manager profile,
@@ -121,7 +122,7 @@ label is only a rename the session hasn't taken yet:
 ### Keep cache warm
 
 A Claude Code pane's header has a switch, "Keep cache warm" (`lib/warm.js`
-decides what it shows). The header's split, zoom and close buttons keep their
+decides what it shows). The header's close button keeps its
 place while hidden (unseen and inert until the header is hovered), so the
 switch never moves under the pointer; the folder gives way instead. It sets
 `agent.keep_warm` on the terminal, so the switch is seen from every window. It ends with the session: quitting Claude
@@ -155,16 +156,9 @@ The switch covers a branch of the agent tree, by the terminals' `parent`:
   sub-agents under it, and its tooltip says a click stops them all. Off, the
   tooltip says how many a click would cover.
 - **Sub-agents in the sidebar.** A kept-warm sub-agent's row has the flame,
-  as an agent row does. A click on a sub-agent opens it in a dialog of its own
-  (`space-tree`'s `peekAgent`): the `agent-peek` bar over its terminal. Like
-  Herdr's peek, it dims the window behind it and a click beside it closes it.
-  The bar shows the sub-agent's state as its row does (`lib/end.js`
-  `kidStatus`: a finished one is idle, an error needs you), and offers "Go to
-  pane", or "Open in tab" (`terminal.keep`) for one without a pane. It takes
-  the keyboard when its terminal is clicked: `pane.focus` finds only the
-  layout's own terminal blocks, not a window's. Herdr's own
-  peek (Ctrl-click on an address) has no switch: a layout can't replace its
-  bar.
+  as an agent row does. A click on a sub-agent shows it alone, like any other
+  terminal, under `pane-header` with its own switch. Herdr's own peek
+  (Ctrl-click on an address) has no switch: a layout can't replace its bar.
 
 The work is done inside the Claude Code session, by a Claude Code mod,
 `herdr-keep-warm` (`claude-mods/keep-warm`). `core.nix` copies each folder in
@@ -219,16 +213,15 @@ the person turns it off, by the switch or by quitting the session.
 ### Quit and Close
 
 An agent's menu in `space-tree` ends, after a line, with **Quit** and
-**Close**; a sub-agent's row has a menu of its own with only those two (a
-click still peeks), and `pane-menu` has Quit above Close pane on an agent's
-pane. `lib/agents.js` does the work and `lib/end.js` says what it will do.
+**Close**; a sub-agent's row has a menu of its own with only those two, and
+`pane-menu` has both in an agent's terminal. `lib/agents.js` does the work and `lib/end.js` says what it will do.
 
 - **Quit** is the agent's own quit (`APPS[app].quit`: `/exit`, `/quit`,
   Ctrl+C), as a person would type it: `quitAgent()`, which `restartAgent()`
   also uses. A working agent is interrupted first (`hc interrupt`; Codex quits
   mid-turn). Claude Code's "Background work is running" is answered with
   Enter, which picks "Exit and stop tasks". It waits up to 30 s for the shell's
-  prompt, or for the terminal to end when the agent was its program. The pane
+  prompt, or for the terminal to end when the agent was its program. The terminal
   stays, at the shell, and Claude Code forgets the session
   (`claude-session.sh`): keep cache warm goes off. The hc sub-agents under it
   would outlive it in the shell, so they are killed and removed first: hc types
@@ -241,22 +234,27 @@ pane. `lib/agents.js` does the work and `lib/end.js` says what it will do.
   leave it half done. It is removed too unless its parent is live: hc types
   "Read: hc read <address>" into the parent, so a closed sub-agent stays,
   ended (hidden from `hc ls`, shown by `hc ls --all`), for that read, and
-  its parent removes it as it would any helper. The pane closes. Claude Code runs SessionEnd with
+  its parent removes it as it would any helper. Claude Code runs SessionEnd with
   reason `other`, so the session stays resumable by hand
   (`claude --resume <id>`), but its terminal is gone, so a reboot doesn't
   resume it.
+- **Floating shells** ([below](#floating-shells)) end with their agent, on
+  Quit and on Close, and so do its sub-agents'. An agent that ends some other
+  way leaves one behind: after 10 s `space-tree` ends it, or gives it a row
+  of its own when it runs something (`lib/agents.js` `clearFloat`).
 - **Ask first.** Both open a dialog (`space-tree`, `{ end }`) that asks when
   the agent is working or needs you, has a live hc sub-agent, has Claude
-  Code sub-agents of its own running, or is kept warm. It lists the hc
+  Code sub-agents of its own running, is kept warm, or has a floating shell
+  that runs something. It lists the hc
   sub-agents as a tree and Claude Code's own beside them, and says what is
-  left. Where a closed pane leaves a resumable session (Close, Close pane), it
+  left. Where Close leaves a resumable session, it
   shows the resume command whole, in a box of its own that a click copies.
   With none of those it doesn't ask, but opens already running: the
   dialog, not the closed menu, owns the job, and it closes itself when done.
   It can't be cancelled while it works; a quit that didn't take after 30 s
-  offers Close. Close pane asks in the same cases and otherwise closes at
-  once; pane-header's × and the `pane.close` key never ask: the app runs them
-  with no hook.
+  offers Close. Every way to close an agent asks in the same cases: the
+  menus, `pane-header`'s × and the close keys (`lib/end.js`
+  `closeTerminal`). A shell closes at once.
 - **Claude Code's own sub-agents** (the Agent tool) have no terminal. The
   `herdr-subagents` mod (`claude-mods/subagents`) writes the ones still going
   from `$.agent.list()` to `agent.subagents`, on change only (checked every
@@ -351,11 +349,18 @@ has what isn't drawing):
     while a meter is critical, and the figures in its tooltip.
 - **Space**: a card in the space's color holding its row and its terminals.
   The row has its fold chevron, its color, its name and how many terminals.
-  A click shows it, a right-click opens `space-menu` (Rename, Close); spaces
-  drag within their machine (`lib/tree.js` turns a drop into `space.move`
+  A click goes back to the terminal last shown in it. A right-click opens
+  `space-menu`: New shell, New agent…, Show all, Rename and Close; the + on
+  its row, under the pointer, opens it with the first two only
+  ([One terminal at a time](#one-terminal-at-a-time)). Spaces drag within their machine (`lib/tree.js` turns a drop into `space.move`
   calls).
 - **Terminal**: under its space, in tab and pane order: an agent, a shell or
-  a full-screen program, each a row of up to four lines:
+  a full-screen program, each a row of up to four lines. A click shows it
+  alone, and the row of the terminal on screen is the one filled (folded
+  away, the row it is folded under has a bar on its edge). A right-click
+  opens its menu (`lib/rowmenu.js`): an agent's, a shell's (Rename, Send to
+  space, Worktree, Close) or a sub-agent's (Quit, Close).
+  The lines:
   1. its program's icon, its name, and on the right its age and state (an
      agent), or how long a command has run (a shell running one, the
      command in mono). A shell at its prompt is quiet; shells have no agent
@@ -376,12 +381,12 @@ has what isn't drawing):
   header counts both, and a click on a count goes to the next one, opening
   whatever it was folded into. A terminal's hc children (its sub-agents and
   the commands it ran with `hc run`, agent or shell alike) hang under it with
-  connectors, their address lines only where they work elsewhere than it; a
-  click opens one in its own peek dialog (`agent-peek`). Children start
+  connectors, their address lines only where they work elsewhere than it.
+  Children start
   open, at every depth: a chevron follows the parent's name, and folded, a
   pill counts its direct children in the color of the most urgent state
   under it. A child that needs you boxes the nearest row drawn and asks
-  through it; a click on that question peeks the child. Folds are kept by
+  through it; a click on that question shows the child. Folds are kept by
   terminal address (`agents.folded` in the mod's storage), the 100 folded
   last, until the app sees the terminal with children and then without
   them or gone, so its next children start open. A row's tooltip is off from a
@@ -399,28 +404,29 @@ other than master/main, in repos whose origin is on GitHub: a new branch at
 once, then every 10 minutes, or every minute while a check runs and the
 window is in front (`lib/pr.js` `nextDelay`).
 
-**Send to space** (`lib/send.js`), in `pane-menu` after Zoom and in the
-agent menu after Compact, moves a terminal to another space on this
+**Send to space** (`lib/send.js`), in `pane-menu` and in the agent's and the
+shell's menus, moves a terminal to another space on this
 computer, still running, with every terminal under it (its sub-agents and the
 commands it started, by `parent`). Its popup lists the other spaces with
-their pane counts and says which spaces the move empties, which herdr then
+their terminal counts and says which spaces the move empties, which herdr then
 closes. A click leaves `{ terminal, target }` in shared state
 (`space-tree.send`); the sidebar takes it on its next 250 ms look and runs
-it there, since `terminal.park` and `terminal.keep` finish in the background
+it there, since herdr moves terminals in the background
 and a closing popup would cut the move short. It parks every pane that goes,
-shows the target, keeps each back grouped as before (the first of each old
-tab as a new tab, the rest split right of it), names panes someone had
-named and focuses the terminal. One that gets no pane is kept back in its
+then labels each terminal `herdr.space` and `herdr.tab`, which has herdr give
+it a tab of its own there, and names panes someone had named. What is on screen
+stays there: another terminal is left as it is, and a moved one is shown in its
+new space. One that gets no pane is kept back in its
 old space, with a notification. A terminal under another is off, saying
 what it goes with; so is one on another machine, and one with no other space
 to go to.
 
-**Worktree** (`lib/worktrees.js`) is one item, with one popup, in two menus:
-the agent menu after Send to space for Claude Code, Codex and opencode, and
-the pane menu of any pane in a git checkout. It starts another agent of the
-same kind (a shell, from a shell's pane) in a checkout of the repo the
-terminal works in, as a new tab in its space; the terminal itself is left as
-it is, nothing sent to it. The agent menu leaves it out where the sidebar
+**Worktree** (`lib/worktrees.js`) is one item, with one popup, in three menus:
+the agent menu after Send to space for Claude Code, Codex and opencode, a
+shell's row, and `pane-menu` in any git checkout. It starts another agent of the
+same kind (a shell, from a shell) in a checkout of the repo the
+terminal works in, with its own row in the same space; the terminal itself is left as
+it is, nothing sent to it. The row menus leave it out where the sidebar
 found no repo, and has it off while git is unknown and the agent's machine is
 away. Its popup (`pane-menu`'s `{ worktree }`) asks git afresh on every open,
 in one `sh -c` with a 15 s limit: the terminal's own checkout first (`here`,
@@ -452,8 +458,69 @@ first item ends an agent (a sub-agent's Quit and Close) opens with nothing
 selected, so Enter can't end it by accident; ↓ and ↑ start the selection.
 
 The mod also draws its own overlays, told apart by their props: the agent
-menu, a sub-agent's menu, the Rename agent dialog, the New space dialog and
+menu, a shell's menu, a sub-agent's menu, the Rename agent dialog, the New space dialog and
 the Quit and Close dialog ([Quit and Close](#quit-and-close)).
+
+## One terminal at a time
+
+The main area shows one terminal, or the cards of Show all: no tabs, no
+splits, no zoom. The sidebar is the only list of what is open.
+
+- **`lib/stage.js`** knows what is on screen and is the only way a mod puts a
+  terminal there (`show`). Each terminal is a tab with one pane. A tab that was
+  split elsewhere (herdr's own commands, an older layout) is zoomed to one of
+  its panes, and zoom follows the focus, so its terminals are still shown one
+  at a time and each has its row. A sub-agent has no pane: `terminal.show`
+  puts it in the pane of its nearest ancestor that has one, until another
+  terminal is shown or it ends. Herdr's `pane.close` there would close the
+  ancestor, which is why the close keys go to `status-bar` (below).
+- **Show all** (`mods/overview`), in a space's menu, shows its terminals as
+  cards: state, folder and branch, and what it asks or its last two lines
+  (`lib/tail.js`, from `hc read` every 3 s). They are text, not live
+  terminals, so nothing is resized. A click shows that terminal; a right-click
+  opens its row's menu. The layout's `stage` stack holds the cards and the
+  terminal. The cards take the keyboard, so typing reaches no hidden terminal.
+- **Back**, first in the status bar, returns to what was on screen before, a
+  terminal or the cards, and names it. It goes back through the last 50 and
+  skips what has ended.
+- **Files and Changes**, the side panel's two views, open and close from the
+  command palette (`status-bar`'s `mod.json`).
+- **New terminals** (`space-menu`) start in a space: New shell in the folder
+  of the terminal last on screen there, New agent… in a popup that picks the
+  agent (those installed on the space's machine, or a shell) and the folder:
+  the ones in use in the space first, then the most used by `zoxide` there.
+  The field filters them; a path typed in it is looked up on that machine.
+  The agent is typed at the new shell's prompt (`typeAtPrompt`), so it has the
+  folder's direnv environment and leaves the shell when it exits.
+- **Work a menu starts** and that takes more than one step (opening a floating
+  shell, starting or restarting an agent) is done by `status-bar`, which is
+  always drawn (`lib/later.js`): closing a menu stops what it was doing.
+  Both, and Show all, are off while the machine is away.
+
+### Floating shells
+
+An agent can have one shell floating over it, in its folder, for a quick
+command beside it (`lib/float.js`). `ctrl-\`` or Floating shell in its menus
+makes it the first time and shows it in a dialog (`float-bar` over the
+terminal), which has the keyboard at once. `ctrl-\``, Hide or a click beside it
+hides it; Esc goes to the shell. Hidden, it keeps running, and the agent's row
+has a mark, with how long its command has run, that opens it again.
+
+It is an `hc run --no-parent` terminal with no pane and the label
+`workbench.float`, so it has no row, no exit note reaches the agent, and herdr
+lists it nowhere. **Give it its own row** removes the label and keeps it as a
+tab. Sub-agents can have one too; shells can't.
+
+### Keys
+
+Activation edits the app's `keys.json` with `scripts/keys.jq`: it drops the
+global keys that split, zoom, swap, resize or move between panes, and the one
+that names a tab; points the keys that closed a pane or a tab at
+`status-bar.close`, which closes what is on screen (a floating shell first);
+and adds `ctrl-\``, `status-bar.float`. `status-bar` takes them because it is
+always shown. Every other key is left as it is, and the file as it was before
+a change goes to `~/.local/state/herdr-app/keys.<time>.json`. The app writes `keys.json` at its
+first start, so on a new machine the next activation does this.
 
 ## Where a pane works
 
@@ -468,10 +535,10 @@ tool or a worktree it entered never shows there. Its status line reports both
   compare icon in `ansi5`, the branch in `accent` and an `ansi5` edge in a
   linked worktree. Its tooltip names the repo. Ahead and behind follow
   (`ansi2`, `ansi3`); a detached HEAD shows `@` and the short commit, dim. Outside a repo there is no label. The folder shrinks
-  first; a click on the label copies the branch. The sub-agent peek bar
-  (`agent-peek`) shows the same label.
-- **Status bar.** It follows the focused pane: its address, then the pull
-  request of that pane's branch and its checks, or "no PR for <branch>". The
+  first; a click on the label copies the branch. With a sub-agent shown in the
+  pane, all of it is the sub-agent's.
+- **Status bar.** After Back, it follows the terminal on screen: its address, then the pull
+  request of its branch and its checks, or "no PR for <branch>". The
   branch and ahead/behind are on the pane's label, so the bar doesn't repeat
   them. A pane outside a repo shows neither.
 - **Copy herdr context** names the agent's own folder and branch.
@@ -486,6 +553,8 @@ Shipped layouts live in the app binary, so they can't be referenced. The
 snapshot is kept as shipped; `layout.nix` makes every change at build time:
 
 - `pane-header` as `main`'s pane header and `pane-menu` as `terminal_menu`;
+- `main` in a stack, `stage`, with `overview` (Show all) beside it, and the
+  `tabs` bar removed from `work`;
 - `nixpkgs-prs` appended to `work-body`, when enabled;
 - `space-tree` in place of the `spaces` block's mod, and the `agents` block
   removed from `sidebar-lists`: the tree draws the agents under their spaces;
@@ -503,8 +572,9 @@ switches to the layout (`herdrWorkbenchLayout`).
    window to the copy; switch back afterwards.
 2. Copy it over `layouts/workbench.json` and delete the clone.
 3. `nix build .#checks.x86_64-linux.herdr-layout` fails by name if a node
-   `layout.nix` or the mods rely on (`main`, `work-body`, `sidebar-lists`,
-   `spaces`, `agents`, `sidebar`, `status`) was renamed.
+   `layout.nix` or the mods rely on (`main`, `tabs`, `work`, `work-body`,
+   `sidebar-lists`, `spaces`, `agents`, `sidebar`, `status`, `panel`,
+   `panel-body`) was renamed.
 
 ## Tests
 
@@ -536,13 +606,15 @@ Claude Code mods are there, the workbench's mods are not.
   `stubs/hosts.mjs`. `space-tree.test.mjs` does this for every "+" that makes
   a space, `space-tree-rows.test.mjs` for the tree's rows, chips, drags and
   machine meters, `metrics.test.mjs` for `herdr-metrics` lines as the
-  hosts printed them,
-  and `agent-peek.test.mjs` for the peek dialog's bar.
+  hosts printed them, `stage.test.mjs` for what comes on screen,
+  `float.test.mjs` for floating shells and their bar, and `overview.test.mjs`
+  for the cards.
 - **Scripts** (`tests/scripts/run.sh <scripts dir>`) run each hook with a fake
   `hc` that logs its arguments. `claude-statusline.sh` runs with a fake `npx`
   (the renderer). `claude-title.sh` runs against an `hc` that answers `hc get` with the
   labels a case gives it; `claude-session.sh`'s branch cases run against an
-  `hc` that answers `get` and `ls` with a tree.
+  `hc` that answers `get` and `ls` with a tree. `keys.jq` runs on a small
+  `keys.json`.
 - **Not covered:** how anything looks (there's no headless gpui), the
   parts of `status-bar/main.js` that need the live app, and
   `scripts/metrics.sh` itself, which reads the real `/proc`, `sysctl` and

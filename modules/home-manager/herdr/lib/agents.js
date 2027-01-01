@@ -4,7 +4,8 @@
 // terminal labels the agents set themselves (scripts/claude-statusline.sh,
 // scripts/codex-labels.sh, scripts/opencode-labels.js).
 
-import { exec, hc, notify, terminals } from "herdr";
+import { exec, hc, notify, panes, run, spaces, terminals } from "herdr";
+import { FLOAT, floatOf, floatRuns } from "./float.js";
 import { cmpVersion } from "./version.js";
 import { KEEP, descendants } from "./warm.js";
 
@@ -101,6 +102,21 @@ export async function typeAtPrompt(address, argv, name) {
   }
 }
 
+/** Starts a shell in `folder`, in space `id`, on screen, and types `argv`, the
+ *  agent called `name`, at its prompt (typeAtPrompt). */
+export async function startAgent(id, folder, argv, name) {
+  const before = new Set(terminals().map((k) => k.address));
+  run("tab.new", { space: id, folder });
+  // The app lists the new terminal a moment later.
+  for (let i = 0; i < 50; i++) {
+    const tabs = spaces().find((s) => s.id === id)?.tabs ?? [];
+    const made = panes().find((p) => p.terminal && !before.has(p.terminal) && tabs.some((c) => c.id === p.tab));
+    if (made) return typeAtPrompt(made.terminal, argv, name);
+    await exec("sleep", ["0.1"]);
+  }
+  notify({ title: `Couldn't start ${name}`, body: "its shell didn't open", level: "error" });
+}
+
 // hc's exit codes for a terminal that is gone (not_found) or has ended (finished).
 const GONE = new Set([3, 11]);
 
@@ -185,8 +201,12 @@ function subtree(terms, address) {
   return found;
 }
 
-/** Ends the terminal at `address` and the sub-agents under it (`hc kill`),
- *  and removes every terminal under it, ended ones too (`hc rm`). It removes
+// The floating shells of the agents at `addresses`.
+const floats = (terms, addresses) => addresses.map((a) => floatOf(a, terms)?.address).filter(Boolean);
+
+/** Ends the terminal at `address`, the sub-agents under it and their floating
+ *  shells (`hc kill`), and removes every terminal under it, ended ones too
+ *  (`hc rm`). It removes
  *  `address` itself only when it has no live parent: a live parent gets hc's
  *  exit note, "Read: hc read <address>", so the ended terminal stays for
  *  that read, and the parent removes it as it would any helper of its own.
@@ -197,11 +217,13 @@ export async function closeAgent(address) {
   const under = subtree(terms, address).map((k) => k.address);
   const parent = terms.find((k) => k.address === terms.find((k) => k.address === address)?.parent);
   await killAndRemove([address], under, { keep: parent?.state === "live" });
+  await killAndRemove(floats(terms, [address, ...under]), []);
 }
 
 /** Ends the agent at `address`. "close" is closeAgent. "quit" ends and
  *  removes the sub-agents running under it, which would outlive it in a
- *  shell, then quits it (quitAgent) and removes its own terminal when
+ *  shell, then quits it (quitAgent), ends its floating shell and removes its
+ *  own terminal when
  *  quitting ended it. Throws as those do. */
 export async function endAgent(address, verb) {
   if (verb === "close") return closeAgent(address);
@@ -219,7 +241,7 @@ export async function endAgent(address, verb) {
     await exec("sleep", ["1.5"]);
   }
   const { ended } = await quitAgent(address, app);
-  if (ended) await killAndRemove([], [address]);
+  await killAndRemove(floats(terms, [address, ...live]), ended ? [address] : []);
 }
 
 /** Quits the agent in `address`, as quitAgent does, then resumes `session`
@@ -246,4 +268,16 @@ export async function restartAgent(address, app, session) {
   } catch (e) {
     notify({ title: `Couldn't restart ${app.name}`, body: String(e.message ?? e), level: "error" });
   }
+}
+
+/** Clears up `k`, a floating shell (a terminals() entry) whose agent isn't
+ *  listed as live any more. Once hc confirms the agent is gone, a shell at its
+ *  prompt is ended; one running something gets a row of its own, in the first
+ *  space on its machine, rather than running on unseen. */
+export async function clearFloat(k, agent) {
+  if (await getLive(agent)) return;
+  const machine = k.address.includes("/") ? k.address.split("/")[0] : null;
+  const space = spaces().find((s) => (s.machine ?? null) === machine);
+  if (!floatRuns(k) || !space) return killAndRemove([k.address], []);
+  await hc(["label", k.address, `${FLOAT}=`, `herdr.space=${space.id.split("/").pop()}`, `herdr.tab=tb${Math.random().toString(16).slice(2)}`]);
 }

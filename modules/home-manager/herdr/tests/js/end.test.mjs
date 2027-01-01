@@ -19,17 +19,17 @@ const texts = (p) => p.lines.map((l) => [l.text, l.tone]);
 test("endPlan: quit a working agent", () => {
   const p = plan("quit", [agent("t1q6", "working")], [term("t1q6", LEAD)]);
   assert.deepEqual([p.ask, p.title, p.primary, p.app, p.addr, p.machine, p.name], [true, "Quit tree-lead?", "Quit", "Claude Code", "t1q6", "this computer", "tree-lead"]);
-  assert.deepEqual(texts(p), [["It is working. Quitting stops its turn first.", "caution"], ["Its pane stays, at the shell.", "muted"]]);
+  assert.deepEqual(texts(p), [["It is working. Quitting stops its turn first.", "caution"], ["Its terminal stays, at the shell.", "muted"]]);
 });
 
 test("endPlan: close a working agent says how to resume it", () => {
   const p = plan("close", [agent("t1q6", "working")], [term("t1q6", LEAD)]);
   assert.deepEqual([p.title, p.primary], ["Close tree-lead?", "Close"]);
   assert.deepEqual(texts(p), [["It is working. Closing stops it mid-turn.", "caution"],
-    ["Its pane closes. This still opens the session:", "muted"]]);
+    ["Its terminal ends. This still opens the session:", "muted"]]);
   assert.equal(p.lines[1].cmd, "claude --resume 4f1c2e9a");
   const noSession = plan("close", [agent("t1q6", "idle")], [term("t1q6", { name: "tree-lead" })]);
-  assert.deepEqual(noSession.lines, [{ text: "Its pane closes.", tone: "muted" }]);
+  assert.deepEqual(noSession.lines, [{ text: "Its terminal ends.", tone: "muted" }]);
 });
 
 test("endPlan: an idle agent with nothing under it doesn't ask", () => {
@@ -49,14 +49,14 @@ test("endPlan: one that needs you", () => {
   const p = plan("close", [agent("t1n8", "blocked")], [term("t1n8", { name: "e2e-sandbox", labels: ask })], "t1n8");
   assert.equal(p.ask, true);
   assert.deepEqual(texts(p), [["It needs you: Bash: nix build .#checks.x86_64-linux.herdr-js", "blocked"],
-    ["Closing ends it without an answer.", "muted"], ["Its pane closes. This still opens the session:", "muted"]]);
+    ["Closing ends it without an answer.", "muted"], ["Its terminal ends. This still opens the session:", "muted"]]);
 });
 
 test("endPlan: kept warm, alone and with a warm sub-agent", () => {
   const warm = { name: "room-temp-analysis", labels: { "agent.keep_warm": "1", "claude.session": "4f1c2e9a" } };
   let p = plan("quit", [agent("t1q6", "idle")], [term("t1q6", warm)]);
   assert.equal(p.ask, true);
-  assert.deepEqual(texts(p), [["Keep cache warm goes off.", "muted"], ["Its pane stays, at the shell.", "muted"]]);
+  assert.deepEqual(texts(p), [["Keep cache warm goes off.", "muted"], ["Its terminal stays, at the shell.", "muted"]]);
   p = plan("close", [agent("t1q6", "idle")], [term("t1q6", warm)]);
   assert.deepEqual(p.lines[0], { text: "Its cache is no longer kept warm.", tone: "muted" });
   p = plan("quit", [agent("t1q6", "idle")], [term("t1q6", warm), term("t1t1", { parent: "t1q6", name: "close-docs", labels: { "agent.keep_warm": "1" } })]);
@@ -97,7 +97,7 @@ test("endPlan: a sub-agent has no pane", () => {
   const terms = [term("t1q6", LEAD), term("t1t4", { parent: "t1q6", name: "naming", status: "error", labels: { "agent.ask": "Edit research/naming.md" } })];
   const p = plan("close", [agent("t1q6", "idle")], terms, "t1t4");
   assert.deepEqual(texts(p), [["It needs you: Edit research/naming.md", "blocked"], ["Closing ends it without an answer.", "muted"],
-    ["It has no pane: its terminal ends.", "muted"]]);
+    ["Its terminal ends.", "muted"]]);
   assert.deepEqual([p.name, p.app], ["naming", "Claude Code"]);
 });
 
@@ -106,12 +106,14 @@ test("endPlan: another machine", () => {
   assert.deepEqual([p.addr, p.machine], ["nexus/t4k", "nexus"]);
 });
 
-test("endPlan: Close pane", () => {
-  const p = plan("pane", [agent("t1q6", "working")], [term("t1q6", LEAD)]);
-  assert.deepEqual([p.title, p.primary, p.ask], ["Close this pane?", "Close pane", true]);
-  assert.deepEqual(texts(p), [["tree-lead is working. Closing the pane stops it mid-turn.", "caution"],
-    ["This still opens the session:", "muted"]]);
-  assert.equal(p.lines[1].cmd, "claude --resume 4f1c2e9a");
+test("endPlan: a floating shell ends too, and asks when something runs in it", () => {
+  const float = (program) => term("t7", { title: "npm run dev", labels: { "workbench.float": "t1q6" }, program });
+  const p = plan("close", [agent("t1q6", "idle")], [term("t1q6", LEAD), float({ shell: false, name: "node" })]);
+  assert.equal(p.ask, true);
+  assert.deepEqual(texts(p)[0], ["Its floating shell ends too: npm run dev.", "caution"]);
+  const idle = plan("close", [agent("t1q6", "idle")], [term("t1q6", LEAD), float({ shell: true, name: "zsh" })]);
+  assert.equal(idle.ask, false);
+  assert.ok(!texts(idle).some(([l]) => l.includes("floating")));
 });
 
 test("endPlan: only the resume line carries a command", () => {
@@ -119,7 +121,7 @@ test("endPlan: only the resume line carries a command", () => {
   assert.deepEqual(p.lines.map((l) => l.cmd), [undefined, undefined, undefined, "claude --resume s1"]);
   const codex = plan("close", [agent("t9b", "idle", { app: "codex" })], [term("t9b", { report: { app: "codex" }, labels: { "codex.session": "s2" } })], "t9b");
   assert.equal(codex.lines.at(-1).cmd, "codex resume s2");
-  assert.ok(plan("quit", [agent("t1q6", "idle")], [term("t1q6", LEAD)]).lines.every((l) => !l.cmd), "quitting keeps the pane: nothing to resume");
+  assert.ok(plan("quit", [agent("t1q6", "idle")], [term("t1q6", LEAD)]).lines.every((l) => !l.cmd), "quitting keeps the terminal: nothing to resume");
 });
 
 test("kidStatus: done reads idle, error reads blocked, agents() first", () => {
